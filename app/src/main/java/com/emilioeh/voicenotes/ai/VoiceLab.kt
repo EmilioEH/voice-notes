@@ -38,6 +38,8 @@ data class VoiceSpec(
     val maxFrames: Int = 0,
     val speedControl: Boolean = false,
     val tags: Boolean = false,
+    /** Too slow to play live: make the whole reading first, then play it from the take. */
+    val ahead: Boolean = false,
 )
 
 object VoiceSpecs {
@@ -47,6 +49,8 @@ object VoiceSpecs {
         VoiceSpec("supertonic-3", runtime = VoiceRuntime.SUPERTONIC, chunkChars = 400, speedControl = true),
         // 12 frames a second: 900 frames is 75 seconds of speech per piece.
         VoiceSpec("qwen3-tts-06b", nCtx = 4096, chunkChars = 300, maxFrames = 900),
+        // 46 ms frames: 1500 frames is about 70 seconds of speech per piece.
+        VoiceSpec("fish-s2-pro", nCtx = 4096, chunkChars = 300, maxFrames = 1500, ahead = true),
         // 15 frames a second: 900 frames is a minute of speech per piece.
         VoiceSpec("zonos3-mini", nCtx = 4096, chunkChars = 400, maxFrames = 900, speedControl = true),
         // 25 frames a second: 1500 frames is a minute.
@@ -189,7 +193,7 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
                 else e.setReference(null, 0, "")
                 if (!ok) failed = "Couldn't use ${copyFrom?.label ?: "the clip"} as the voice to copy."
             }
-            player.start(rate)
+            if (!spec.ahead) player.start(rate)
             val t0 = SystemClock.elapsedRealtime()
             var first = -1.0
             var samples = 0L
@@ -197,10 +201,14 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
             if (failed == null) DataOutputStream(take.outputStream().buffered()).use { out ->
                 for ((i, piece) in pieces.withIndex()) {
                     if (!isActive) break
-                    _state.update { it.copy(piece = i, status = "Making piece ${i + 1} of ${pieces.size}…") }
+                    _state.update {
+                        it.copy(piece = i, status =
+                            if (spec.ahead) "Making piece ${i + 1} of ${pieces.size} ahead of time · ${"%.0f".format(samples.toDouble() / rate)} s of audio in ${"%.0f".format((SystemClock.elapsedRealtime() - t0) / 1000.0)} s"
+                            else "Making piece ${i + 1} of ${pieces.size}…")
+                    }
                     val err = e.speak(piece, if (e.clonesVoice) "" else preset, if (spec.speedControl) speed else 1f) { pcm ->
                         if (first < 0) first = (SystemClock.elapsedRealtime() - t0) / 1000.0
-                        if (isActive) player.enqueue(pcm)
+                        if (isActive && !spec.ahead) player.enqueue(pcm)
                         for (x in pcm) out.writeFloat(x)
                         samples += pcm.size
                     }

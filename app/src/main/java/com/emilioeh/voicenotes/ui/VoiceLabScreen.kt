@@ -77,9 +77,38 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     var storyText by remember { mutableStateOf(STORY) }
     var meetingText by remember { mutableStateOf(MEETING) }
     var startError by remember { mutableStateOf<String?>(null) }
-    val startDownload: (com.emilioeh.voicenotes.models.ModelInfo) -> Unit = { v ->
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val licensePrefs = remember { ctx.getSharedPreferences("model_licenses", android.content.Context.MODE_PRIVATE) }
+    var licenseFor by remember { mutableStateOf<com.emilioeh.voicenotes.models.ModelInfo?>(null) }
+    val beginDownload: (com.emilioeh.voicenotes.models.ModelInfo) -> Unit = { v ->
         mm.clearFailure(v)
         startError = runCatching { mm.download(v) }.getOrElse { "The download couldn't start: ${it.message ?: it.javaClass.simpleName}" }
+    }
+    // A model with a license downloads only after the user accepts it here, themselves.
+    val startDownload: (com.emilioeh.voicenotes.models.ModelInfo) -> Unit = { v ->
+        if (v.license != null && !licensePrefs.getBoolean(v.id, false)) licenseFor = v else beginDownload(v)
+    }
+    licenseFor?.let { v ->
+        val lic = v.license!!
+        val uri = androidx.compose.ui.platform.LocalUriHandler.current
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { licenseFor = null },
+            title = { Text(lic.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(lic.summary, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { uri.openUri(lic.url) }) { Text("Read the full license") }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    licensePrefs.edit().putBoolean(v.id, true).apply()
+                    licenseFor = null
+                    beginDownload(v)
+                }) { Text("I accept, download") }
+            },
+            dismissButton = { TextButton(onClick = { licenseFor = null }) { Text("Cancel") } },
+        )
     }
 
     val isInstalled = m != null && m.id in installed
@@ -91,8 +120,10 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     // Keep the screen on while a voice downloads, so the phone doesn't sleep mid-download.
     val view = androidx.compose.ui.platform.LocalView.current
     val downloading = downloads.values.any { it.failed == null }
-    DisposableEffect(downloading) {
-        view.keepScreenOn = downloading
+    // Also while a slow voice makes a reading ahead of time, so the phone doesn't sleep mid-way.
+    val keepOn = downloading || (st.reading && spec?.ahead == true)
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
         onDispose { view.keepScreenOn = false }
     }
     // Leaving the lab frees the voice's memory. Folding or unfolding the phone (or rotating it)
@@ -165,6 +196,7 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                             }
                             !isInstalled -> {
                                 Button(onClick = { startDownload(m) }) { Text("Download ${formatBytes(m.sizeBytes)}") }
+                                m.license?.let { Text("You'll see the ${it.name} first, to accept before it downloads.", style = MaterialTheme.typography.bodySmall) }
                                 startError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                             }
                             st.loading -> {
@@ -259,7 +291,7 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                         onClick = {
                             if (m != null) lab.read(m, text, readPreset, speed, useTags, scripted = spec?.script == true && scripted)
                         },
-                    ) { Text("Read aloud") }
+                    ) { Text(if (spec?.ahead == true) "Make the reading" else "Read aloud") }
                 }
                 st.status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }

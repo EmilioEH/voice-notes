@@ -2,6 +2,9 @@ package com.emilioeh.voicenotes.models
 
 import org.json.JSONObject
 
+/** A license the user reads and accepts in the app before the model downloads. */
+data class ModelLicense(val name: String, val url: String, val summary: String)
+
 enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice") }
 
 /** Which engine runs a speech model. */
@@ -29,6 +32,8 @@ data class ModelInfo(
     val fileRepos: Map<String, String> = emptyMap(),
     /** Files saved under another name than their path in the repo, by local name. */
     val filePaths: Map<String, String> = emptyMap(),
+    /** Set when the user must accept a license before downloading. */
+    val license: ModelLicense? = null,
 ) {
     val url: String get() = urlOf(file)
     fun urlOf(name: String) = "https://huggingface.co/${fileRepos[name] ?: repo}/resolve/main/${filePaths[name] ?: name}"
@@ -145,6 +150,22 @@ object ModelCatalog {
             646_211_264L + 401_129_632L,
             extraFiles = listOf("Qwen3-TTS-12Hz-0.6B-Base.mmproj-Q8_0.gguf"),
             subdir = "qwen3-tts-0.6b",
+        ),
+        ModelInfo(
+            "fish-s2-pro", ModelKind.VOICE, "Fish S2 Pro",
+            "Fish Audio's expressive 4B voice, made ahead of time: slower than real time on a phone, so the whole reading is made first, then you play it. It copies the voice of another take, and you can add [whisper], [laughing] or [pause] in your own text.",
+            "ggml-org/s2-pro-GGUF", "s2-pro-Q8_0.gguf",
+            4_290_962_464L + 2_045_798_720L,
+            extraFiles = listOf("mmproj-s2-pro-BF16.gguf"),
+            subdir = "fish-s2-pro",
+            license = ModelLicense(
+                name = "Fish Audio Research License",
+                url = "https://huggingface.co/fishaudio/s2-pro/blob/main/LICENSE.md",
+                summary = "Fish S2 Pro is free for research and non-commercial use, such as personal use, testing and evaluation. " +
+                    "Any commercial use needs a separate license from Fish Audio. Its outputs must follow the law and Fish Audio's " +
+                    "acceptable use policy, and may not be used to build or improve another foundation AI model. " +
+                    "By downloading and using the model you agree to the license.",
+            ),
         ),
         ModelInfo(
             "zonos3-mini", ModelKind.VOICE, "Zonos 3 Mini",
