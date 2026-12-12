@@ -72,6 +72,11 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     var ownText by remember { mutableStateOf("") }
     var storyText by remember { mutableStateOf(STORY) }
     var meetingText by remember { mutableStateOf(MEETING) }
+    var startError by remember { mutableStateOf<String?>(null) }
+    val startDownload: (com.emilioeh.voicenotes.models.ModelInfo) -> Unit = { v ->
+        mm.clearFailure(v)
+        startError = runCatching { mm.download(v) }.getOrElse { "The download couldn't start: ${it.message ?: it.javaClass.simpleName}" }
+    }
 
     val isInstalled = m != null && m.id in installed
     val progress = m?.let { downloads[it.id] }
@@ -79,6 +84,13 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
 
     // Load the chosen voice once its files are on the phone.
     LaunchedEffect(m?.id, isInstalled) { if (m != null && isInstalled) lab.load(m) }
+    // Keep the screen on while a voice downloads, so the phone doesn't sleep mid-download.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val downloading = downloads.values.any { it.failed == null }
+    DisposableEffect(downloading) {
+        view.keepScreenOn = downloading
+        onDispose { view.keepScreenOn = false }
+    }
     // Leaving the lab frees the voice's memory.
     DisposableEffect(Unit) { onDispose { lab.unload() } }
 
@@ -117,7 +129,7 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                         when {
                             progress?.failed != null -> {
                                 Text(progress.failed, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                                Button(onClick = { mm.clearFailure(m); mm.download(m)?.let(vm::message) }) { Text("Try again") }
+                                Button(onClick = { startDownload(m) }) { Text("Try again") }
                             }
                             progress != null -> {
                                 val f = progress.fraction
@@ -127,8 +139,15 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                                     Text("${formatBytes(progress.downloaded)} of ${formatBytes(progress.total)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { mm.cancelDownload(m) }) { Text("Cancel") }
                                 }
+                                Text(
+                                    progress.note ?: "Keep this screen open until it finishes. If it stops, tap Download again and it picks up where it left off.",
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            !isInstalled -> Button(onClick = { mm.download(m)?.let(vm::message) }) { Text("Download ${formatBytes(m.sizeBytes)}") }
+                            !isInstalled -> {
+                                Button(onClick = { startDownload(m) }) { Text("Download ${formatBytes(m.sizeBytes)}") }
+                                startError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                            }
                             st.loading -> {
                                 Text("Loading the voice. The first time can take a little while.", style = MaterialTheme.typography.bodySmall)
                                 LinearProgressIndicator(Modifier.fillMaxWidth())
