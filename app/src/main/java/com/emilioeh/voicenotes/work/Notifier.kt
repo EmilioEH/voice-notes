@@ -40,7 +40,7 @@ object Notifier {
         return if (kind == KIND_TRANSCRIPT) {
             store.transcript(recordingId)?.joinToString(" ") { it.text.trim() }
         } else if (kind == KIND_NOTES) {
-            listOf(OutputType.SUMMARY, OutputType.TODOS).mapNotNull { store.output(recordingId, it)?.let(::stripMadeWith) }
+            listOf(OutputType.SUMMARY, OutputType.AGREEMENTS, OutputType.TODOS).mapNotNull { store.output(recordingId, it)?.let(::stripMadeWith) }
                 .joinToString("\n\n").ifBlank { null }
         } else {
             OutputType.entries.firstOrNull { it.key == kind }?.let { store.output(recordingId, it) }
@@ -59,6 +59,7 @@ object Notifier {
             KIND_NOTES -> "Notes"
             OutputType.SUMMARY.key -> "Summary"
             OutputType.TODOS.key -> "To-dos"
+            OutputType.AGREEMENTS.key -> "Agreements"
             OutputType.CLEAN.key -> "Clean transcript"
             else -> return
         }

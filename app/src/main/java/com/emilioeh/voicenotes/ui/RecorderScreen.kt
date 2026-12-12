@@ -3,6 +3,7 @@ package com.emilioeh.voicenotes.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,15 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -61,9 +55,20 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
         }
     }
 
+    val look = LocalLook.current
+    val voice by androidx.compose.animation.core.animateFloatAsState(
+        if (s.paused || !s.active) 0f else kotlin.math.sqrt(s.level.coerceIn(0f, 1f)),
+        androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 300f),
+        label = "voice",
+    )
+
+    Box(Modifier.fillMaxSize()) {
+    // Night Glow's orbs swell with the voice.
+    GlowBackdrop(look.orbs, energy = { voice })
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = barColors(),
                 title = { Text(if (s.paused) "Paused" else "Recording") },
                 navigationIcon = { BackButton { vm.back() } },
             )
@@ -75,24 +80,31 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
+            Box(Modifier.size(180.dp), contentAlignment = Alignment.Center) {
+                // The note's shape breathes with the voice.
+                NoteGlyph(
+                    NoteKind.SOLO,
+                    (if (look.dark) NightGlow.Lavender else Confetti.Violet).copy(alpha = if (s.paused) 0.35f else 1f),
+                    size = 140.dp,
+                    grow = breath(voice),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             Text(formatDuration(s.elapsedMs), style = MaterialTheme.typography.displayLarge)
             Spacer(Modifier.height(24.dp))
-            Waveform(levels, Modifier.fillMaxWidth().height(120.dp))
+            Waveform(levels, Modifier.fillMaxWidth().height(96.dp))
             Spacer(Modifier.height(24.dp))
 
-            OutlinedButton(
+            ActionPill(
+                "Mark this moment",
                 onClick = { RecordingService.send(ctx, RecordingService.ACTION_BOOKMARK) },
+                main = false,
                 enabled = s.active,
-                modifier = Modifier.height(48.dp),
-            ) {
-                Icon(Icons.Filled.Star, contentDescription = null)
-                Spacer(Modifier.size(8.dp))
-                Text("Mark this moment")
-            }
+            )
             if (s.bookmarks.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    s.bookmarks.forEach { at -> AssistChip(onClick = {}, label = { Text(formatDuration(at)) }) }
+                    s.bookmarks.forEach { at -> FactChip("★ " + formatDuration(at)) }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -103,42 +115,41 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(32.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-                FilledTonalButton(
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                ActionPill(
+                    if (s.paused) "Resume" else "Pause",
                     onClick = {
                         RecordingService.send(ctx, if (s.paused) RecordingService.ACTION_RESUME else RecordingService.ACTION_PAUSE)
                     },
+                    icon = if (s.paused) R.drawable.ic_play else R.drawable.ic_pause,
+                    main = false,
                     enabled = s.active,
-                    modifier = Modifier.weight(1f).height(56.dp),
-                ) {
-                    IconRes(if (s.paused) R.drawable.ic_play else R.drawable.ic_pause, null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(if (s.paused) "Resume" else "Pause")
-                }
-                Button(
+                    modifier = Modifier.weight(1f),
+                )
+                ActionPill(
+                    "Stop and save",
                     onClick = { RecordingService.send(ctx, RecordingService.ACTION_STOP) },
+                    icon = R.drawable.ic_stop,
                     enabled = s.active,
-                    modifier = Modifier.weight(1f).height(56.dp),
-                ) {
-                    IconRes(R.drawable.ic_stop, null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("Stop and save")
-                }
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
+    }
     }
 }
 
 /** Bars for the recent input level, mirrored around the middle like a recorder's waveform. */
 @Composable
 private fun Waveform(levels: List<Float>, modifier: Modifier) {
-    val color = MaterialTheme.colorScheme.primary
-    val quiet = MaterialTheme.colorScheme.outlineVariant
+    val look = LocalLook.current
+    val color = if (look.dark) NightGlow.Lavender else Confetti.Violet
+    val quiet = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     Canvas(modifier) {
         val n = levels.size
         if (n == 0) return@Canvas
         val slot = size.width / n
-        val bar = (slot * 0.6f).coerceAtLeast(2f)
+        val bar = (slot * 0.7f).coerceAtLeast(3f)
         val mid = size.height / 2
         levels.forEachIndexed { i, raw ->
             // Speech sits low on a linear scale, so lift quiet sounds a little.

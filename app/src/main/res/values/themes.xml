@@ -1,6 +1,9 @@
 <resources>
+    <!-- Voice Confetti: cream canvas, so the app opens without a white flash. -->
     <style name="Theme.VoiceNotes" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:colorAccent">@color/accent</item>
     </style>
 </resources>

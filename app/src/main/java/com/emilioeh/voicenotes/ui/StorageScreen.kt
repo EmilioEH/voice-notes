@@ -61,6 +61,7 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = barColors(),
                 title = { Text("Storage and BOYA Notra") },
                 navigationIcon = { BackButton { vm.back() } },
             )

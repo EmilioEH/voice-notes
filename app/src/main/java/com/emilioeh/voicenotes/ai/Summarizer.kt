@@ -179,9 +179,15 @@ class Summarizer(
                 "Summarize this transcript. Start with a short overview paragraph, then list the key points as bullet points. " +
                     "End with a 'Decisions' section if any decisions were made. Keep it concise and use Markdown."
             OutputType.TODOS ->
-                "List every action item, task, follow-up and commitment mentioned. Write each as a checklist line " +
-                    "'- [ ] task', adding who is responsible and the due date in parentheses when the transcript says so. " +
+                "List every action item, task, follow-up and commitment mentioned. Write each as one checklist line " +
+                    "'- [ ] task (who: Name; by: when)'. Use the speaker's name exactly as written in the transcript for who " +
+                    "will do it, and leave out 'who:' or 'by:' when the transcript doesn't say. " +
                     "If there are none, reply exactly: No action items."
+            OutputType.AGREEMENTS ->
+                "List what people agreed to, promised or decided. Write each as one line '- Name: what they agreed or " +
+                    "decided (by: when)'. Use the speaker's name exactly as written in the transcript, or 'Everyone' for a " +
+                    "decision made together, and leave out '(by: ...)' when no time was given. Only include clear " +
+                    "agreements, promises and decisions, not ideas or questions. If there are none, reply exactly: No agreements."
             OutputType.CLEAN ->
                 "Rewrite this transcript as clean, readable text. Fix punctuation and capitalization, remove filler words " +
                     "(um, uh, you know), false starts and stutters, and split it into paragraphs. Keep the speaker's words and " +
@@ -205,8 +211,12 @@ class Summarizer(
                     "Remove repetition. Use Markdown."
             OutputType.TODOS ->
                 "Below are action-item lists from consecutive parts of one recording. Merge them into one checklist of " +
-                    "'- [ ] task' lines, removing duplicates and lines that say there are no action items. Keep owners and " +
-                    "due dates. If nothing is left, reply exactly: No action items."
+                    "'- [ ] task (who: Name; by: when)' lines, removing duplicates and lines that say there are no action items. " +
+                    "Keep who and when. If nothing is left, reply exactly: No action items."
+            OutputType.AGREEMENTS ->
+                "Below are lists of agreements from consecutive parts of one recording. Merge them into one list of " +
+                    "'- Name: what they agreed or decided (by: when)' lines, removing duplicates and lines that say there " +
+                    "are no agreements. If nothing is left, reply exactly: No agreements."
             OutputType.ASK ->
                 "Below are notes from consecutive parts of one recording. Use them to answer the question. Ignore notes that " +
                     "say 'Nothing relevant'. If none of them answer it, say the recording doesn't cover it.\n\n" +

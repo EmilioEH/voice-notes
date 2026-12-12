@@ -25,7 +25,14 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FabPosition
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.emilioeh.voicenotes.data.Loop
+import com.emilioeh.voicenotes.data.NoteItems
+import com.emilioeh.voicenotes.data.Person
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -105,6 +112,15 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val listItems by produceState<List<ListItem>?>(null, recordings, version, folders, query, folderId) {
         value = withContext(Dispatchers.Default) { Library.items(store, recordings, folders, folderId, query) }
     }
+    // Who talks in each note, for the names on each row.
+    val people by produceState<Map<String, List<Person>>>(emptyMap(), listItems, version) {
+        val list = listItems ?: return@produceState
+        value = withContext(Dispatchers.Default) { list.associate { it.recording.id to NoteItems.people(store, it.recording.id) } }
+    }
+    // What's still owed across every note.
+    val openLoops by produceState<List<Loop>>(emptyList(), recordings, version) {
+        value = withContext(Dispatchers.Default) { NoteItems.loops(store).filter { it.doneAt == null } }
+    }
 
     val hasWhisper = remember(installed) { vm.core.models.installedOf(ModelKind.WHISPER).isNotEmpty() }
     val hasLlm = remember(installed) { vm.core.models.installedOf(ModelKind.LLM).isNotEmpty() }
@@ -128,7 +144,15 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(folder?.name ?: "Voice Notes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = barColors(),
+                title = {
+                    Text(
+                        folder?.name ?: "Voice Notes",
+                        style = if (isHome) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     if (!isHome) BackButton { vm.back() }
                 },
@@ -159,17 +183,18 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(
+            RecordPill(
+                recording = recorder.active,
+                elapsedMs = recorder.elapsedMs,
                 onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
-                icon = { IconRes(R.drawable.ic_mic, null) },
-                text = { Text(if (recorder.active) "Recording…" else "Record") },
             )
         },
+        floatingActionButtonPosition = FabPosition.Center,
         snackbarHost = host,
     ) { pad ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
+            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 128.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (importing || notraBusy) item(key = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -185,6 +210,17 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     focus = focus,
                     onChange = { vm.setQuery(key, it) },
                 )
+            }
+
+            if (isHome && !query.narrowed && openLoops.isNotEmpty()) {
+                item(key = "loops") {
+                    OpenLoopsCard(
+                        loops = openLoops,
+                        onOpenAll = { vm.navigate(Screen.Loops) },
+                        onOpenNote = { vm.navigate(Screen.Detail(it)) },
+                        onTick = { l -> store.setTick(l.recording.id, l.item.key, true) },
+                    )
+                }
             }
 
             val showFolders = isHome && !query.narrowed
@@ -220,7 +256,18 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         )
                     }
                 }
-                items(list, key = { it.recording.id }) { item ->
+                val byDay = !query.narrowed && (query.sort == SortOrder.NEWEST || query.sort == SortOrder.OLDEST)
+                var lastDay: String? = null
+                list.forEach { entry ->
+                    if (byDay) {
+                        val day = dayLabel(entry.recording.createdAt)
+                        if (day != lastDay) {
+                            lastDay = day
+                            item(key = "day-$day-${entry.recording.id}") { DayHead(day) }
+                        }
+                    }
+                    item(key = entry.recording.id) {
+                    val item = entry
                     val r = item.recording
                     val busy = current?.job?.recordingId == r.id
                     val queued = queue.any { it.recordingId == r.id }
@@ -230,14 +277,15 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         badge = when {
                             busy -> current?.phase?.substringBefore(" ·") ?: "Working"
                             queued -> "Waiting"
-                            item.status.outputs.contains(OutputType.SUMMARY) -> "Summarized"
-                            item.status.hasTranscript -> "Transcribed"
-                            else -> null
+                            item.status.hasTranscript -> null
+                            else -> "No transcript yet"
                         },
+                        people = people[r.id].orEmpty(),
                         onClick = { vm.navigate(Screen.Detail(r.id)) },
                         onMove = { moving = r.id },
                         onDelete = { deleting = r.id },
                     )
+                    }
                 }
             }
         }
@@ -297,6 +345,12 @@ private fun SearchControls(query: ListQuery, placeholder: String, focus: FocusRe
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
             singleLine = true,
             placeholder = { Text(placeholder) },
+            shape = CircleShape,
+            colors = OutlinedTextFieldDefaults.colors(
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                unfocusedBorderColor = Color.Transparent,
+            ),
             leadingIcon = { IconRes(R.drawable.ic_search, null) },
             trailingIcon = {
                 if (query.text.isNotEmpty()) TextButton(onClick = { onChange(query.copy(text = "")) }) { Text("Clear") }
@@ -310,7 +364,7 @@ private fun SearchControls(query: ListQuery, placeholder: String, focus: FocusRe
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box {
-                OutlinedButton(onClick = { sortOpen = true }) { Text(query.sort.label) }
+                FilterChip(selected = false, onClick = { sortOpen = true }, label = { Text(query.sort.label + "  ▾") })
                 DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
                     SortOrder.entries.forEach { s ->
                         DropdownMenuItem(
@@ -348,7 +402,7 @@ private fun opposite(f: ListFilter): Set<ListFilter> = when (f) {
 @Composable
 private fun SectionHead(text: String, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
         if (action != null) TextButton(onClick = onAction) { Text(action) }
     }
 }
@@ -426,41 +480,49 @@ private fun RecordingRow(
     item: ListItem,
     showFolder: Boolean,
     badge: String?,
+    people: List<Person>,
     onClick: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val r = item.recording
     var menu by remember { mutableStateOf(false) }
+    val kind = NoteKind.of(people.size, imported = r.source != "recorded")
+    val glyphColor = if (people.isNotEmpty()) speakerColor(people.first().speaker) else speakerColor(0)
     Box {
-        Card(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { menu = true })) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconRes(if (r.source == "recorded") R.drawable.ic_mic else R.drawable.ic_upload, null)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Panel(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(onClick = onClick, onLongClick = { menu = true })) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                NoteGlyph(kind, glyphColor, 40.dp, Modifier.padding(top = 2.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(r.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
                         buildString {
-                            append(formatDate(r.createdAt))
+                            append(timeOf(r.createdAt))
                             if (r.durationMs > 0) append(" · ").append(formatDuration(r.durationMs))
                             if (showFolder && item.folderName != null) append(" · ").append(item.folderName)
+                            if (badge != null) append(" · ").append(badge)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (people.isNotEmpty()) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            people.take(4).forEach { p -> PersonChip(p.name, speakerColor(p.speaker), small = true) }
+                            if (people.size > 4) FactChip("+${people.size - 4}")
+                        }
+                    }
                     item.snippet?.let {
                         Text(
                             it,
                             style = MaterialTheme.typography.bodySmall,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = 2.dp),
                         )
-                    }
-                }
-                if (badge != null) {
-                    Box(Modifier.padding(start = 8.dp)) {
-                        Text(badge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -471,6 +533,37 @@ private fun RecordingRow(
         }
     }
 }
+
+@Composable
+private fun DayHead(day: String) {
+    Text(
+        day,
+        style = MaterialTheme.typography.titleLarge,
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp, start = 4.dp),
+    )
+}
+
+/** "Today", "Yesterday", "Thursday, Dec 10" or "Dec 10, 2025". */
+fun dayLabel(ms: Long): String {
+    val cal = java.util.Calendar.getInstance()
+    fun dayNum(c: java.util.Calendar) = c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
+    val today = dayNum(cal)
+    val thisYear = cal.get(java.util.Calendar.YEAR)
+    cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+    val yesterday = dayNum(cal)
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
+    return when (dayNum(c)) {
+        today -> "Today"
+        yesterday -> "Yesterday"
+        else -> {
+            val pattern = if (c.get(java.util.Calendar.YEAR) == thisYear) "EEEE, MMM d" else "MMM d, yyyy"
+            java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(java.util.Date(ms))
+        }
+    }
+}
+
+fun timeOf(ms: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms))
 
 /** A dialog with one text box, for naming a folder. */
 @Composable

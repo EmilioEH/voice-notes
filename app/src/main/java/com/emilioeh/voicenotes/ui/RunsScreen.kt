@@ -41,6 +41,7 @@ fun RunsScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = barColors(),
                 title = { Text("Transcript runs") },
                 navigationIcon = { BackButton { vm.back() } },
             )

@@ -106,7 +106,7 @@ class JobManager(private val context: Context) {
         val app = VoiceNotesApp.instance
         if (app.models.selected(ModelKind.LLM) == null) return
         val store = app.store
-        val wanted = listOf(OutputType.SUMMARY, OutputType.TODOS).filter { store.output(recordingId, it) == null }
+        val wanted = listOf(OutputType.SUMMARY, OutputType.AGREEMENTS, OutputType.TODOS).filter { store.output(recordingId, it) == null }
         wanted.forEachIndexed { i, t ->
             enqueue(Job.Generate(ids.getAndIncrement(), recordingId, t, auto = true, last = i == wanted.lastIndex))
         }
