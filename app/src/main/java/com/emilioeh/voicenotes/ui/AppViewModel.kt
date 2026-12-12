@@ -208,7 +208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             _notraBusy.value = false
             val auto = core.settings.current.notraAutoTranscribe
-            if (auto) result.imported.sortedBy { it.createdAt }.forEach { core.jobs.transcribe(it.id) }
+            if (auto) result.imported.sortedBy { it.createdAt }.forEach { core.jobs.makeNotes(it.id) }
             val n = result.imported.size
             _snack.emit(
                 when {

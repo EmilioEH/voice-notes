@@ -25,6 +25,8 @@ object Notifier {
     private const val NOTRA_ID = 1003
 
     const val KIND_TRANSCRIPT = "transcript"
+    /** Notes made automatically: the summary and to-dos together. */
+    const val KIND_NOTES = "notes"
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -37,6 +39,9 @@ object Notifier {
         val store = VoiceNotesApp.instance.store
         return if (kind == KIND_TRANSCRIPT) {
             store.transcript(recordingId)?.joinToString(" ") { it.text.trim() }
+        } else if (kind == KIND_NOTES) {
+            listOf(OutputType.SUMMARY, OutputType.TODOS).mapNotNull { store.output(recordingId, it)?.let(::stripMadeWith) }
+                .joinToString("\n\n").ifBlank { null }
         } else {
             OutputType.entries.firstOrNull { it.key == kind }?.let { store.output(recordingId, it) }
         }
@@ -51,6 +56,7 @@ object Notifier {
         val rec = app.store.get(recordingId) ?: return
         val what = when (kind) {
             KIND_TRANSCRIPT -> "Transcript"
+            KIND_NOTES -> "Notes"
             OutputType.SUMMARY.key -> "Summary"
             OutputType.TODOS.key -> "To-dos"
             OutputType.CLEAN.key -> "Clean transcript"
@@ -76,7 +82,7 @@ object Notifier {
                 .putExtra(MainActivity.EXTRA_RECORDING_ID, recordingId).putExtra(EXTRA_KIND, kind),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val preview = text.replace(Regex("[#*_`>]"), "").replace(Regex("\\s+"), " ").trim()
+        val preview = stripMadeWith(text).replace(Regex("[#*_`>]"), "").replace(Regex("\\s+"), " ").trim()
         val n = NotificationCompat.Builder(ctx, CHANNEL_READY)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle("$what ready: ${rec.title}")
@@ -89,6 +95,9 @@ object Notifier {
             .build()
         runCatching { NotificationManagerCompat.from(ctx).notify(notificationId(recordingId), n) }
     }
+
+    /** Drops the "_Made with <model>_" line saved at the top of each output. */
+    fun stripMadeWith(text: String): String = text.replace(Regex("^_Made with [^\n]*_\\s*"), "")
 
     fun notificationId(recordingId: String) = 5000 + (recordingId.hashCode() and 0xFFFF)
 

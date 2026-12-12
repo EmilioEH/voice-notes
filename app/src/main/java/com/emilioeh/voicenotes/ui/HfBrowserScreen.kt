@@ -79,7 +79,7 @@ fun HfBrowserScreen(vm: AppViewModel, kind: ModelKind, host: @Composable () -> U
             TopAppBar(
                 title = { Text(if (kind == ModelKind.WHISPER) "Speech models" else "Summary models") },
                 navigationIcon = {
-                    TextButton(onClick = { if (openRepo != null) openRepo = null else vm.back() }) { Text("Back") }
+                    BackButton { if (openRepo != null) openRepo = null else vm.back() }
                 },
             )
         },

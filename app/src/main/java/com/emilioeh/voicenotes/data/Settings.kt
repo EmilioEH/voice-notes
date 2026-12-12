@@ -25,6 +25,8 @@ class Settings(context: Context) {
         val speakerLabels: Boolean,
         /** How many people usually talk, or 0 to let the model decide. */
         val speakerCount: Int,
+        /** After a recording stops: transcript, speakers, summary, to-dos and a title, without asking. */
+        val autoProcess: Boolean,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -49,6 +51,7 @@ class Settings(context: Context) {
         notraAutoTranscribe = prefs.getBoolean("notra_auto_transcribe", true),
         speakerLabels = prefs.getBoolean("speaker_labels", true),
         speakerCount = prefs.getInt("speaker_count", 0),
+        autoProcess = prefs.getBoolean("auto_process", true),
     )
 
     fun update(block: Values.() -> Values) {
@@ -66,6 +69,7 @@ class Settings(context: Context) {
             .putBoolean("notra_auto_transcribe", v.notraAutoTranscribe)
             .putBoolean("speaker_labels", v.speakerLabels)
             .putInt("speaker_count", v.speakerCount)
+            .putBoolean("auto_process", v.autoProcess)
             .apply()
         _values.value = v
     }

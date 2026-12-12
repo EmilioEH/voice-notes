@@ -42,7 +42,7 @@ fun RunsScreen(vm: AppViewModel, host: @Composable () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Transcript runs") },
-                navigationIcon = { TextButton(onClick = { vm.back() }) { Text("Back") } },
+                navigationIcon = { BackButton { vm.back() } },
             )
         },
         snackbarHost = host,

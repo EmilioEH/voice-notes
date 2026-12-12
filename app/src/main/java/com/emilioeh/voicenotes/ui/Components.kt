@@ -30,6 +30,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.IconButton
 import com.emilioeh.voicenotes.work.JobProgress
 import java.text.DateFormat
 import java.util.Date
@@ -60,6 +64,18 @@ fun shareText(context: Context, subject: String, text: String) {
 @Composable
 fun IconRes(id: Int, contentDescription: String?, modifier: Modifier = Modifier) {
     Icon(painterResource(id), contentDescription, modifier = modifier)
+}
+
+/** The standard back arrow for a top bar. */
+@Composable
+fun BackButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+}
+
+/** The standard three-dot button that opens a screen's menu. */
+@Composable
+fun OverflowButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
 }
 
 @Composable

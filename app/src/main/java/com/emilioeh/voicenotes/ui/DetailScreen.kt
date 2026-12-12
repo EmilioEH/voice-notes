@@ -35,6 +35,24 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import com.emilioeh.voicenotes.work.Notifier
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
@@ -49,9 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -92,9 +108,6 @@ val LANGUAGES = listOf(
     "ko" to "Korean", "vi" to "Vietnamese", "id" to "Indonesian", "tl" to "Tagalog",
 )
 
-private val TABS = listOf("Transcript", "Summary", "To-dos", "Clean", "Ask")
-private val TAB_TYPES = listOf(null, OutputType.SUMMARY, OutputType.TODOS, OutputType.CLEAN, OutputType.ASK)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
@@ -105,6 +118,8 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val current by vm.core.jobs.current.collectAsStateWithLifecycle()
     val queue by vm.core.jobs.queue.collectAsStateWithLifecycle()
     val errors by vm.core.jobs.errors.collectAsStateWithLifecycle()
+    val installed by vm.core.models.installed.collectAsStateWithLifecycle()
+    val settings by vm.core.settings.values.collectAsStateWithLifecycle()
     val rec = recordings.firstOrNull { it.id == id }
 
     if (rec == null) {
@@ -113,7 +128,6 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     }
 
     val transcript = remember(id, version) { store.transcript(id) }
-    var tab by rememberSaveable(id) { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -121,18 +135,24 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val seekTo = remember { mutableStateOf<Long?>(null) }
     val playPos = remember(id) { mutableLongStateOf(0L) }
     val playing = remember(id) { mutableStateOf(false) }
+    val hasSpeech = remember(installed, settings) { vm.core.models.selected(ModelKind.WHISPER) != null }
+    val hasLlm = remember(installed, settings) { vm.core.models.selected(ModelKind.LLM) != null }
 
     val progress = current?.takeIf { it.job.recordingId == id }
-    val queuedHere = queue.filter { it.recordingId == id }
+    val waiting = queue.filter { it.recordingId == id }
+    val jobsHere = listOfNotNull(progress?.job) + waiting
+    val transcribing = jobsHere.any { it is Job.Transcribe || it is Job.Speakers }
+    fun making(t: OutputType) = jobsHere.any { it is Job.Generate && it.type == t }
+    val seek: (Long) -> Unit = { seekTo.value = it }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(rec.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { TextButton(onClick = { vm.back() }) { Text("Back") } },
+                title = {},
+                navigationIcon = { BackButton { vm.back() } },
                 actions = {
                     Box {
-                        TextButton(onClick = { menu = true }) { Text("More") }
+                        OverflowButton { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                             DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
@@ -152,50 +172,51 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 },
             )
         },
+        bottomBar = {
+            Surface(tonalElevation = 3.dp) {
+                Box(Modifier.navigationBarsPadding().padding(vertical = 4.dp)) {
+                    Player(store.audioFile(rec), rec.durationMs, seekTo, playPos, playing)
+                }
+            }
+        },
         snackbarHost = host,
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
-            Player(store.audioFile(rec), rec.durationMs, seekTo, playPos, playing)
-            ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
-                TABS.forEachIndexed { i, label ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
-                }
+        Column(
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            NoteHeader(rec, transcript, onRename = { renaming = true }, onSeek = seek)
+            errors[id]?.let { ErrorCard(it) }
+            if (progress != null) ProgressCard(progress) { vm.core.jobs.cancel(progress.job) }
+            if (waiting.isNotEmpty()) {
+                Text(
+                    "Up next: " + waiting.joinToString(", ") { jobLabel(it) },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                errors[id]?.let { ErrorCard(it) }
-                val type = TAB_TYPES[tab]
-                val progressHere = progress?.takeIf { p ->
-                    val j = p.job
-                    (type == null && (j is Job.Transcribe || j is Job.Speakers)) || (j is Job.Generate && j.type == type)
+
+            if (transcript == null) {
+                val live = progress?.liveSegments.orEmpty()
+                if (live.isNotEmpty()) {
+                    SectionHeader("Transcript")
+                    SegmentList(live, emptyMap(), emptyList(), seek, {})
+                } else if (!transcribing) {
+                    GetStarted(vm, rec, hasSpeech, hasLlm)
                 }
-                val waitingHere = queuedHere.any { j ->
-                    (type == null && (j is Job.Transcribe || j is Job.Speakers)) || (j is Job.Generate && j.type == type)
-                }
-                if (progressHere != null) {
-                    ProgressCard(progressHere) { vm.core.jobs.cancel(progressHere.job) }
-                } else if (progress != null) {
-                    Text(
-                        "Working on ${jobLabel(progress.job)} for this recording…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (waitingHere && progressHere == null) {
-                    Text("Waiting for the current job to finish.", style = MaterialTheme.typography.bodyMedium)
-                }
-                if (type == null) {
-                    TranscriptTab(vm, rec, transcript, version, progressHere, playPos, playing, busy = progressHere != null || waitingHere) {
-                        seekTo.value = it
-                    }
-                } else {
-                    OutputTab(vm, rec, type, transcript, version, progressHere, busy = progressHere != null || waitingHere) {
-                        tab = 0
-                    }
-                }
+            } else {
+                OutputSection(vm, rec, OutputType.SUMMARY, version, progress, making(OutputType.SUMMARY), hasLlm)
+                OutputSection(vm, rec, OutputType.TODOS, version, progress, making(OutputType.TODOS), hasLlm)
+                AskSection(vm, rec, version, progress, making(OutputType.ASK), hasLlm)
+                TranscriptSection(
+                    vm, rec, transcript, version, progress, playPos, playing,
+                    transcribing = transcribing, makingClean = making(OutputType.CLEAN), hasLlm = hasLlm, onSeek = seek,
+                )
             }
+            HorizontalDivider()
+            AdvancedSection(vm, rec, transcript, version, busy = jobsHere.isNotEmpty(), hasLlm = hasLlm)
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -207,7 +228,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
-                    if (name.isNotBlank()) store.save(rec.copy(title = name.trim()))
+                    if (name.isNotBlank()) store.save(rec.copy(title = name.trim(), titleBy = Recording.TITLE_USER))
                     renaming = false
                 }) { Text("Save") }
             },
@@ -238,7 +259,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
 }
 
 private fun jobLabel(j: Job) = when (j) {
-    is Job.Transcribe -> "the transcript"
+    is Job.Transcribe -> "transcript"
     is Job.Speakers -> "speaker labels"
     is Job.Generate -> j.type.label.lowercase()
 }
@@ -255,46 +276,182 @@ private fun ErrorCard(msg: String) {
     }
 }
 
+@Composable
+private fun SectionHeader(title: String, actions: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        actions()
+    }
+}
+
+/** Copy and Share as small icons, for a section's header. */
+@Composable
+private fun CopyShare(title: String, text: String, vm: AppViewModel) {
+    val ctx = LocalContext.current
+    IconButton(onClick = { copyToClipboard(ctx, title, text); vm.message("Copied") }) { IconRes(R.drawable.ic_copy, "Copy") }
+    IconButton(onClick = { shareText(ctx, title, text) }) { Icon(Icons.Filled.Share, contentDescription = "Share") }
+}
+
+@Composable
+private fun NoteHeader(rec: Recording, transcript: List<Segment>?, onRename: () -> Unit, onSeek: (Long) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            rec.title,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.clickable(onClickLabel = "Rename", onClick = onRename),
+        )
+        val speakers = remember(transcript) { transcript?.let { Speakers.ids(it).size } ?: 0 }
+        Text(
+            listOfNotNull(
+                formatDate(rec.createdAt),
+                rec.durationMs.takeIf { it > 0 }?.let { formatDuration(it) },
+                if (speakers > 1) "$speakers speakers" else null,
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (rec.bookmarks.isNotEmpty()) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rec.bookmarks.forEach { at ->
+                    AssistChip(
+                        onClick = { onSeek(at) },
+                        label = { Text(formatDuration(at)) },
+                        leadingIcon = { Icon(Icons.Filled.Star, contentDescription = "Marked moment", Modifier.size(AssistChipDefaults.IconSize)) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GetStarted(vm: AppViewModel, rec: Recording, hasSpeech: Boolean, hasLlm: Boolean) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Make notes from this recording", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (hasLlm) "A transcript with who said what, then a summary, to-dos and a title. It all runs on your phone."
+                else "A transcript with who said what, made on your phone. Download a summary model to also get a summary, to-dos and a title.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (hasSpeech) {
+                Button(onClick = { vm.core.jobs.makeNotes(rec.id) }) { Text("Make notes") }
+                if (!hasLlm) TextButton(onClick = { vm.navigate(Screen.Models(1)) }) { Text("Download a summary model") }
+            } else {
+                Button(onClick = { vm.navigate(Screen.Models(0)) }) { Text("Download a speech model") }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- summary, to-dos, ask
+
+@Composable
+private fun OutputSection(
+    vm: AppViewModel,
+    rec: Recording,
+    type: OutputType,
+    version: Long,
+    progress: JobProgress?,
+    making: Boolean,
+    hasLlm: Boolean,
+) {
+    val output = remember(rec.id, type, version) { vm.core.store.output(rec.id, type)?.let { Notifier.stripMadeWith(it) } }
+    val live = progress?.takeIf { (it.job as? Job.Generate)?.type == type }
+    // Without a summary model and without a saved output, the section would only be an ad. Leave it out.
+    if (output == null && live == null && !making && !hasLlm) return
+    SectionHeader(type.label) {
+        if (output != null && live == null) CopyShare("${rec.title}: ${type.label}", output, vm)
+    }
+    when {
+        live != null -> if (live.liveText.isNotBlank()) MarkdownText(live.liveText) else Hint("Writing…")
+        output != null -> MarkdownText(output)
+        making -> Hint("Waiting its turn…")
+        else -> OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, type) }) {
+            Text(if (type == OutputType.TODOS) "List the to-dos" else "Write a summary")
+        }
+    }
+}
+
+@Composable
+private fun AskSection(vm: AppViewModel, rec: Recording, version: Long, progress: JobProgress?, making: Boolean, hasLlm: Boolean) {
+    if (!hasLlm) return
+    val store = vm.core.store
+    val answer = remember(rec.id, version) { store.output(rec.id, OutputType.ASK)?.let { Notifier.stripMadeWith(it) } }
+    val asked = remember(rec.id, version) { store.askQuestion(rec.id) }
+    var question by rememberSaveable(rec.id) { mutableStateOf("") }
+    val liveJob = progress?.job as? Job.Generate
+    val live = progress?.takeIf { liveJob?.type == OutputType.ASK }
+    val focus = LocalFocusManager.current
+    fun send() {
+        val q = question.trim()
+        if (q.isEmpty() || making) return
+        vm.core.jobs.generate(rec.id, OutputType.ASK, q)
+        question = ""
+        focus.clearFocus()
+    }
+    OutlinedTextField(
+        value = question,
+        onValueChange = { question = it },
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text("Ask about this recording") },
+        singleLine = true,
+        shape = RoundedCornerShape(28.dp),
+        trailingIcon = {
+            IconButton(onClick = { send() }, enabled = question.isNotBlank() && !making) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Ask")
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { send() }),
+    )
+    val shownQuestion = if (live != null) liveJob?.question else asked
+    val shownAnswer = if (live != null) live.liveText else answer
+    if (shownQuestion != null && (live != null || shownAnswer != null)) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(shownQuestion, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    if (live == null && shownAnswer != null) CopyShare("${rec.title}: $shownQuestion", shownAnswer, vm)
+                }
+                if (!shownAnswer.isNullOrBlank()) MarkdownText(shownAnswer) else Hint("Thinking…")
+            }
+        }
+    } else if (making && live == null) {
+        Hint("Your question is waiting its turn…")
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
 // ---------------------------------------------------------------- transcript
 
 @Composable
-private fun TranscriptTab(
+private fun TranscriptSection(
     vm: AppViewModel,
     rec: Recording,
-    transcript: List<Segment>?,
+    transcript: List<Segment>,
     version: Long,
     progress: JobProgress?,
     playPos: State<Long>,
     playing: State<Boolean>,
-    busy: Boolean,
+    transcribing: Boolean,
+    makingClean: Boolean,
+    hasLlm: Boolean,
     onSeek: (Long) -> Unit,
 ) {
-    val ctx = LocalContext.current
-    if (progress != null && progress.liveSegments.isNotEmpty()) {
-        SegmentList(progress.liveSegments, emptyMap(), onSeek, {})
-        return
-    }
-    if (transcript == null) {
-        if (busy) return
-        Text("Turn the audio into text, right on your phone.", style = MaterialTheme.typography.bodyLarge)
-        ModelPicker(vm, ModelKind.WHISPER)
-        SpeechLanguagePicker(vm)
-        Button(
-            onClick = { vm.core.jobs.transcribe(rec.id) },
-            enabled = vm.core.models.selected(ModelKind.WHISPER) != null,
-        ) { Text("Make transcript") }
-        return
-    }
     val names = remember(rec.id, version) { vm.core.store.speakerNames(rec.id) }
-    val plain = Speakers.text(transcript, names)
-    val timed = Speakers.text(transcript, names) { formatDuration(it) }
-    var renamingSpeaker by remember { mutableStateOf<Int?>(null) }
+    val cleanText = remember(rec.id, version) { vm.core.store.output(rec.id, OutputType.CLEAN)?.let { Notifier.stripMadeWith(it) } }
+    var clean by rememberSaveable(rec.id) { mutableStateOf(false) }
     var editing by rememberSaveable(rec.id) { mutableStateOf(false) }
     var follow by rememberSaveable { mutableStateOf(true) }
-    var restoring by remember { mutableStateOf(false) }
-    val edited = remember(rec.id, version) { vm.core.store.isEdited(rec.id) }
+    var renamingSpeaker by remember { mutableStateOf<Int?>(null) }
+    val plain = Speakers.text(transcript, names)
 
-    if (editing && !busy) {
+    if (editing && !transcribing) {
         TranscriptEditor(
             segments = transcript,
             names = names,
@@ -307,57 +464,52 @@ private fun TranscriptTab(
         return
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            listOfNotNull(
-                rec.transcriptModel,
-                rec.language?.let { "language: $it" },
-                if (edited) "edited by you" else null,
-            ).joinToString(" · "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+    SectionHeader("Transcript") {
+        val shown = if (clean) cleanText else plain
+        if (shown != null) CopyShare(rec.title, shown, vm)
     }
-    ActionRow(
-        "Copy" to { copyToClipboard(ctx, rec.title, plain); vm.message("Copied") },
-        "Copy with times" to { copyToClipboard(ctx, rec.title, timed); vm.message("Copied") },
-        "Share" to { shareText(ctx, rec.title, plain) },
-    )
-    RateTranscript(vm, rec)
-    SpeakersPanel(vm, rec, transcript, names, busy) { renamingSpeaker = it }
-    HorizontalDivider()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (!busy) OutlinedButton(onClick = { editing = true }) { Text("Edit text") }
-        FilterChip(selected = follow, onClick = { follow = !follow }, label = { Text("Follow the audio") })
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(selected = !clean, onClick = { clean = false }, label = { Text("Original") })
+        if (hasLlm || cleanText != null) {
+            FilterChip(selected = clean, onClick = { clean = true }, label = { Text("Clean") })
+        }
+        if (!clean) {
+            FilterChip(selected = follow, onClick = { follow = !follow }, label = { Text("Follow the audio") })
+            if (!transcribing) {
+                AssistChip(
+                    onClick = { editing = true },
+                    label = { Text("Edit") },
+                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null, Modifier.size(AssistChipDefaults.IconSize)) },
+                )
+            }
+        }
     }
-    Text(
-        "Tap a line to play from there.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    SegmentList(transcript, names, onSeek, { renamingSpeaker = it }, playPos, playing, follow)
-    HorizontalDivider()
-    if (edited && !busy) {
-        TextButton(onClick = { restoring = true }) { Text("Undo my edits: go back to the original transcript") }
+
+    if (clean) {
+        val live = progress?.takeIf { (it.job as? Job.Generate)?.type == OutputType.CLEAN }
+        when {
+            live != null -> if (live.liveText.isNotBlank()) MarkdownText(live.liveText) else Hint("Writing…")
+            cleanText != null -> MarkdownText(cleanText)
+            makingClean -> Hint("Waiting its turn…")
+            else -> {
+                Hint("A copy without filler words, split into paragraphs. Long recordings take a while.")
+                OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.CLEAN) }) { Text("Make a clean copy") }
+            }
+        }
+    } else {
+        val live = progress?.takeIf { it.job is Job.Transcribe }?.liveSegments.orEmpty()
+        if (live.isNotEmpty()) {
+            SegmentList(live, emptyMap(), emptyList(), onSeek, {})
+        } else {
+            SpeakerChips(transcript, names) { renamingSpeaker = it }
+            SegmentList(transcript, names, rec.bookmarks, onSeek, { renamingSpeaker = it }, playPos, playing, follow)
+        }
     }
-    if (restoring) {
-        AlertDialog(
-            onDismissRequest = { restoring = false },
-            title = { Text("Go back to the original?") },
-            text = { Text("Your edits to this transcript will be thrown away.") },
-            confirmButton = {
-                TextButton(onClick = { restoring = false; vm.restoreOriginalTranscript(rec.id) }) { Text("Go back") }
-            },
-            dismissButton = { TextButton(onClick = { restoring = false }) { Text("Cancel") } },
-        )
-    }
-    if (!busy) {
-        Text("Redo with different settings", style = MaterialTheme.typography.titleSmall)
-        ModelPicker(vm, ModelKind.WHISPER)
-        SpeechLanguagePicker(vm)
-        OutlinedButton(onClick = { vm.core.jobs.transcribe(rec.id) }) { Text("Make transcript again") }
-    }
+
     renamingSpeaker?.let { k ->
         RenameSpeakerDialog(
             current = Speakers.name(k, names),
@@ -370,13 +522,109 @@ private fun TranscriptTab(
 }
 
 @Composable
-private fun SpeakersPanel(
+private fun SpeakerChips(transcript: List<Segment>, names: Map<Int, String>, onRename: (Int) -> Unit) {
+    val ids = remember(transcript) { Speakers.ids(transcript) }
+    if (ids.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ids.forEach { k ->
+                AssistChip(
+                    onClick = { onRename(k) },
+                    label = { Text(Speakers.name(k, names)) },
+                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null, Modifier.size(AssistChipDefaults.IconSize)) },
+                )
+            }
+        }
+    }
+    Text(
+        if (ids.isNotEmpty()) "Tap a name to change it. Tap a line to play from there." else "Tap a line to play from there.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+// ---------------------------------------------------------------- advanced
+
+/** Model details, rating and redo controls, kept out of the way until asked for. */
+@Composable
+private fun AdvancedSection(
+    vm: AppViewModel,
+    rec: Recording,
+    transcript: List<Segment>?,
+    version: Long,
+    busy: Boolean,
+    hasLlm: Boolean,
+) {
+    val ctx = LocalContext.current
+    var open by rememberSaveable(rec.id) { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) {
+        Text(if (open) "Hide advanced" else "Advanced")
+        Icon(
+            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = null,
+        )
+    }
+    if (!open) return
+    if (transcript != null) {
+        val edited = remember(rec.id, version) { vm.core.store.isEdited(rec.id) }
+        Text(
+            listOfNotNull(
+                rec.transcriptModel?.let { "Transcript by $it" },
+                rec.language?.let { "language: $it" },
+                if (edited) "edited by you" else null,
+            ).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        RateTranscript(vm, rec)
+        val names = remember(rec.id, version) { vm.core.store.speakerNames(rec.id) }
+        TextButton(onClick = {
+            copyToClipboard(ctx, rec.title, Speakers.text(transcript, names) { formatDuration(it) })
+            vm.message("Copied")
+        }) { Text("Copy the transcript with times") }
+        SpeakerTools(vm, rec, transcript, busy)
+        if (edited && !busy) {
+            TextButton(onClick = { restoring = true }) { Text("Undo my edits: go back to the original transcript") }
+        }
+    }
+    if (busy) {
+        Hint("More settings show here once nothing is running for this recording.")
+    } else {
+        Text(if (transcript == null) "Transcript settings" else "Redo the transcript", style = MaterialTheme.typography.titleSmall)
+        ModelPicker(vm, ModelKind.WHISPER)
+        SpeechLanguagePicker(vm)
+        if (transcript != null) {
+            OutlinedButton(onClick = { vm.core.jobs.transcribe(rec.id) }) { Text("Make transcript again") }
+            Text("Redo the summary and to-dos", style = MaterialTheme.typography.titleSmall)
+            ModelPicker(vm, ModelKind.LLM)
+            if (hasLlm) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.SUMMARY) }) { Text("Summary again") }
+                    OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.TODOS) }) { Text("To-dos again") }
+                }
+            }
+        }
+    }
+    if (restoring) {
+        AlertDialog(
+            onDismissRequest = { restoring = false },
+            title = { Text("Go back to the original?") },
+            text = { Text("Your edits to this transcript will be thrown away.") },
+            confirmButton = {
+                TextButton(onClick = { restoring = false; vm.restoreOriginalTranscript(rec.id) }) { Text("Go back") }
+            },
+            dismissButton = { TextButton(onClick = { restoring = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Find speakers again, or for the first time, in the Advanced section. */
+@Composable
+private fun SpeakerTools(
     vm: AppViewModel,
     rec: Recording,
     transcript: List<Segment>,
-    names: Map<Int, String>,
     busy: Boolean,
-    onRename: (Int) -> Unit,
 ) {
     val installed by vm.core.models.installed.collectAsStateWithLifecycle()
     val hasModel = remember(installed) { vm.core.models.selected(ModelKind.SPEAKER) != null }
@@ -384,17 +632,6 @@ private fun SpeakersPanel(
     var asking by remember { mutableStateOf(false) }
 
     if (ids.isNotEmpty()) {
-        Text("Speakers", style = MaterialTheme.typography.titleSmall)
-        Text(
-            "Tap a name to change it. Summaries you make next will use the names.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ids.forEach { k ->
-                AssistChip(onClick = { onRename(k) }, label = { Text(Speakers.name(k, names)) })
-            }
-        }
         if (hasModel && !busy) {
             TextButton(onClick = { asking = true }) { Text("Wrong speakers? Find them again") }
         }
@@ -458,6 +695,7 @@ private fun RenameSpeakerDialog(current: String, onDismiss: () -> Unit, onSave: 
 private fun SegmentList(
     segments: List<Segment>,
     names: Map<Int, String>,
+    bookmarks: List<Long>,
     onSeek: (Long) -> Unit,
     onSpeaker: (Int) -> Unit,
     playPos: State<Long>? = null,
@@ -465,6 +703,19 @@ private fun SegmentList(
     follow: Boolean = false,
 ) {
     val starts = remember(segments) { LongArray(segments.size) { segments[it].startMs } }
+    // Lines that hold a moment marked while recording.
+    val marked = remember(segments, bookmarks) {
+        bookmarks.mapNotNull { b ->
+            var lo = 0
+            var hi = starts.size - 1
+            var ans = -1
+            while (lo <= hi) {
+                val m = (lo + hi) / 2
+                if (starts[m] <= b) { ans = m; lo = m + 1 } else hi = m - 1
+            }
+            ans.takeIf { it >= 0 } ?: if (starts.isNotEmpty()) 0 else null
+        }.toSet()
+    }
     // The line being played. Only changes when playback moves to another line.
     val active by remember(segments, playPos, playing) {
         derivedStateOf {
@@ -513,13 +764,20 @@ private fun SegmentList(
                         .clickable { onSeek(s.startMs) }
                         .padding(horizontal = 4.dp, vertical = 3.dp),
                 ) {
-                    Text(
-                        formatDuration(s.startMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.widthIn(min = 52.dp).padding(top = 2.dp),
-                    )
+                    Column(Modifier.widthIn(min = 52.dp).padding(top = 2.dp)) {
+                        Text(
+                            formatDuration(s.startMs),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (i in marked) {
+                            Icon(
+                                Icons.Filled.Star, contentDescription = "Marked moment",
+                                tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         s.text.trim(),
@@ -615,86 +873,6 @@ private fun SpeakerPicker(current: Int, segments: List<Segment>, names: Map<Int,
             DropdownMenuItem(text = { Text("New speaker (${Speakers.name(next, emptyMap())})") }, onClick = { open = false; onPick(next) })
         }
     }
-}
-
-// ---------------------------------------------------------------- outputs
-
-@Composable
-private fun OutputTab(
-    vm: AppViewModel,
-    rec: Recording,
-    type: OutputType,
-    transcript: List<Segment>?,
-    version: Long,
-    progress: JobProgress?,
-    busy: Boolean,
-    goToTranscript: () -> Unit,
-) {
-    val ctx = LocalContext.current
-    val store = vm.core.store
-    val output = remember(rec.id, type, version) { store.output(rec.id, type) }
-    val savedQuestion = remember(rec.id, version) { store.askQuestion(rec.id) }
-
-    if (transcript == null) {
-        Text("Make a transcript first. Summaries are made from it.", style = MaterialTheme.typography.bodyLarge)
-        OutlinedButton(onClick = goToTranscript) { Text("Go to transcript") }
-        return
-    }
-
-    if (progress != null) {
-        if (progress.liveText.isNotBlank()) MarkdownText(progress.liveText)
-        return
-    }
-
-    var question by rememberSaveable(rec.id) { mutableStateOf(savedQuestion ?: "") }
-
-    if (type == OutputType.ASK) {
-        Text("Ask anything about this recording.", style = MaterialTheme.typography.bodyLarge)
-        OutlinedTextField(
-            value = question,
-            onValueChange = { question = it },
-            label = { Text("Your question") },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-        )
-    }
-
-    if (output != null) {
-        if (type == OutputType.ASK && savedQuestion != null) {
-            Text("Q: $savedQuestion", style = MaterialTheme.typography.titleSmall)
-        }
-        val clean = output
-        ActionRow(
-            "Copy" to { copyToClipboard(ctx, "${rec.title} ${type.label}", clean); vm.message("Copied") },
-            "Share" to { shareText(ctx, "${rec.title}: ${type.label}", clean) },
-        )
-        MarkdownText(output)
-        HorizontalDivider()
-    }
-
-    if (busy) return
-    if (type != OutputType.ASK) {
-        Text(
-            when (type) {
-                OutputType.SUMMARY -> "A short summary with the key points and decisions."
-                OutputType.TODOS -> "A checklist of action items, with who and when if mentioned."
-                OutputType.CLEAN -> "The transcript with filler words removed and paragraphs added. Long recordings take a while."
-                else -> ""
-            },
-            style = MaterialTheme.typography.bodyMedium,
-        )
-    }
-    ModelPicker(vm, ModelKind.LLM)
-    val hasModel = vm.core.models.selected(ModelKind.LLM) != null
-    val label = when {
-        type == OutputType.ASK -> "Ask"
-        output != null -> "Make it again"
-        else -> "Make ${type.label.lowercase()}"
-    }
-    Button(
-        onClick = { vm.core.jobs.generate(rec.id, type, question.trim().takeIf { type == OutputType.ASK }) },
-        enabled = hasModel && (type != OutputType.ASK || question.isNotBlank()),
-    ) { Text(label) }
 }
 
 // ---------------------------------------------------------------- pickers
