@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Runs the end-to-end tests on the emulator one at a time and writes e2e-results/results.md.
+# Called by .github/workflows/e2e.yml once the emulator has booted.
+set -u
+PKG=com.emilioeh.voicenotes
+RUNNER=$PKG.test/androidx.test.runner.AndroidJUnitRunner
+OUT=e2e-results
+mkdir -p "$OUT/logs" "$OUT/logcat" "$OUT/shots"
+
+TESTS="${E2E_TESTS:-MainFlowsTest#t01_firstLaunch_permissions_andRecording MainFlowsTest#t02_noteScreen_andPlayer MainFlowsTest#t03_stillToDo_andCheckboxes MainFlowsTest#t04_agreements_andSpeakerNames MainFlowsTest#t05_lightAndDarkThemes MainFlowsTest#t06_configChange_duringPlayback MainFlowsTest#t07_makeNotes_whisperTiny MainFlowsTest#t08_summaryModel_agreementsSummaryTodos}"
+
+{
+  echo "Device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+  echo "CPU flags: $(adb shell grep -m1 flags /proc/cpuinfo | tr -d '\r' | grep -oE 'avx2|avx|fma|f16c|sse4_2' | sort -u | tr '\n' ' ')"
+  echo "Memory: $(adb shell grep MemTotal /proc/meminfo | tr -d '\r')"
+} | tee "$OUT/device.txt"
+
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+echo "| Flow | Result | Time | What broke |" > "$OUT/results.md"
+echo "|---|---|---|---|" >> "$OUT/results.md"
+fails=0
+for t in $TESTS; do
+  name="${t#*#}"
+  echo "::group::$t"
+  adb logcat -c
+  adb shell am force-stop $PKG
+  start=$(date +%s)
+  timeout 2400 adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
+  secs=$(( $(date +%s) - start ))
+  adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
+  cat "$OUT/logs/$name.txt"
+  if grep -q "^OK (1 test)" "$OUT/logs/$name.txt"; then
+    result="pass"; why=""
+  else
+    result="FAIL"; fails=$((fails + 1))
+    why=$(grep -m1 -E "AssertionError|Exception|Error:|shortMsg|Problems:" "$OUT/logs/$name.txt" | tr '|' '/' | cut -c1-300)
+    [ -z "$why" ] && why="no result (timed out or the runner stopped)"
+    crash=$(grep -m1 -E "FATAL EXCEPTION|Fatal signal" "$OUT/logcat/$name.txt" | cut -c1-200)
+    [ -n "$crash" ] && why="$why · app crash: $crash"
+  fi
+  echo "| $name | $result | ${secs}s | $why |" >> "$OUT/results.md"
+  grep "VoiceNotesE2E" "$OUT/logcat/$name.txt" | tail -40
+  echo "::endgroup::"
+done
+
+# Screenshots live in the app's own files; read them as the app (debug build).
+adb pull "/sdcard/Android/data/$PKG/files/e2e-shots/." "$OUT/shots/" \
+  || adb exec-out run-as $PKG sh -c "cd /sdcard/Android/data/$PKG/files/e2e-shots && tar cf - ." | tar xf - -C "$OUT/shots" \
+  || echo "couldn't pull screenshots"
+ls -la "$OUT/shots"
+
+cat "$OUT/results.md"
+echo "$fails" > "$OUT/failures.txt"
+exit 0

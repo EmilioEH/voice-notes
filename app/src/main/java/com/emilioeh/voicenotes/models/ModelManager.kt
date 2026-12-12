@@ -101,6 +101,9 @@ class ModelManager(private val context: Context, private val settings: Settings)
         }
     }
 
+    /** Looks again at which models are on the phone, for files placed there by hand (or by tests). */
+    fun rescan() = refreshInstalled()
+
     private fun refreshInstalled() {
         val active = activeModelIds()
         _installed.value = _models.value

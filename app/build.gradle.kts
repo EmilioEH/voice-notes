@@ -18,8 +18,12 @@ android {
         versionName = "0.1.$runNumber"
 
         ndk {
-            abiFilters += "arm64-v8a"
+            // Phones get arm64-v8a. The end-to-end tests build for the emulator's x86_64 instead
+            // (./gradlew -Pe2eAbi=x86_64), and that build is never installed on a phone.
+            abiFilters += (project.findProperty("e2eAbi") as String?) ?: "arm64-v8a"
         }
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_shared", "-DCMAKE_BUILD_TYPE=Release")
@@ -111,4 +115,14 @@ dependencies {
 
     // JNA calls Phonon's libptts_ffi.so (Voice lab). CI builds that library (see build.yml).
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+
+    // End-to-end tests on an emulator (see .github/workflows/e2e.yml).
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test:core-ktx:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit-ktx:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
