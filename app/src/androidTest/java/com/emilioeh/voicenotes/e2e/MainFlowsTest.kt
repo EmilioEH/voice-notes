@@ -1,0 +1,404 @@
+package com.emilioeh.voicenotes.e2e
+
+import android.Manifest
+import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.emilioeh.voicenotes.MainActivity
+import com.emilioeh.voicenotes.audio.Importer
+import com.emilioeh.voicenotes.data.NoteItems
+import com.emilioeh.voicenotes.data.OutputType
+import com.emilioeh.voicenotes.data.Recording
+import com.emilioeh.voicenotes.data.Segment
+import com.emilioeh.voicenotes.e2e.E2e.AGREEMENT_1
+import com.emilioeh.voicenotes.e2e.E2e.AGREEMENT_2
+import com.emilioeh.voicenotes.e2e.E2e.MEETING_TITLE
+import com.emilioeh.voicenotes.e2e.E2e.TODO_1
+import com.emilioeh.voicenotes.e2e.E2e.TODO_2
+import com.emilioeh.voicenotes.e2e.E2e.app
+import com.emilioeh.voicenotes.e2e.E2e.log
+import com.emilioeh.voicenotes.e2e.E2e.shell
+import com.emilioeh.voicenotes.e2e.E2e.shot
+import com.emilioeh.voicenotes.models.ModelCatalog
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * End-to-end flows through the real app on an emulator. The workflow runs each test on its own
+ * (one instrumentation call per test), first-launch first, so one crash doesn't hide the rest.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class MainFlowsTest {
+
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before fun setUp() {
+        shell("cmd uimode night no")
+        E2e.device.setOrientationNatural()
+        shell("wm size reset")
+    }
+
+    @After fun tearDown() {
+        runCatching { scenario?.close() }
+        runCatching { E2e.device.setOrientationNatural(); E2e.device.unfreezeRotation() }
+        shell("wm size reset")
+        shell("cmd uimode night no")
+    }
+
+    private fun launch(recordingId: String? = null) {
+        scenario = ActivityScenario.launch(E2e.openIntent(recordingId))
+        compose.waitForIdle()
+    }
+
+    private fun seen(text: String, substring: Boolean = false) =
+        compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitText(text: String, timeoutMs: Long = 10_000, substring: Boolean = false) =
+        compose.waitUntil(timeoutMs) { seen(text, substring) }
+
+    private fun waitDesc(desc: String, timeoutMs: Long = 10_000) =
+        compose.waitUntil(timeoutMs) { compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().isNotEmpty() }
+
+    /** The player's "0:07 / 0:30" text, as milliseconds played. */
+    private fun playerPositionMs(): Long {
+        val nodes = compose.onAllNodes(hasText(" / ", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+        val t = nodes.firstNotNullOfOrNull { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.joinToString("")?.takeIf { Regex("""^\d+:\d\d / \d+:\d\d$""").matches(it) }
+        } ?: return -1
+        val (m, s) = t.substringBefore(" /").split(":").map { it.toLong() }
+        return (m * 60 + s) * 1000
+    }
+
+    private fun isPlaying() = compose.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().isNotEmpty()
+
+    private fun grantAll() = E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+
+    // ------------------------------------------------------------------------------------------
+
+    /** Fresh install: the notification and microphone prompts, the empty home, then a real recording. */
+    @Test fun t01_firstLaunch_permissions_andRecording() {
+        E2e.clearAll()
+        launch()
+        val askedNotif = E2e.answerPermission(allow = true, timeoutMs = 6_000)
+        log("notification prompt shown: $askedNotif")
+        waitText("Voice Notes")
+        waitText("No recordings yet")
+        assertTrue("The Get set up card should show with no models", seen("Get set up"))
+        shot("01a-first-launch-home")
+
+        compose.onNodeWithText("Record").performClick()
+        val askedMic = E2e.answerPermission(allow = true, timeoutMs = 8_000)
+        assertTrue("Android should ask for the microphone the first time", askedMic)
+        waitText("Stop and save", 15_000)
+        shot("01b-recorder")
+        Thread.sleep(3_000)
+        compose.onNodeWithText("Mark this moment").performClick()
+        Thread.sleep(2_500)
+        shot("01c-recorder-marked")
+        compose.onNodeWithText("Stop and save").performClick()
+
+        E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.any { it.durationMs > 0 } }
+        val rec = app.store.recordings.value.first()
+        waitText(rec.title, 15_000)
+        waitText("Make notes from this recording", 10_000)
+        shot("01d-new-note")
+        log("recorded ${rec.durationMs} ms, bookmarks ${rec.bookmarks}, file ${app.store.audioFile(rec).length()} bytes")
+        assertTrue("Recording should be about 5 s long, was ${rec.durationMs} ms", rec.durationMs in 4_000..15_000)
+        assertEquals("One marked moment", 1, rec.bookmarks.size)
+        assertTrue("Audio file should have sound data", app.store.audioFile(rec).length() > 16_000)
+    }
+
+    /** The note: title, people, marked moments, summary, transcript and the player. */
+    @Test fun t02_noteScreen_andPlayer() {
+        grantAll(); E2e.clearAll()
+        val rec = E2e.seedMeeting()
+        launch(rec.id)
+        waitText(MEETING_TITLE)
+        val problems = mutableListOf<String>()
+        fun check(what: String, ok: Boolean) { if (!ok) problems += what }
+        check("people chip Ana", seen("Ana"))
+        check("people chip Speaker 2", seen("Speaker 2"))
+        check("marked moment 0:05", seen("0:05"))
+        check("marked moment 0:12", seen("0:12"))
+        check("summary text", seen("The beta ships on Friday", substring = true))
+        check("Summary section", seen("Summary"))
+        check("Agreements section", seen("Agreements"))
+        check("To-dos section", seen("To-dos"))
+        check("Transcript section", seen("Transcript"))
+        check("transcript line", seen("we can ship the beta", substring = true))
+        shot("02a-note-top")
+
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.waitUntil(5_000) { isPlaying() }
+        Thread.sleep(2_500)
+        val pos = playerPositionMs()
+        log("position after 2.5 s: $pos")
+        check("player moves forward (was $pos ms after 2.5 s)", pos >= 1_000)
+        shot("02b-note-playing")
+
+        compose.onNodeWithText("0:12", useUnmergedTree = true).performClick()
+        Thread.sleep(1_200)
+        val jumped = playerPositionMs()
+        check("tapping the 0:12 mark jumps there (at $jumped ms)", jumped in 11_000..15_000)
+
+        compose.onNodeWithContentDescription("Pause").performClick()
+        Thread.sleep(800)
+        check("pause stops playback", !isPlaying())
+
+        compose.onNodeWithText("Transcript").performScrollTo()
+        shot("02c-note-transcript")
+        assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    /** Still to do across notes: the home card, the full list, ticking off, and the tick in the note. */
+    @Test fun t03_stillToDo_andCheckboxes() {
+        grantAll(); E2e.clearAll()
+        val rec = E2e.seedMeeting()
+        launch()
+        waitText("Still to do")
+        shot("03a-home-with-still-to-do")
+        compose.onNodeWithText("See all").performClick()
+        waitText("2 things are still open from your notes.")
+        shot("03b-still-to-do")
+
+        compose.onNodeWithText(TODO_1, useUnmergedTree = true).performClick()
+        waitText("1 thing is still open from your notes.")
+        assertNotNull("Tick saved with the note", app.store.ticks(rec.id)[NoteItems.key(TODO_1)])
+        compose.onNodeWithText("Show done (1)").performClick()
+        waitText(TODO_1)
+        shot("03c-still-to-do-ticked")
+
+        // The same tick shows in the note, and unticking there brings it back.
+        E2e.device.pressBack()
+        waitText(MEETING_TITLE)
+        compose.onNodeWithText(MEETING_TITLE).performClick()
+        waitText("To-dos")
+        val boxes = compose.onAllNodes(isToggleable())
+        boxes[0].performScrollTo().assertIsOn()
+        boxes[1].assertIsOff()
+        shot("03d-note-ticked")
+        boxes[0].performClick()
+        compose.waitUntil(5_000) { app.store.ticks(rec.id).isEmpty() }
+        boxes[0].assertIsOff()
+
+        scenario?.close()
+        launch()
+        compose.onNodeWithText("See all").performClick()
+        waitText("2 things are still open from your notes.")
+    }
+
+    /** Agreements with who and by when, and naming a speaker once updates agreements and to-dos. */
+    @Test fun t04_agreements_andSpeakerNames() {
+        grantAll(); E2e.clearAll()
+        val rec = E2e.seedMeeting()
+        launch(rec.id)
+        waitText(MEETING_TITLE)
+        compose.onNodeWithText(AGREEMENT_1, useUnmergedTree = true).performScrollTo()
+        assertTrue(seen(AGREEMENT_2))
+        assertTrue("by-when chip", seen("by Friday"))
+        assertTrue("Everyone chip", seen("Everyone"))
+        shot("04a-agreements")
+
+        compose.onAllNodesWithText("Speaker 2").onFirst().performScrollTo().performClick()
+        waitText("Name this speaker")
+        compose.onNode(hasText("Speaker 2") and androidx.compose.ui.test.hasSetTextAction()).performTextReplacement("Ben")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { app.store.speakerNames(rec.id)[1] == "Ben" }
+        compose.waitUntil(5_000) { !seen("Speaker 2") }
+        compose.onNodeWithText(AGREEMENT_1, useUnmergedTree = true).performScrollTo()
+        assertTrue("The agreement now shows Ben", seen("Ben"))
+        shot("04b-agreements-ben")
+    }
+
+    /** Voice Confetti (light) and Night Glow (dark), including switching while the app is open. */
+    @Test fun t05_lightAndDarkThemes() {
+        grantAll(); E2e.clearAll()
+        val rec = E2e.seedMeeting()
+        val problems = mutableListOf<String>()
+
+        launch()
+        waitText(MEETING_TITLE)
+        val light = E2e.brightnessOf(shot("05a-home-light"), 0.45f)
+        compose.onNodeWithText(MEETING_TITLE).performClick()
+        waitText("Summary")
+        shot("05b-note-light")
+        scenario?.close()
+
+        shell("cmd uimode night yes")
+        Thread.sleep(1_500)
+        launch()
+        waitText(MEETING_TITLE)
+        val dark = E2e.brightnessOf(shot("05c-home-dark"), 0.45f)
+        compose.onNodeWithText(MEETING_TITLE).performClick()
+        waitText("Summary")
+        shot("05d-note-dark")
+
+        // Switch back to light while the note is open.
+        shell("cmd uimode night no")
+        Thread.sleep(2_500)
+        compose.waitForIdle()
+        if (!seen("Summary")) problems += "after switching to light while open, the note closed"
+        val back = E2e.brightnessOf(shot("05e-note-switched-to-light"), 0.45f)
+
+        log("brightness light=$light dark=$dark switched=$back (rec ${rec.id})")
+        if (light < 0.6f) problems += "light theme looks dark (brightness $light)"
+        if (dark > 0.35f) problems += "dark theme looks light (brightness $dark)"
+        if (back < 0.6f) problems += "after switching back, still dark (brightness $back)"
+        assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    /** Rotating or unfolding during playback: the note should stay open and keep playing. */
+    @Test fun t06_configChange_duringPlayback() {
+        grantAll(); E2e.clearAll()
+        val rec = E2e.seedMeeting(seconds = 40)
+        launch(rec.id)
+        waitText(MEETING_TITLE)
+        val problems = mutableListOf<String>()
+
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.waitUntil(5_000) { isPlaying() }
+        Thread.sleep(2_000)
+        val before = playerPositionMs()
+
+        E2e.device.setOrientationLeft()
+        Thread.sleep(2_500)
+        compose.waitForIdle()
+        shot("06a-rotated-landscape")
+        if (!seen(MEETING_TITLE)) problems += "rotating closed the note"
+        if (!isPlaying()) problems += "rotating stopped playback"
+        val afterRotate = playerPositionMs()
+        if (afterRotate < before) problems += "rotating moved playback back to ${afterRotate}ms (was ${before}ms)"
+        log("rotate: before=$before after=$afterRotate playing=${isPlaying()}")
+
+        E2e.device.setOrientationNatural()
+        Thread.sleep(2_000)
+        compose.waitForIdle()
+        if (!isPlaying()) {
+            compose.onNodeWithContentDescription("Play").performClick()
+            compose.waitUntil(5_000) { isPlaying() }
+        }
+        Thread.sleep(1_500)
+        val beforeFold = playerPositionMs()
+
+        // A Fold-sized inner screen, then back: the same screen size change as unfolding the phone.
+        shell("wm size 1812x2176")
+        Thread.sleep(3_000)
+        compose.waitForIdle()
+        shot("06b-unfolded")
+        if (!seen(MEETING_TITLE)) problems += "unfolding closed the note"
+        if (!isPlaying()) problems += "unfolding stopped playback"
+        val afterFold = playerPositionMs()
+        if (afterFold < beforeFold) problems += "unfolding moved playback back to ${afterFold}ms (was ${beforeFold}ms)"
+        log("fold: before=$beforeFold after=$afterFold playing=${isPlaying()}")
+        shell("wm size reset")
+        Thread.sleep(2_000)
+        compose.waitForIdle()
+        if (!seen(MEETING_TITLE)) problems += "folding back closed the note"
+        assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    /** Real speech to text with the smallest model (Whisper Tiny, 32 MB) on a short speech clip. */
+    @Test fun t07_makeNotes_whisperTiny() {
+        grantAll(); E2e.clearAll()
+        app.settings.update { copy(llmModelId = null) }
+        val tiny = ModelCatalog.builtIn.first { it.id == "whisper-tiny-q5" }
+        E2e.installModel(tiny)
+        app.models.installedOf(com.emilioeh.voicenotes.models.ModelKind.LLM).forEach { app.models.delete(it) }
+        assertEquals(tiny.id, app.models.selected(com.emilioeh.voicenotes.models.ModelKind.WHISPER)?.id)
+
+        val clip = File(app.cacheDir, "jfk.wav")
+        E2e.download("https://raw.githubusercontent.com/ggml-org/whisper.cpp/master/samples/jfk.wav", clip)
+        val rec = Importer.import(app, app.store, Uri.fromFile(clip))
+        launch(rec.id)
+        waitText("Make notes")
+        shot("07a-before-make-notes")
+        val t0 = System.currentTimeMillis()
+        compose.onNodeWithText("Make notes").performClick()
+        E2e.waitFor(6 * 60_000L, "the transcript") {
+            app.store.transcript(rec.id) != null && app.jobs.current.value == null && app.jobs.queue.value.isEmpty()
+        }
+        val secs = (System.currentTimeMillis() - t0) / 1000
+        val text = app.store.transcript(rec.id)!!.joinToString(" ") { it.text }
+        log("whisper tiny took ${secs}s: $text")
+        assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
+        assertTrue("Transcript should contain 'country': $text", text.lowercase().contains("country"))
+        waitText("country", 10_000, substring = true)
+        shot("07b-transcript")
+    }
+
+    /** The smallest summary model (Qwen3.5 2B): Find what was agreed, a summary with a title, to-dos. */
+    @Test fun t08_summaryModel_agreementsSummaryTodos() {
+        grantAll(); E2e.clearAll()
+        val llm = ModelCatalog.builtIn.first { it.id == "qwen35-2b" }
+        E2e.installModel(llm)
+        app.settings.update { copy(threads = 4, contextSize = 4096) }
+        val store = app.store
+        val rec = store.create("Recording 12/12", "recorded", "wav", titleBy = Recording.TITLE_APP)
+        E2e.writeWav(store.audioFile(rec), 30)
+        store.save(rec.copy(durationMs = 30_000))
+        store.saveTranscript(
+            rec.id,
+            listOf(
+                Segment(0, 5_000, "Hi, this is Maria from Northside Dental calling about your appointment.", 0),
+                Segment(5_000, 10_000, "Hi Maria. Can we move the cleaning to next Tuesday afternoon?", 1),
+                Segment(10_000, 16_000, "Yes, Tuesday at three works. I'll email you the new time today.", 0),
+                Segment(16_000, 22_000, "Great. And I'll bring my new insurance card when I come in.", 1),
+                Segment(22_000, 30_000, "Perfect. We agreed: Tuesday at three, and you bring the insurance card.", 0),
+            ),
+            "seeded", "en",
+        )
+        launch(rec.id)
+        waitText("Find what was agreed", 15_000)
+        shot("08a-before")
+        val timings = mutableMapOf<String, Long>()
+        fun run(button: String, type: OutputType) {
+            val t0 = System.currentTimeMillis()
+            compose.onNodeWithText(button).performScrollTo().performClick()
+            E2e.waitFor(20 * 60_000L, "$type from the summary model") {
+                store.output(rec.id, type) != null && app.jobs.current.value == null && app.jobs.queue.value.isEmpty()
+            }
+            timings[type.key] = (System.currentTimeMillis() - t0) / 1000
+            log("$type took ${timings[type.key]}s:\n${store.output(rec.id, type)}")
+            assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
+        }
+        run("Find what was agreed", OutputType.AGREEMENTS)
+        shot("08b-agreements")
+        run("Write a summary", OutputType.SUMMARY)
+        run("List the to-dos", OutputType.TODOS)
+        compose.waitForIdle()
+        shot("08c-summary-and-todos")
+        val after = store.get(rec.id)!!
+        log("timings $timings, title now '${after.title}' (${after.titleBy})")
+        assertTrue("Agreements should not be empty", !store.output(rec.id, OutputType.AGREEMENTS).isNullOrBlank())
+        assertTrue("Summary should not be empty", !store.output(rec.id, OutputType.SUMMARY).isNullOrBlank())
+        assertTrue("To-dos should list something", NoteItems.todos(store.output(rec.id, OutputType.TODOS)).isNotEmpty())
+        assertTrue("The placeholder title should be replaced (still '${after.title}')", after.titleBy != Recording.TITLE_APP)
+    }
+}
