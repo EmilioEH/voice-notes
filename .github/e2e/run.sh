@@ -7,7 +7,7 @@ RUNNER=$PKG.test/androidx.test.runner.AndroidJUnitRunner
 OUT=e2e-results
 mkdir -p "$OUT/logs" "$OUT/logcat" "$OUT/shots"
 
-TESTS="${E2E_TESTS:-MainFlowsTest#t01_firstLaunch_permissions_andRecording MainFlowsTest#t02_noteScreen_andPlayer MainFlowsTest#t03_stillToDo_andCheckboxes MainFlowsTest#t04_agreements_andSpeakerNames MainFlowsTest#t05_lightAndDarkThemes MainFlowsTest#t06_configChange_duringPlayback MainFlowsTest#t07_makeNotes_whisperTiny MainFlowsTest#t08_summaryModel_agreementsSummaryTodos}"
+TESTS="${E2E_TESTS:-VoiceLabTest#t09_voiceLab_kokoro MainFlowsTest#t01_firstLaunch_permissions_andRecording MainFlowsTest#t02_noteScreen_andPlayer MainFlowsTest#t03_stillToDo_andCheckboxes MainFlowsTest#t04_agreements_andSpeakerNames MainFlowsTest#t05_lightAndDarkThemes MainFlowsTest#t06_configChange_duringPlayback}"
 
 {
   echo "Device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
