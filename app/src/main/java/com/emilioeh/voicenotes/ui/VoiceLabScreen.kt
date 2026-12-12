@@ -93,8 +93,14 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
         view.keepScreenOn = downloading
         onDispose { view.keepScreenOn = false }
     }
-    // Leaving the lab frees the voice's memory.
-    DisposableEffect(Unit) { onDispose { lab.unload() } }
+    // Leaving the lab frees the voice's memory. Folding or unfolding the phone (or rotating it)
+    // rebuilds the screen too; that isn't leaving, so the voice and the reading carry on.
+    val activity = remember(view) {
+        var c = view.context
+        while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        c as? android.app.Activity
+    }
+    DisposableEffect(Unit) { onDispose { if (activity?.isChangingConfigurations != true) lab.unload() } }
 
     val useTags = spec?.tags == true && tagged
     // A cloning voice (Qwen3-TTS) copies one of the readings made by the other voices.
