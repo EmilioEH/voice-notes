@@ -102,7 +102,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val folder = folders.firstOrNull { it.id == folderId }
     val isHome = folderId == null
 
-    val items by produceState<List<ListItem>?>(null, recordings, version, folders, query, folderId) {
+    val listItems by produceState<List<ListItem>?>(null, recordings, version, folders, query, folderId) {
         value = withContext(Dispatchers.Default) { Library.items(store, recordings, folders, folderId, query) }
     }
 
@@ -195,7 +195,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
             }
 
-            val list = items
+            val list = listItems
             if (list != null) {
                 if (showFolders && folders.isNotEmpty() && list.isNotEmpty()) {
                     item(key = "unfiled-head") { SectionHead("Not in a folder") }
