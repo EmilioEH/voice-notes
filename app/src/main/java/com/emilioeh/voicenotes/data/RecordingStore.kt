@@ -46,7 +46,8 @@ data class Recording(
     }
 }
 
-data class Segment(val startMs: Long, val endMs: Long, val text: String)
+/** One piece of the transcript. [speaker] counts from 0, or is -1 when speakers weren't found. */
+data class Segment(val startMs: Long, val endMs: Long, val text: String, val speaker: Int = -1)
 
 enum class OutputType(val key: String, val label: String) {
     SUMMARY("summary", "Summary"),
@@ -167,18 +168,59 @@ class RecordingStore(context: Context) {
             val arr = JSONArray(f.readText())
             (0 until arr.length()).map {
                 val o = arr.getJSONObject(it)
-                Segment(o.getLong("s"), o.getLong("e"), o.getString("t"))
+                Segment(o.getLong("s"), o.getLong("e"), o.getString("t"), o.optInt("k", -1))
             }
         }.getOrNull()
     }
 
     @Synchronized
     fun saveTranscript(id: String, segments: List<Segment>, model: String, language: String?) {
-        val arr = JSONArray()
-        segments.forEach { arr.put(JSONObject().put("s", it.startMs).put("e", it.endMs).put("t", it.text)) }
-        File(dir(id), "transcript.json").writeText(arr.toString())
+        writeSegments(id, segments)
+        // A new transcript gets fresh speaker labels.
+        File(dir(id), "speakers.json").delete()
         get(id)?.let { writeMeta(it.copy(transcriptModel = model, language = language)) }
         refresh()
+        changed(id)
+    }
+
+    private fun writeSegments(id: String, segments: List<Segment>) {
+        val arr = JSONArray()
+        segments.forEach {
+            val o = JSONObject().put("s", it.startMs).put("e", it.endMs).put("t", it.text)
+            if (it.speaker >= 0) o.put("k", it.speaker)
+            arr.put(o)
+        }
+        File(dir(id), "transcript.json").writeText(arr.toString())
+    }
+
+    // ---- speakers ----
+
+    /** Names the user gave the speakers of a recording, by speaker number. */
+    fun speakerNames(id: String): Map<Int, String> {
+        val f = File(dir(id), "speakers.json")
+        if (!f.exists()) return emptyMap()
+        return runCatching {
+            val o = JSONObject(f.readText())
+            o.keys().asSequence().mapNotNull { k -> k.toIntOrNull()?.let { it to o.getString(k) } }
+                .filter { it.second.isNotBlank() }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    @Synchronized
+    fun saveSpeakerNames(id: String, names: Map<Int, String>) {
+        val o = JSONObject()
+        names.filterValues { it.isNotBlank() }.forEach { (k, v) -> o.put(k.toString(), v.trim()) }
+        File(dir(id), "speakers.json").writeText(o.toString())
+        _version.value = _version.value + 1
+        changed(id)
+    }
+
+    /** Replaces the speaker labels of an existing transcript. Names are cleared, since the numbers changed. */
+    @Synchronized
+    fun saveSpeakers(id: String, segments: List<Segment>) {
+        writeSegments(id, segments)
+        File(dir(id), "speakers.json").delete()
+        _version.value = _version.value + 1
         changed(id)
     }
 
@@ -208,11 +250,12 @@ class RecordingStore(context: Context) {
 
     fun searchText(id: String): SearchText {
         val d = dir(id)
-        val files = listOf(File(d, "transcript.json")) + OutputType.entries.map { File(d, "outputs/${it.key}.md") }
+        val files = listOf(File(d, "transcript.json"), File(d, "speakers.json")) + OutputType.entries.map { File(d, "outputs/${it.key}.md") }
         val stamp = files.sumOf { if (it.exists()) it.lastModified() + it.length() else 0L }
         textCache[id]?.takeIf { it.stamp == stamp }?.let { return it }
         val text = buildString {
             transcript(id)?.let { segs -> append(segs.joinToString(" ") { it.text.trim() }) }
+            speakerNames(id).values.forEach { append("\n").append(it) }
             OutputType.entries.forEach { t -> output(id, t)?.let { append("\n\n").append(it) } }
         }
         return SearchText(stamp, text, text.lowercase()).also { textCache[id] = it }

@@ -94,6 +94,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _stack.value = _stack.value.filterNot { it is Screen.FolderView && it.id == id }.ifEmpty { listOf(Screen.Home) }
     }
 
+    fun renameSpeaker(recordingId: String, speaker: Int, name: String) {
+        val names = core.store.speakerNames(recordingId).toMutableMap()
+        if (name.isBlank()) names.remove(speaker) else names[speaker] = name
+        core.store.saveSpeakerNames(recordingId, names)
+    }
+
     fun moveToFolder(recordingId: String, folderId: String?) {
         core.store.setFolder(listOf(recordingId), folderId)
         val name = core.folders.get(folderId)?.name

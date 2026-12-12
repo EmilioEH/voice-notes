@@ -21,6 +21,10 @@ class Settings(context: Context) {
         /** The BOYA Notra's storage, picked once (a document tree URI), or null. */
         val notraUri: String?,
         val notraAutoTranscribe: Boolean,
+        /** Find speakers after each transcript, when the speaker model is downloaded. */
+        val speakerLabels: Boolean,
+        /** How many people usually talk, or 0 to let the model decide. */
+        val speakerCount: Int,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -43,6 +47,8 @@ class Settings(context: Context) {
         storageUri = prefs.getString("storage_uri", null),
         notraUri = prefs.getString("notra_uri", null),
         notraAutoTranscribe = prefs.getBoolean("notra_auto_transcribe", true),
+        speakerLabels = prefs.getBoolean("speaker_labels", true),
+        speakerCount = prefs.getInt("speaker_count", 0),
     )
 
     fun update(block: Values.() -> Values) {
@@ -58,6 +64,8 @@ class Settings(context: Context) {
             .putString("storage_uri", v.storageUri)
             .putString("notra_uri", v.notraUri)
             .putBoolean("notra_auto_transcribe", v.notraAutoTranscribe)
+            .putBoolean("speaker_labels", v.speakerLabels)
+            .putInt("speaker_count", v.speakerCount)
             .apply()
         _values.value = v
     }

@@ -70,13 +70,21 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     /** The selected model of a kind, falling back to the first installed one. */
     fun selected(kind: ModelKind): ModelInfo? {
-        val id = if (kind == ModelKind.WHISPER) settings.current.whisperModelId else settings.current.llmModelId
+        val id = when (kind) {
+            ModelKind.WHISPER -> settings.current.whisperModelId
+            ModelKind.LLM -> settings.current.llmModelId
+            ModelKind.SPEAKER -> null
+        }
         return byId(id)?.takeIf { it.id in _installed.value } ?: installedOf(kind).firstOrNull()
     }
 
     fun select(m: ModelInfo) {
         settings.update {
-            if (m.kind == ModelKind.WHISPER) copy(whisperModelId = m.id) else copy(llmModelId = m.id)
+            when (m.kind) {
+                ModelKind.WHISPER -> copy(whisperModelId = m.id)
+                ModelKind.LLM -> copy(llmModelId = m.id)
+                ModelKind.SPEAKER -> this
+            }
         }
     }
 

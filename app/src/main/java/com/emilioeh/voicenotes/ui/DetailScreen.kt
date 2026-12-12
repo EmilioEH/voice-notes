@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.MediaPlayer
 import android.webkit.MimeTypeMap
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -60,6 +63,7 @@ import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Recording
 import com.emilioeh.voicenotes.data.Segment
+import com.emilioeh.voicenotes.data.Speakers
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.work.Job
 import com.emilioeh.voicenotes.work.JobProgress
@@ -149,10 +153,10 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 val type = TAB_TYPES[tab]
                 val progressHere = progress?.takeIf { p ->
                     val j = p.job
-                    (type == null && j is Job.Transcribe) || (j is Job.Generate && j.type == type)
+                    (type == null && (j is Job.Transcribe || j is Job.Speakers)) || (j is Job.Generate && j.type == type)
                 }
                 val waitingHere = queuedHere.any { j ->
-                    (type == null && j is Job.Transcribe) || (j is Job.Generate && j.type == type)
+                    (type == null && (j is Job.Transcribe || j is Job.Speakers)) || (j is Job.Generate && j.type == type)
                 }
                 if (progressHere != null) {
                     ProgressCard(progressHere) { vm.core.jobs.cancel(progressHere.job) }
@@ -167,7 +171,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     Text("Waiting for the current job to finish.", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (type == null) {
-                    TranscriptTab(vm, rec, transcript, progressHere, busy = progressHere != null || waitingHere) {
+                    TranscriptTab(vm, rec, transcript, version, progressHere, busy = progressHere != null || waitingHere) {
                         seekTo.value = it
                     }
                 } else {
@@ -219,6 +223,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
 
 private fun jobLabel(j: Job) = when (j) {
     is Job.Transcribe -> "the transcript"
+    is Job.Speakers -> "speaker labels"
     is Job.Generate -> j.type.label.lowercase()
 }
 
@@ -241,13 +246,14 @@ private fun TranscriptTab(
     vm: AppViewModel,
     rec: Recording,
     transcript: List<Segment>?,
+    version: Long,
     progress: JobProgress?,
     busy: Boolean,
     onSeek: (Long) -> Unit,
 ) {
     val ctx = LocalContext.current
     if (progress != null && progress.liveSegments.isNotEmpty()) {
-        SegmentList(progress.liveSegments, onSeek)
+        SegmentList(progress.liveSegments, emptyMap(), onSeek) {}
         return
     }
     if (transcript == null) {
@@ -261,8 +267,10 @@ private fun TranscriptTab(
         ) { Text("Make transcript") }
         return
     }
-    val plain = transcript.joinToString("\n") { it.text.trim() }
-    val timed = transcript.joinToString("\n") { "[${formatDuration(it.startMs)}] ${it.text.trim()}" }
+    val names = remember(rec.id, version) { vm.core.store.speakerNames(rec.id) }
+    val plain = Speakers.text(transcript, names)
+    val timed = Speakers.text(transcript, names) { formatDuration(it) }
+    var renamingSpeaker by remember { mutableStateOf<Int?>(null) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             listOfNotNull(rec.transcriptModel, rec.language?.let { "language: $it" }).joinToString(" · "),
@@ -277,8 +285,9 @@ private fun TranscriptTab(
         "Share" to { shareText(ctx, rec.title, plain) },
     )
     RateTranscript(vm, rec)
+    SpeakersPanel(vm, rec, transcript, names, busy) { renamingSpeaker = it }
     HorizontalDivider()
-    SegmentList(transcript, onSeek)
+    SegmentList(transcript, names, onSeek) { renamingSpeaker = it }
     HorizontalDivider()
     if (!busy) {
         Text("Redo with different settings", style = MaterialTheme.typography.titleSmall)
@@ -286,13 +295,122 @@ private fun TranscriptTab(
         SpeechLanguagePicker(vm)
         OutlinedButton(onClick = { vm.core.jobs.transcribe(rec.id) }) { Text("Make transcript again") }
     }
+    renamingSpeaker?.let { k ->
+        RenameSpeakerDialog(
+            current = Speakers.name(k, names),
+            onDismiss = { renamingSpeaker = null },
+        ) { name ->
+            renamingSpeaker = null
+            vm.renameSpeaker(rec.id, k, name)
+        }
+    }
 }
 
 @Composable
-private fun SegmentList(segments: List<Segment>, onSeek: (Long) -> Unit) {
+private fun SpeakersPanel(
+    vm: AppViewModel,
+    rec: Recording,
+    transcript: List<Segment>,
+    names: Map<Int, String>,
+    busy: Boolean,
+    onRename: (Int) -> Unit,
+) {
+    val installed by vm.core.models.installed.collectAsStateWithLifecycle()
+    val hasModel = remember(installed) { vm.core.models.selected(ModelKind.SPEAKER) != null }
+    val ids = remember(transcript) { Speakers.ids(transcript) }
+    var asking by remember { mutableStateOf(false) }
+
+    if (ids.isNotEmpty()) {
+        Text("Speakers", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Tap a name to change it. Summaries you make next will use the names.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ids.forEach { k ->
+                AssistChip(onClick = { onRename(k) }, label = { Text(Speakers.name(k, names)) })
+            }
+        }
+        if (hasModel && !busy) {
+            TextButton(onClick = { asking = true }) { Text("Wrong speakers? Find them again") }
+        }
+    } else if (!busy) {
+        if (hasModel) {
+            OutlinedButton(onClick = { asking = true }) { Text("Find who said what") }
+        } else {
+            Text(
+                "Download Speaker labels in Models to see who said what.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = { vm.navigate(Screen.Models(0)) }) { Text("Go to Models") }
+        }
+    }
+
+    if (asking) {
+        var count by remember { mutableIntStateOf(vm.core.settings.current.speakerCount) }
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("How many people talk?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "If you know, picking the number gives better labels. Names you gave are cleared.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = count == 0, onClick = { count = 0 }, label = { Text("Not sure") })
+                        (2..6).forEach { n ->
+                            FilterChip(selected = count == n, onClick = { count = n }, label = { Text("$n") })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    asking = false
+                    vm.core.jobs.findSpeakers(rec.id, count)
+                }) { Text("Find speakers") }
+            },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun RenameSpeakerDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Name this speaker") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { onSave(name.trim()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SegmentList(
+    segments: List<Segment>,
+    names: Map<Int, String>,
+    onSeek: (Long) -> Unit,
+    onSpeaker: (Int) -> Unit,
+) {
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var last = Int.MIN_VALUE
             segments.forEach { s ->
+                if (s.speaker >= 0 && s.speaker != last) {
+                    Text(
+                        Speakers.name(s.speaker, names),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(top = if (last == Int.MIN_VALUE) 0.dp else 8.dp)
+                            .clickable { onSpeaker(s.speaker) },
+                    )
+                }
+                last = s.speaker
                 Row {
                     Text(
                         formatDuration(s.startMs),
@@ -605,5 +723,5 @@ private fun fullExport(vm: AppViewModel, rec: Recording, transcript: List<Segmen
         vm.core.store.output(rec.id, t)?.let { appendLine("== ${t.label} =="); appendLine(it.trim()); appendLine() }
     }
     appendLine("== Transcript ==")
-    transcript.forEach { appendLine("[${formatDuration(it.startMs)}] ${it.text.trim()}") }
+    appendLine(Speakers.text(transcript, vm.core.store.speakerNames(rec.id)) { formatDuration(it) })
 }

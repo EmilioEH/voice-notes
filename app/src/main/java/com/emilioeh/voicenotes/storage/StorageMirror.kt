@@ -8,6 +8,7 @@ import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Recording
 import com.emilioeh.voicenotes.data.Segment
+import com.emilioeh.voicenotes.data.Speakers
 import com.emilioeh.voicenotes.diag.CrashReporter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -132,7 +133,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
 
         val audio = app.store.audioFile(rec)
         if (audio.exists()) copyIfChanged(dir, "Audio." + rec.audioFileName.substringAfterLast('.', "audio"), audio)
-        app.store.transcript(id)?.let { writeText(dir, "Transcript.txt", transcriptText(rec, it)) }
+        app.store.transcript(id)?.let { writeText(dir, "Transcript.txt", transcriptText(rec, it, app.store.speakerNames(id))) }
         OutputType.entries.forEach { t ->
             app.store.output(id, t)?.let { writeText(dir, fileName(t), it) }
         }
@@ -211,15 +212,10 @@ class StorageMirror(private val app: VoiceNotesApp) {
 
         private fun stamp(ms: Long) = SimpleDateFormat("yyyy-MM-dd HH.mm", Locale.US).format(Date(ms))
 
-        fun transcriptText(rec: Recording, segments: List<Segment>): String = buildString {
+        fun transcriptText(rec: Recording, segments: List<Segment>, names: Map<Int, String>): String = buildString {
             append(rec.title).append('\n')
             append(SimpleDateFormat("EEEE, MMMM d, yyyy, h:mm a", Locale.getDefault()).format(Date(rec.createdAt))).append("\n\n")
-            segments.forEach { s ->
-                val t = s.startMs / 1000
-                val stampText = if (t >= 3600) "%d:%02d:%02d".format(t / 3600, (t % 3600) / 60, t % 60)
-                else "%d:%02d".format(t / 60, t % 60)
-                append('[').append(stampText).append("] ").append(s.text.trim()).append('\n')
-            }
+            append(Speakers.text(segments, names) { Speakers.stamp(it) }).append('\n')
         }
     }
 }

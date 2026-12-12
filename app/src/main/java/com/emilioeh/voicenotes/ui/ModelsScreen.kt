@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -114,6 +115,58 @@ private fun ModelList(vm: AppViewModel, kind: ModelKind) {
     OutlinedButton(onClick = { vm.navigate(Screen.HfBrowser(kind)) }) { Text("Find other models on Hugging Face") }
     if (kind == ModelKind.WHISPER) {
         OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Compare models: transcript runs") }
+        HorizontalDivider()
+        SpeakerSection(vm)
+    }
+}
+
+@Composable
+private fun SpeakerSection(vm: AppViewModel) {
+    val mm = vm.core.models
+    val models by mm.models.collectAsStateWithLifecycle()
+    val installed by mm.installed.collectAsStateWithLifecycle()
+    val downloads by mm.downloads.collectAsStateWithLifecycle()
+    val s by vm.core.settings.values.collectAsStateWithLifecycle()
+
+    Text("Who said what", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Labels each part of the transcript with the person speaking, as Speaker 1, Speaker 2 and so on. You can rename them on each recording.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    models.filter { it.kind == ModelKind.SPEAKER }.forEach { m ->
+        ModelCard(
+            m = m,
+            installed = m.id in installed,
+            selected = m.id in installed,
+            progress = downloads[m.id],
+            onDownload = { mm.download(m)?.let { vm.message(it) } },
+            onCancel = { mm.cancelDownload(m) },
+            onUse = {},
+            onDelete = { mm.delete(m) },
+            onDismissError = { mm.clearFailure(m) },
+        )
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Label speakers with every transcript", style = MaterialTheme.typography.titleSmall)
+            Text("Adds a little time after the transcript is done.", style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = s.speakerLabels,
+            onCheckedChange = { c -> vm.core.settings.update { copy(speakerLabels = c) } },
+        )
+    }
+    Text("How many people usually talk", style = MaterialTheme.typography.titleSmall)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = s.speakerCount == 0, onClick = { vm.core.settings.update { copy(speakerCount = 0) } }, label = { Text("Let the app decide") })
+        (2..6).forEach { n ->
+            FilterChip(
+                selected = s.speakerCount == n,
+                onClick = { vm.core.settings.update { copy(speakerCount = n) } },
+                label = { Text("$n") },
+            )
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package com.emilioeh.voicenotes.ai
 
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Segment
+import com.emilioeh.voicenotes.data.Speakers
 
 /**
  * Turns a transcript into a summary, a to-do list, a cleaned-up transcript, or an answer
@@ -20,9 +21,11 @@ class Summarizer(
         "such as meetings, calls, interviews, lectures and personal notes. The transcript was made by " +
         "speech recognition, so it may contain misheard words; use context to interpret them. " +
         "Only use information that is in the transcript. Never invent names, numbers or facts. " +
+        "When lines start with a speaker's name and a colon, that person said those words; " +
+        "say who said or agreed to what when it matters. " +
         "Answer in the same language as the transcript."
 
-    fun run(type: OutputType, segments: List<Segment>, question: String?): String {
+    fun run(type: OutputType, segments: List<Segment>, question: String?, names: Map<Int, String> = emptyMap()): String {
         val ctx = engine.contextSize.coerceAtLeast(2048)
         val overhead = 600
         val (partBudget, maxOut) = when (type) {
@@ -37,7 +40,7 @@ class Summarizer(
             }
         }
 
-        val parts = split(segments, partBudget)
+        val parts = split(segments, partBudget, names)
         val n = parts.size
 
         val results = mutableListOf<String>()
@@ -102,7 +105,38 @@ class Summarizer(
     }
 
     /** Splits the transcript at segment boundaries into parts of at most [budget] tokens. */
-    private fun split(segments: List<Segment>, budget: Int): List<String> {
+    private fun split(segments: List<Segment>, budget: Int, names: Map<Int, String>): List<String> {
+        // With speaker labels, each turn becomes its own line that starts with the speaker's name.
+        if (Speakers.has(segments)) {
+            val parts = mutableListOf<String>()
+            val sb = StringBuilder()
+            var tokens = 0
+            for (turn in Speakers.turns(segments)) {
+                val who = if (turn.speaker >= 0) Speakers.name(turn.speaker, names) + ": " else ""
+                // A very long turn is split into sentences so it can still fit in a part.
+                val pieces = if (engine.countTokens(turn.text) > budget / 2)
+                    turn.text.split(Regex("(?<=[.!?])\\s+")) else listOf(turn.text)
+                pieces.forEachIndexed { pi, piece ->
+                    val p = piece.trim()
+                    if (p.isEmpty()) return@forEachIndexed
+                    val t = engine.countTokens(who + p) + 1
+                    if (tokens + t > budget && sb.isNotEmpty()) {
+                        parts += sb.toString().trim()
+                        sb.clear()
+                        tokens = 0
+                    }
+                    val fresh = sb.isEmpty()
+                    if (pi == 0 || fresh) {
+                        if (!fresh) sb.append('\n')
+                        sb.append(who)
+                    } else sb.append(' ')
+                    sb.append(p)
+                    tokens += t
+                }
+            }
+            if (sb.isNotBlank()) parts += sb.toString().trim()
+            return parts.ifEmpty { listOf("") }
+        }
         val parts = mutableListOf<String>()
         val sb = StringBuilder()
         var tokens = 0

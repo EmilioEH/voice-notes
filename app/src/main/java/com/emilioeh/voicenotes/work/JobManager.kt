@@ -7,6 +7,7 @@ import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.ai.LlamaEngine
 import com.emilioeh.voicenotes.ai.Summarizer
 import com.emilioeh.voicenotes.ai.SherpaEngine
+import com.emilioeh.voicenotes.ai.SpeakerDiarizer
 import com.emilioeh.voicenotes.ai.WhisperEngine
 import com.emilioeh.voicenotes.diag.RunSampler
 import com.emilioeh.voicenotes.diag.TranscriptRun
@@ -29,6 +30,8 @@ sealed class Job {
     abstract val recordingId: String
 
     data class Transcribe(override val id: Long, override val recordingId: String) : Job()
+    /** Finds speakers again for an existing transcript. [speakers] is how many people, or 0 to guess. */
+    data class Speakers(override val id: Long, override val recordingId: String, val speakers: Int) : Job()
     data class Generate(
         override val id: Long,
         override val recordingId: String,
@@ -55,6 +58,7 @@ class JobManager(private val context: Context) {
     private val whisper = WhisperEngine()
     private val sherpa = SherpaEngine()
     private val llama = LlamaEngine()
+    private val diarizer = SpeakerDiarizer()
 
     private val _queue = MutableStateFlow<List<Job>>(emptyList())
     val queue: StateFlow<List<Job>> = _queue.asStateFlow()
@@ -72,6 +76,9 @@ class JobManager(private val context: Context) {
     @Volatile private var cancelCurrent = false
 
     fun transcribe(recordingId: String) = enqueue(Job.Transcribe(ids.getAndIncrement(), recordingId))
+
+    fun findSpeakers(recordingId: String, speakers: Int) =
+        enqueue(Job.Speakers(ids.getAndIncrement(), recordingId, speakers))
 
     fun generate(recordingId: String, type: OutputType, question: String? = null) =
         enqueue(Job.Generate(ids.getAndIncrement(), recordingId, type, question))
@@ -94,6 +101,7 @@ class JobManager(private val context: Context) {
 
     private fun Job.sameWorkAs(other: Job) = when {
         this is Job.Transcribe && other is Job.Transcribe -> recordingId == other.recordingId
+        this is Job.Speakers && other is Job.Speakers -> recordingId == other.recordingId
         this is Job.Generate && other is Job.Generate ->
             recordingId == other.recordingId && type == other.type && question == other.question
         else -> false
@@ -143,6 +151,7 @@ class JobManager(private val context: Context) {
             try {
                 when (job) {
                     is Job.Transcribe -> runTranscribe(job, update)
+                    is Job.Speakers -> runSpeakers(job, update)
                     is Job.Generate -> runGenerate(job, update)
                 }
             } catch (c: CancelledException) {
@@ -177,6 +186,7 @@ class JobManager(private val context: Context) {
         val rec = app.store.get(job.recordingId)
         val what = when (job) {
             is Job.Transcribe -> "Transcript with " + (app.models.selected(ModelKind.WHISPER)?.name ?: "no model")
+            is Job.Speakers -> "Speaker labels"
             is Job.Generate -> job.type.label + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
@@ -202,6 +212,8 @@ class JobManager(private val context: Context) {
         var error: String? = null
         var segmentsOut: List<Segment> = emptyList()
         var langOut: String? = null
+        var speakerMs = 0L
+        var speakersFound = 0
 
         update(JobProgress(job, "Preparing audio", 0f))
         val pcm = File(context.cacheDir, "pcm/${rec.id}.f32")
@@ -262,10 +274,39 @@ class JobManager(private val context: Context) {
             transcribeMs = System.currentTimeMillis() - t0
 
             if (segments.isEmpty()) throw IllegalStateException("No speech was recognized in this recording")
-            segmentsOut = segments
             langOut = lang.ifBlank { null }
-            app.store.saveTranscript(rec.id, segments, model.name, langOut)
+
+            // Speaker labels, when turned on and downloaded. A problem here never loses the transcript.
+            var labeled = segments
+            var speakerNote: String? = null
+            val speakerModel = app.models.selected(ModelKind.SPEAKER)
+            if (settings.speakerLabels && speakerModel != null && !cancelCurrent) {
+                whisper.release()
+                sherpa.release()
+                update(JobProgress(job, "Finding speakers", 0f, liveSegments = segments))
+                t0 = System.currentTimeMillis()
+                try {
+                    val turns = diarizer.run(
+                        app.models.dir(speakerModel), speakerModel.file, speakerModel.extraFiles[0],
+                        pcm.absolutePath, settings.speakerCount, settings.threads,
+                    ) { f -> update(JobProgress(job, "Finding speakers", f, liveSegments = segments)) }
+                    if (!cancelCurrent) {
+                        labeled = com.emilioeh.voicenotes.data.Speakers.assign(segments, turns)
+                        speakersFound = com.emilioeh.voicenotes.data.Speakers.ids(labeled).size
+                    } else speakerNote = "Saved the transcript without speaker labels"
+                } catch (e: SpeakerDiarizer.TooLong) {
+                    speakerNote = e.message
+                } catch (t: Throwable) {
+                    speakerNote = "Couldn't tell the speakers apart: ${t.message ?: t}"
+                    com.emilioeh.voicenotes.diag.CrashReporter.crumb("speakers failed: $t")
+                }
+                speakerMs = System.currentTimeMillis() - t0
+            }
+
+            segmentsOut = labeled
+            app.store.saveTranscript(rec.id, labeled, model.name, langOut)
             outcome = "finished"
+            speakerNote?.let { _messages.tryEmit(it) }
             _messages.tryEmit("Transcript ready: ${rec.title}")
             runCatching { Notifier.ready(context, rec.id, Notifier.KIND_TRANSCRIPT) }
         } catch (c: CancelledException) {
@@ -315,10 +356,52 @@ class JobManager(private val context: Context) {
                         appVersion = runCatching {
                             context.packageManager.getPackageInfo(context.packageName, 0).versionName
                         }.getOrNull() ?: "",
+                        speakerMs = speakerMs,
+                        speakers = speakersFound,
                     ),
                     if (outcome == "finished") text else null,
                 )
             }
+        }
+    }
+
+    private fun runSpeakers(job: Job.Speakers, update: (JobProgress) -> Unit) {
+        val app = VoiceNotesApp.instance
+        val rec = app.store.get(job.recordingId) ?: return
+        val segments = app.store.transcript(rec.id)
+            ?: throw IllegalStateException("Transcribe the recording first")
+        val model = app.models.selected(ModelKind.SPEAKER)
+            ?: throw IllegalStateException("Download Speaker labels first (Models, Speech tab).")
+        val settings = app.settings.current
+
+        update(JobProgress(job, "Preparing audio", 0f))
+        val pcm = File(context.cacheDir, "pcm/${rec.id}.f32")
+        try {
+            AudioDecoder.decodeToPcm(
+                app.store.audioFile(rec), pcm,
+                isCancelled = { cancelCurrent },
+                onProgress = { update(JobProgress(job, "Preparing audio", it)) },
+            )
+            if (cancelCurrent) throw CancelledException()
+            whisper.release()
+            sherpa.release()
+            llama.release()
+            update(JobProgress(job, "Finding speakers", 0f))
+            val turns = try {
+                diarizer.run(
+                    app.models.dir(model), model.file, model.extraFiles[0],
+                    pcm.absolutePath, job.speakers, settings.threads,
+                ) { f -> update(JobProgress(job, "Finding speakers", f)) }
+            } catch (e: SpeakerDiarizer.TooLong) {
+                throw IllegalStateException(e.message)
+            }
+            if (cancelCurrent) throw CancelledException()
+            val labeled = com.emilioeh.voicenotes.data.Speakers.assign(segments, turns)
+            app.store.saveSpeakers(rec.id, labeled)
+            val n = com.emilioeh.voicenotes.data.Speakers.ids(labeled).size
+            _messages.tryEmit(if (n == 1) "Found 1 speaker" else "Found $n speakers")
+        } finally {
+            pcm.delete()
         }
     }
 
@@ -340,6 +423,7 @@ class JobManager(private val context: Context) {
         var phase = "Starting"
         var fraction: Float? = null
         val live = StringBuilder()
+        val names = app.store.speakerNames(rec.id)
         val summarizer = Summarizer(
             llama, settings.temperature,
             onPhase = { p, f ->
@@ -351,7 +435,7 @@ class JobManager(private val context: Context) {
                 update(JobProgress(job, phase, fraction, live.toString()))
             },
         )
-        val text = summarizer.run(job.type, segments, job.question)
+        val text = summarizer.run(job.type, segments, job.question, names)
         val header = "_Made with ${model.name}_\n\n"
         app.store.saveOutput(rec.id, job.type, header + text, job.question)
         runCatching { Notifier.ready(context, rec.id, job.type.key) }

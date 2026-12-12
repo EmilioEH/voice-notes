@@ -2,7 +2,7 @@ package com.emilioeh.voicenotes.models
 
 import org.json.JSONObject
 
-enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm") }
+enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker") }
 
 /** Which engine runs a speech model. */
 enum class SpeechEngine(val label: String) {
@@ -25,9 +25,11 @@ data class ModelInfo(
     val extraFiles: List<String> = emptyList(),
     /** Multi-file models live in their own folder under the kind's folder. */
     val subdir: String? = null,
+    /** Files that come from another repo than [repo], by file name. */
+    val fileRepos: Map<String, String> = emptyMap(),
 ) {
     val url: String get() = urlOf(file)
-    fun urlOf(name: String) = "https://huggingface.co/$repo/resolve/main/$name"
+    fun urlOf(name: String) = "https://huggingface.co/${fileRepos[name] ?: repo}/resolve/main/$name"
     val allFiles: List<String> get() = listOf(file) + extraFiles
 
     fun toJson(): JSONObject = JSONObject()
@@ -51,6 +53,7 @@ data class ModelInfo(
 /** Models offered out of the box. File names and sizes were checked against Hugging Face. */
 object ModelCatalog {
     private const val WHISPER_REPO = "ggerganov/whisper.cpp"
+    const val SPEAKER_EMBEDDING = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
@@ -87,6 +90,17 @@ object ModelCatalog {
             "whisper-tiny-q5", ModelKind.WHISPER, "Whisper Tiny",
             "Tiny test model. Download this first to check the app works.",
             WHISPER_REPO, "ggml-tiny-q5_1.bin", 32_152_673,
+        ),
+
+        ModelInfo(
+            "speaker-labels", ModelKind.SPEAKER, "Speaker labels",
+            "Tells the people in a recording apart and labels who said what. Two small models: pyannote for when someone talks, and 3D-Speaker for whose voice it is.",
+            "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "model.onnx",
+            5_992_913 + 39_593_762,
+            recommended = true,
+            extraFiles = listOf(SPEAKER_EMBEDDING),
+            subdir = "speaker-labels",
+            fileRepos = mapOf(SPEAKER_EMBEDDING to "csukuangfj/speaker-embedding-models"),
         ),
 
         ModelInfo(
