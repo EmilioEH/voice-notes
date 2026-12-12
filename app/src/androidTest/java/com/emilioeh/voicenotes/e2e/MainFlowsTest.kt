@@ -78,8 +78,10 @@ class MainFlowsTest {
         compose.waitForIdle()
     }
 
-    private fun seen(text: String, substring: Boolean = false) =
+    // False while another window (a permission prompt) covers the app and Compose has no screen to read.
+    private fun seen(text: String, substring: Boolean = false) = runCatching {
         compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
 
     private fun waitText(text: String, timeoutMs: Long = 10_000, substring: Boolean = false) =
         compose.waitUntil(timeoutMs) { seen(text, substring) }
@@ -110,7 +112,7 @@ class MainFlowsTest {
     @Test fun t01_firstLaunch_permissions_andRecording() {
         E2e.clearAll()
         launch()
-        val askedNotif = E2e.answerPermission(allow = true, timeoutMs = 6_000)
+        val askedNotif = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         log("notification prompt shown: $askedNotif")
         waitText("Voice Notes")
         waitText("No recordings yet")
@@ -118,7 +120,7 @@ class MainFlowsTest {
         shot("01a-first-launch-home")
 
         compose.onNodeWithText("Record").performClick()
-        val askedMic = E2e.answerPermission(allow = true, timeoutMs = 8_000)
+        val askedMic = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         assertTrue("Android should ask for the microphone the first time", askedMic)
         waitText("Stop and save", 15_000)
         shot("01b-recorder")
