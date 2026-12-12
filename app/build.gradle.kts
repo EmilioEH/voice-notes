@@ -108,4 +108,7 @@ dependencies {
 
     // sherpa-onnx runs Parakeet. CI downloads the library (see .github/workflows/build.yml).
     implementation(files("libs/sherpa-onnx.aar"))
+
+    // JNA calls Phonon's libptts_ffi.so (Voice lab). CI builds that library (see build.yml).
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
 }

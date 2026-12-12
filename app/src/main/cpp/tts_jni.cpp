@@ -1,6 +1,6 @@
 // JNI bridge for on-device text to speech with llama.cpp's libmtmd (Voice lab).
 // One generic pipeline runs every voice that llama.cpp supports, here ZONOS3 Mini,
-// Chatterbox Turbo and Kokoro. It mirrors tools/tts/tts.cpp of the pinned llama.cpp.
+// Chatterbox Turbo, Kokoro and Qwen3-TTS (which copies the voice of a reference clip). It mirrors tools/tts/tts.cpp of the pinned llama.cpp.
 // Kotlin side: com.emilioeh.voicenotes.ai.TtsNative
 
 #include "jni_util.h"
@@ -32,6 +32,9 @@ struct TtsHandle {
     mtmd_helper::gen_audio        gen;
     std::atomic<bool>             abort{false};
     std::string                   last_error;
+    // speaker reference for voice cloning models, as PCM at mtmd_get_audio_sample_rate()
+    std::vector<float>            ref_pcm;
+    std::string                   ref_text;
 };
 
 std::mutex  g_load_error_mutex;
@@ -192,6 +195,16 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
         }
     }
 
+    // a cloning model (no predefined voices) copies the reference clip, if one was set
+    if (!speaker && !h->ref_pcm.empty()) {
+        speaker.reset(mtmd_bitmap_init_from_audio(h->ref_pcm.size(), h->ref_pcm.data()));
+        if (!speaker) {
+            h->last_error = "Could not use the voice to copy.";
+            return nullptr;
+        }
+    }
+    const bool use_ref_text = speaker && info.n_voices == 0 && !h->ref_text.empty();
+
     std::string prompt;
     try {
         if (h->tmpls) {
@@ -235,6 +248,7 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
     inp.prompt      = prompt.c_str();
     inp.prompt_len  = prompt.size();
     inp.speaker_ref = speaker.get();
+    inp.speaker_ref_text = use_ref_text ? h->ref_text.c_str() : nullptr;
     inp.lang        = lang.empty() ? nullptr : lang.c_str();
     inp.top_k       = sparams.top_k;
     inp.top_p       = sparams.top_p;
@@ -329,6 +343,58 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
         env->SetFloatArrayRegion(out, 0, static_cast<jsize>(n), mono.data());
     }
     return out;
+}
+
+// True if the model copies a voice from a reference clip (see nativeSetSpeakerRef).
+JNIEXPORT jboolean JNICALL
+Java_com_emilioeh_voicenotes_ai_TtsNative_nativeClonesVoice(JNIEnv *, jobject, jlong jhandle) {
+    auto * h = reinterpret_cast<TtsHandle *>(jhandle);
+    if (!h) {
+        return JNI_FALSE;
+    }
+    return mtmd_helper_get_capabilities(h->model, h->mctx.get()).audio_gen_spk_ref ? JNI_TRUE : JNI_FALSE;
+}
+
+// Sets the voice to copy: mono float PCM at `rate`, and its transcript (may be empty). An empty
+// clip clears it. The clip is resampled to the rate the model's speaker encoder takes.
+JNIEXPORT jboolean JNICALL
+Java_com_emilioeh_voicenotes_ai_TtsNative_nativeSetSpeakerRef(JNIEnv * env, jobject, jlong jhandle,
+                                                              jfloatArray jpcm, jint rate, jbyteArray jtext) {
+    auto * h = reinterpret_cast<TtsHandle *>(jhandle);
+    if (!h) {
+        return JNI_FALSE;
+    }
+    h->ref_pcm.clear();
+    h->ref_text = jtext ? jbytes_to_string(env, jtext) : std::string();
+    const jsize n = jpcm ? env->GetArrayLength(jpcm) : 0;
+    if (n <= 0) {
+        h->ref_text.clear();
+        return JNI_TRUE;
+    }
+    std::vector<float> in(static_cast<size_t>(n));
+    env->GetFloatArrayRegion(jpcm, 0, n, in.data());
+    const int out_rate = mtmd_get_audio_sample_rate(h->mctx.get());
+    if (out_rate <= 0 || out_rate == rate) {
+        h->ref_pcm = std::move(in);
+        return JNI_TRUE;
+    }
+    mtmd_helper_resampler * rs = mtmd_helper_resampler_init(rate, out_rate);
+    if (!rs) {
+        return JNI_FALSE;
+    }
+    const float * out = nullptr;
+    int64_t got = mtmd_helper_resampler_process(rs, in.data(), in.size(), &out);
+    if (got > 0 && out) {
+        h->ref_pcm.assign(out, out + got);
+    }
+    // push some silence through so the resampler's delay doesn't cut the end
+    std::vector<float> tail(static_cast<size_t>(rate / 10), 0.0f);
+    got = mtmd_helper_resampler_process(rs, tail.data(), tail.size(), &out);
+    if (got > 0 && out) {
+        h->ref_pcm.insert(h->ref_pcm.end(), out, out + got);
+    }
+    mtmd_helper_resampler_free(rs);
+    return h->ref_pcm.empty() ? JNI_FALSE : JNI_TRUE;
 }
 
 JNIEXPORT jstring JNICALL

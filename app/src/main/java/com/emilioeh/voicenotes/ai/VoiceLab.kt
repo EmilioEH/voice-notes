@@ -27,29 +27,35 @@ import java.util.concurrent.LinkedBlockingQueue
 /** How each Voice lab voice is run. */
 data class VoiceSpec(
     val modelId: String,
-    val nCtx: Int,
+    val runtime: VoiceRuntime = VoiceRuntime.LLAMA,
+    val nCtx: Int = 2048,
     /** Longest piece of text read in one go; longer text is split at sentence ends. */
-    val chunkChars: Int,
-    /** Cap on audio frames per piece (0 = the model's own limit). */
-    val maxFrames: Int,
-    val speedControl: Boolean,
-    val tags: Boolean,
+    val chunkChars: Int = 400,
+    /** Cap on audio frames per piece (0 = the model's own limit). llama.cpp voices only. */
+    val maxFrames: Int = 0,
+    val speedControl: Boolean = false,
+    val tags: Boolean = false,
 )
 
 object VoiceSpecs {
     val all = listOf(
+        VoiceSpec("kokoro-82m", nCtx = 2048, chunkChars = 400, speedControl = true),
+        VoiceSpec("phonon-31m", runtime = VoiceRuntime.PHONON, chunkChars = 400),
+        VoiceSpec("supertonic-3", runtime = VoiceRuntime.SUPERTONIC, chunkChars = 400, speedControl = true),
+        // 12 frames a second: 900 frames is 75 seconds of speech per piece.
+        VoiceSpec("qwen3-tts-06b", nCtx = 4096, chunkChars = 300, maxFrames = 900),
         // 15 frames a second: 900 frames is a minute of speech per piece.
-        VoiceSpec("zonos3-mini", nCtx = 4096, chunkChars = 400, maxFrames = 900, speedControl = true, tags = false),
-        VoiceSpec("kokoro-82m", nCtx = 2048, chunkChars = 400, maxFrames = 0, speedControl = true, tags = false),
+        VoiceSpec("zonos3-mini", nCtx = 4096, chunkChars = 400, maxFrames = 900, speedControl = true),
         // 25 frames a second: 1500 frames is a minute.
-        VoiceSpec("chatterbox-turbo", nCtx = 2048, chunkChars = 220, maxFrames = 1500, speedControl = false, tags = true),
+        VoiceSpec("chatterbox-turbo", nCtx = 2048, chunkChars = 220, maxFrames = 1500, tags = true),
     )
     fun of(id: String) = all.first { it.modelId == id }
 }
 
-/** One reading, kept so it can be played again and compared. */
+/** One reading, kept so it can be played again, compared, or copied by a cloning voice. */
 data class VoiceTake(
     val id: Long,
+    val modelId: String,
     val voiceName: String,
     val preset: String,
     val speed: Float,
@@ -60,9 +66,24 @@ data class VoiceTake(
     val audioSeconds: Double,
     val generateSeconds: Double,
     val firstAudioSeconds: Double,
+    /** Each piece of text read, with the sample where its audio ends. */
+    val pieces: List<Pair<String, Long>> = emptyList(),
+    /** For a cloning voice: the take whose voice it copied, if any. */
+    val copied: String? = null,
 ) {
     /** Above 1 means it makes speech faster than it plays. */
     val speedFactor: Double get() = if (generateSeconds > 0) audioSeconds / generateSeconds else 0.0
+    val label: String get() = voiceName + " · " + prettyVoiceName(preset)
+}
+
+/** "Savannah_en-American_F_1" -> "Savannah (en-American, F)"; Kokoro's "af_heart" -> "Heart (af)". */
+fun prettyVoiceName(v: String): String {
+    val parts = v.split('_')
+    return when {
+        parts.size >= 3 && parts[1].contains('-') -> "${parts[0]} (${parts[1]}, ${parts[2]})"
+        parts.size == 2 && parts[0].length == 2 -> "${parts[1].replaceFirstChar { it.uppercase() }} (${parts[0]})"
+        else -> v
+    }
 }
 
 data class VoiceLabState(
@@ -70,6 +91,8 @@ data class VoiceLabState(
     val loading: Boolean = false,
     val loadSeconds: Double? = null,
     val voices: List<String> = emptyList(),
+    /** The loaded model copies a voice from a take instead of having its own. */
+    val clonesVoice: Boolean = false,
     val sampleRate: Int = 0,
     val reading: Boolean = false,
     val status: String? = null,
@@ -91,7 +114,7 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
         .asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val player = PcmPlayer()
-    private var handle = 0L
+    @Volatile private var engine: VoiceEngine? = null
     private var job: Job? = null
     private val takesDir = File(context.cacheDir, "voice-lab").apply { mkdirs() }
 
@@ -104,82 +127,107 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
     }
 
     fun load(m: ModelInfo) {
-        if (_state.value.loadedId == m.id && handle != 0L) return
+        if (_state.value.loadedId == m.id && engine != null) return
         stop()
         job = scope.launch {
-            _state.update { it.copy(loading = true, error = null, status = "Loading ${m.name}…", voices = emptyList()) }
+            _state.update { it.copy(loading = true, error = null, status = "Loading ${m.name}…", voices = emptyList(), clonesVoice = false) }
             freeLoaded()
             val spec = VoiceSpecs.of(m.id)
-            val mmproj = File(models.dir(m), m.extraFiles.first())
             val t0 = SystemClock.elapsedRealtime()
-            val h = TtsNative.nativeLoad(models.file(m).absolutePath, mmproj.absolutePath, spec.nCtx, settings.current.threads)
-            val secs = (SystemClock.elapsedRealtime() - t0) / 1000.0
-            if (h == 0L) {
+            val e = try {
+                loadVoiceEngine(m, models.dir(m), models.file(m), spec, settings.current.threads)
+            } catch (t: Throwable) {
                 _state.update {
                     it.copy(loading = false, loadedId = null, status = null,
-                        error = "${m.name} couldn't load: ${TtsNative.nativeLoadError().ifBlank { "unknown error" }}")
+                        error = "${m.name} couldn't load: ${t.message?.ifBlank { null } ?: t.javaClass.simpleName}")
                 }
                 return@launch
             }
-            handle = h
+            val secs = (SystemClock.elapsedRealtime() - t0) / 1000.0
+            engine = e
             _state.update {
                 it.copy(
                     loading = false, loadedId = m.id, loadSeconds = secs, status = null,
-                    voices = TtsNative.nativeVoices(h).toList(), sampleRate = TtsNative.nativeSampleRate(h),
+                    voices = e.voices, clonesVoice = e.clonesVoice, sampleRate = e.sampleRate,
                 )
             }
         }
     }
 
-    /** Reads [text] aloud with the loaded voice, playing each piece as soon as it's made. */
+    /**
+     * Reads [text] aloud with the loaded voice, playing audio as soon as it's made. [preset] is a
+     * voice name, or for a cloning voice the id of the take to copy ("" for none).
+     */
     fun read(m: ModelInfo, text: String, preset: String, speed: Float, tagged: Boolean) {
-        val h = handle
-        if (h == 0L || _state.value.loadedId != m.id) return
+        val e = engine
+        if (e == null || _state.value.loadedId != m.id) return
         stop()
         val spec = VoiceSpecs.of(m.id)
         val pieces = splitText(text, spec.chunkChars)
         if (pieces.isEmpty()) return
+        val copyFrom = if (e.clonesVoice) _state.value.takes.firstOrNull { it.id.toString() == preset } else null
         job = scope.launch {
-            val rate = TtsNative.nativeSampleRate(h)
+            val rate = e.sampleRate
             val take = File(takesDir, "take-${System.currentTimeMillis()}.f32")
             _state.update { it.copy(reading = true, error = null, piece = 0, pieces = pieces.size, status = "Making the first piece…", playingTake = null) }
+            var failed: String? = null
+            if (e.clonesVoice) {
+                _state.update { it.copy(status = if (copyFrom != null) "Listening to ${copyFrom.label}…" else "Making the first piece…") }
+                val ok = if (copyFrom != null) referenceOf(copyFrom).let { (pcm, said) -> e.setReference(pcm, copyFrom.sampleRate, said) }
+                else e.setReference(null, 0, "")
+                if (!ok) failed = "Couldn't use ${copyFrom?.label ?: "the clip"} as the voice to copy."
+            }
             player.start(rate)
             val t0 = SystemClock.elapsedRealtime()
             var first = -1.0
             var samples = 0L
-            var failed: String? = null
-            DataOutputStream(take.outputStream().buffered()).use { out ->
+            val ends = mutableListOf<Pair<String, Long>>()
+            if (failed == null) DataOutputStream(take.outputStream().buffered()).use { out ->
                 for ((i, piece) in pieces.withIndex()) {
                     if (!isActive) break
                     _state.update { it.copy(piece = i, status = "Making piece ${i + 1} of ${pieces.size}…") }
-                    val pcm = TtsNative.nativeGenerate(
-                        h, piece.toByteArray(Charsets.UTF_8), preset, "",
-                        if (spec.speedControl) speed else 1f, 1234, spec.maxFrames,
-                        object : TtsListener { override fun onFrames(frames: Int) {} },
-                    )
-                    if (pcm == null) {
-                        val err = TtsNative.nativeLastError(h)
-                        if (err.isNotBlank() && isActive) failed = err
+                    val err = e.speak(piece, if (e.clonesVoice) "" else preset, if (spec.speedControl) speed else 1f) { pcm ->
+                        if (first < 0) first = (SystemClock.elapsedRealtime() - t0) / 1000.0
+                        player.enqueue(pcm)
+                        for (x in pcm) out.writeFloat(x)
+                        samples += pcm.size
+                    }
+                    if (err != null) {
+                        if (isActive) failed = err
                         break
                     }
-                    if (first < 0) first = (SystemClock.elapsedRealtime() - t0) / 1000.0
-                    player.enqueue(pcm)
-                    for (s in pcm) out.writeFloat(s)
-                    samples += pcm.size
+                    if (!isActive) break
+                    ends += piece to samples
                 }
             }
             val gen = (SystemClock.elapsedRealtime() - t0) / 1000.0
             if (samples > 0) {
                 val t = VoiceTake(
-                    id = System.currentTimeMillis(), voiceName = m.name, preset = preset.ifBlank { "default" },
+                    id = System.currentTimeMillis(), modelId = m.id, voiceName = m.name,
+                    preset = if (e.clonesVoice) (copyFrom?.let { "copying ${it.label}" } ?: "no voice to copy") else preset.ifBlank { "default" },
                     speed = if (spec.speedControl) speed else 1f, tagged = tagged, passage = text.take(60),
                     file = take, sampleRate = rate, audioSeconds = samples.toDouble() / rate,
-                    generateSeconds = gen, firstAudioSeconds = first,
+                    generateSeconds = gen, firstAudioSeconds = first, pieces = ends,
+                    copied = copyFrom?.label,
                 )
                 _state.update { it.copy(takes = listOf(t) + it.takes) }
             } else take.delete()
             _state.update { it.copy(reading = false, status = null, error = failed, pieces = 0) }
         }
+    }
+
+    /**
+     * The start of a take to copy, with what it says: whole pieces up to about 20 seconds, so the
+     * transcript matches. If even the first piece is longer, 12 seconds with no transcript.
+     */
+    private fun referenceOf(t: VoiceTake): Pair<FloatArray, String> {
+        val maxSamples = 20L * t.sampleRate
+        val whole = t.pieces.takeWhile { it.second <= maxSamples }
+        val (n, said) = if (whole.isNotEmpty()) whole.last().second to whole.joinToString(" ") { it.first }
+        else minOf(12L * t.sampleRate, t.file.length() / 4) to ""
+        val pcm = FloatArray(n.toInt())
+        DataInputStream(t.file.inputStream().buffered()).use { inp -> for (i in pcm.indices) pcm[i] = inp.readFloat() }
+        return pcm to said
     }
 
     /** Plays a saved take again. */
@@ -204,8 +252,7 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
     }
 
     fun stop() {
-        val h = handle
-        if (h != 0L) TtsNative.nativeAbort(h)
+        engine?.abort()
         job?.cancel()
         job = null
         player.stop()
@@ -217,16 +264,16 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
         stop()
         scope.launch {
             freeLoaded()
-            _state.update { it.copy(loadedId = null, voices = emptyList(), loadSeconds = null) }
+            _state.update { it.copy(loadedId = null, voices = emptyList(), clonesVoice = false, loadSeconds = null) }
         }
     }
 
     fun clearError() = _state.update { it.copy(error = null) }
 
     private fun freeLoaded() {
-        val h = handle
-        handle = 0L
-        if (h != 0L) TtsNative.nativeFree(h)
+        val e = engine
+        engine = null
+        runCatching { e?.close() }
     }
 
 

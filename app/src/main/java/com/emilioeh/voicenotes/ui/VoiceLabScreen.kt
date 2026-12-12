@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.ai.VoiceSpecs
 import com.emilioeh.voicenotes.ai.VoiceTake
+import com.emilioeh.voicenotes.ai.prettyVoiceName
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.models.ModelManager.Companion.formatBytes
 import kotlin.math.roundToInt
@@ -95,6 +97,15 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     DisposableEffect(Unit) { onDispose { lab.unload() } }
 
     val useTags = spec?.tags == true && tagged
+    // A cloning voice (Qwen3-TTS) copies one of the readings made by the other voices.
+    val copySources = st.takes.filter { it.modelId != m?.id }
+    val copyChoice = m?.let { mm0 -> presets[mm0.id]?.takeIf { id -> id == "" || copySources.any { it.id.toString() == id } } }
+        ?: copySources.firstOrNull { it.modelId == "kokoro-82m" }?.id?.toString() ?: copySources.firstOrNull()?.id?.toString() ?: ""
+    val readPreset = when {
+        m == null -> ""
+        st.clonesVoice -> copyChoice
+        else -> presets[m.id]?.takeIf { it in st.voices } ?: defaultPreset(m.id, st.voices)
+    }
     val text = when (passage) {
         Passage.STORY -> if (useTags) storyTagged(storyText) else storyText
         Passage.MEETING -> meetingText
@@ -114,7 +125,7 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 voices.forEach { v ->
                     FilterChip(selected = v.id == selectedId, onClick = { selectedId = v.id }, label = { Text(v.name) })
                 }
@@ -169,6 +180,9 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     }
                 }
 
+                if (loaded && st.clonesVoice) {
+                    CopyPicker(copySources, copyChoice) { presets[m.id] = it }
+                }
                 if (loaded && st.voices.isNotEmpty()) {
                     val current = presets[m.id]?.takeIf { it in st.voices } ?: defaultPreset(m.id, st.voices)
                     PresetPicker(st.voices, current) { presets[m.id] = it }
@@ -222,7 +236,7 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     Button(
                         enabled = loaded && text.isNotBlank(),
                         onClick = {
-                            if (m != null) lab.read(m, text, presets[m.id]?.takeIf { it in st.voices } ?: defaultPreset(m.id, st.voices), speed, useTags)
+                            if (m != null) lab.read(m, text, readPreset, speed, useTags)
                         },
                     ) { Text("Read aloud") }
                 }
@@ -275,6 +289,29 @@ private fun PresetPicker(voices: List<String>, current: String, onPick: (String)
 }
 
 @Composable
+private fun CopyPicker(sources: List<VoiceTake>, current: String, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label: (VoiceTake) -> String = { "${it.voiceName} · ${prettyPreset(it.preset)} (${"%.0f".format(it.audioSeconds)} s)" }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Voice to copy", style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (sources.isEmpty()) "This model has no voices of its own. Make a reading with another voice first (Kokoro or Phonon, say), then come back: it copies the voice from the first 20 seconds of that reading."
+            else "This model has no voices of its own: it copies the voice from the first 20 seconds of one of your readings.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Box {
+            OutlinedButton(onClick = { open = true }) {
+                Text(sources.firstOrNull { it.id.toString() == current }?.let(label) ?: "None (a random voice)")
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                sources.forEach { t -> DropdownMenuItem(text = { Text(label(t)) }, onClick = { onPick(t.id.toString()); open = false }) }
+                DropdownMenuItem(text = { Text("None (a random voice)") }, onClick = { onPick(""); open = false })
+            }
+        }
+    }
+}
+
+@Composable
 private fun TakeCard(t: VoiceTake, playing: Boolean, onPlay: () -> Unit, onStop: () -> Unit) {
     Card {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -296,19 +333,12 @@ private fun TakeCard(t: VoiceTake, playing: Boolean, onPlay: () -> Unit, onStop:
     }
 }
 
-/** "Savannah_en-American_F_1" -> "Savannah (en-American, F)"; Kokoro's "af_heart" -> "Heart (af)". */
-private fun prettyPreset(v: String): String {
-    val parts = v.split('_')
-    return when {
-        parts.size >= 3 && parts[1].contains('-') -> "${parts[0]} (${parts[1]}, ${parts[2]})"
-        parts.size == 2 && parts[0].length == 2 -> "${parts[1].replaceFirstChar { it.uppercase() }} (${parts[0]})"
-        else -> v
-    }
-}
+private fun prettyPreset(v: String) = prettyVoiceName(v)
 
 private fun defaultPreset(modelId: String, voices: List<String>): String = when (modelId) {
     "zonos3-mini" -> voices.firstOrNull { it.startsWith("Savannah_en") } ?: voices.firstOrNull { "_en" in it } ?: voices.firstOrNull()
     "kokoro-82m" -> voices.firstOrNull { it == "af_heart" } ?: voices.firstOrNull()
+    "phonon-31m" -> voices.firstOrNull { it == "Zoey" } ?: voices.firstOrNull()
     else -> voices.firstOrNull()
 } ?: ""
 

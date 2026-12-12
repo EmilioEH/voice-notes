@@ -185,7 +185,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
     fun delete(m: ModelInfo) {
         cancelDownload(m)
         m.allFiles.forEach { target(m, it).delete() }
-        if (m.subdir != null) dir(m).delete()
+        if (m.subdir != null) dir(m).deleteRecursively()
         refreshInstalled()
     }
 
@@ -319,6 +319,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     private suspend fun fetchFile(m: ModelInfo, name: String) {
         val part = partFile(m, name)
+        part.parentFile?.mkdirs() // some files sit in a subfolder, like Phonon's voices
         var url = URL(m.urlOf(name))
         var conn: HttpURLConnection
         var redirects = 0

@@ -87,6 +87,10 @@ object TtsNative {
         maxFrames: Int,
         listener: TtsListener,
     ): FloatArray?
+    /** True for a model that copies a voice from a clip (Qwen3-TTS) instead of shipping voices. */
+    external fun nativeClonesVoice(handle: Long): Boolean
+    /** Sets the clip to copy (mono PCM at [rate]) and its transcript; an empty clip clears it. */
+    external fun nativeSetSpeakerRef(handle: Long, pcm: FloatArray?, rate: Int, text: ByteArray?): Boolean
     external fun nativeLastError(handle: Long): String
     external fun nativeAbort(handle: Long)
     external fun nativeFree(handle: Long)
