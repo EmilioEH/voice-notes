@@ -188,7 +188,7 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
                     _state.update { it.copy(piece = i, status = "Making piece ${i + 1} of ${pieces.size}…") }
                     val err = e.speak(piece, if (e.clonesVoice) "" else preset, if (spec.speedControl) speed else 1f) { pcm ->
                         if (first < 0) first = (SystemClock.elapsedRealtime() - t0) / 1000.0
-                        player.enqueue(pcm)
+                        if (isActive) player.enqueue(pcm)
                         for (x in pcm) out.writeFloat(x)
                         samples += pcm.size
                     }
@@ -310,10 +310,19 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
 
 /** Streams mono float PCM to the speaker from its own thread, so making audio never waits on playback. */
 class PcmPlayer {
-    private val queue = LinkedBlockingQueue<FloatArray>()
-    @Volatile private var track: AudioTrack? = null
-    @Volatile private var thread: Thread? = null
-    @Volatile private var pending = 0
+    /**
+     * One playback run. The writer thread owns the AudioTrack: only it writes and only it
+     * releases, so stop() can never free the track while a write() is still running
+     * (that was the "Unable to retrieve AudioTrack pointer for write()" crash in 0.1.13).
+     */
+    private class Session(val track: AudioTrack) {
+        val queue = LinkedBlockingQueue<FloatArray>()
+        @Volatile var stopped = false
+        @Volatile var pending = 0
+        lateinit var thread: Thread
+    }
+
+    @Volatile private var session: Session? = null
 
     fun start(sampleRate: Int) {
         stop()
@@ -335,42 +344,58 @@ class PcmPlayer {
             .setBufferSizeInBytes(maxOf(min, sampleRate * 4 / 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-        track = t
-        t.play()
-        thread = Thread({
+        val s = Session(t)
+        s.thread = Thread({
             try {
-                while (!Thread.currentThread().isInterrupted) {
-                    val buf = queue.take()
+                t.play()
+                while (!s.stopped) {
+                    val buf = s.queue.take()
                     var off = 0
-                    while (off < buf.size) {
+                    while (off < buf.size && !s.stopped) {
                         val n = t.write(buf, off, buf.size - off, AudioTrack.WRITE_BLOCKING)
-                        if (n <= 0) return@Thread
+                        if (n <= 0) { s.stopped = true; break }
                         off += n
                     }
-                    synchronized(this) { pending -= 1 }
+                    synchronized(s) { s.pending -= 1 }
                 }
             } catch (_: InterruptedException) {
+            } catch (e: Throwable) {
+                // Never let playback take the app down; the reading just stops.
+                android.util.Log.w("VoiceLab", "playback stopped: $e")
+            } finally {
+                s.stopped = true
+                synchronized(s) { s.pending = 0 }
+                runCatching { t.pause() }
+                runCatching { t.flush() }
+                runCatching { t.release() }
             }
-        }, "voice-lab-player").apply { start() }
+        }, "voice-lab-player")
+        session = s
+        s.thread.start()
     }
 
     fun enqueue(pcm: FloatArray) {
-        synchronized(this) { pending += 1 }
-        queue.put(pcm)
+        val s = session ?: return
+        if (s.stopped) return
+        synchronized(s) { s.pending += 1 }
+        s.queue.put(pcm)
     }
 
     /** Waits until everything queued has been handed to the speaker. */
     fun awaitDrained() {
-        while (synchronized(this) { pending } > 0 && thread?.isAlive == true) Thread.sleep(50)
-        Thread.sleep(300) // let the last buffer play out
+        val s = session ?: return
+        while (synchronized(s) { s.pending } > 0 && s.thread.isAlive && !s.stopped) Thread.sleep(50)
+        if (!s.stopped) Thread.sleep(300) // let the last buffer play out
     }
 
     fun stop() {
-        thread?.interrupt()
-        thread = null
-        queue.clear()
-        synchronized(this) { pending = 0 }
-        track?.let { runCatching { it.pause(); it.flush(); it.release() } }
-        track = null
+        val s = session ?: return
+        session = null
+        s.stopped = true
+        s.queue.clear()
+        // pause() makes a blocking write() return early; the writer then releases the track.
+        runCatching { s.track.pause() }
+        s.thread.interrupt()
+        if (Thread.currentThread() !== s.thread) runCatching { s.thread.join(1000) }
     }
 }
