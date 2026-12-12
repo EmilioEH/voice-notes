@@ -3,6 +3,7 @@ package com.emilioeh.voicenotes.e2e
 import android.Manifest
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
