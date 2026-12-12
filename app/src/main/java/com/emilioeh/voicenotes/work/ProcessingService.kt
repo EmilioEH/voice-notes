@@ -25,12 +25,12 @@ class ProcessingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val type = when {
-            Build.VERSION.SDK_INT >= 35 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            else -> 0
+        val types = buildList {
+            if (Build.VERSION.SDK_INT >= 35) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
+            if (Build.VERSION.SDK_INT >= 34) add(ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            add(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification("Starting…", null), type)
+        Foreground.start(this, NOTIFICATION_ID, notification("Starting…", null), types)
 
         if (worker?.isAlive != true) {
             worker = thread(name = "voice-notes-jobs") {
@@ -40,7 +40,7 @@ class ProcessingService : Service() {
                 try {
                     val jobs = VoiceNotesApp.instance.jobs
                     do {
-                    jobs.runQueue { p ->
+                    val ran = jobs.runQueue { p ->
                         val now = System.currentTimeMillis()
                         if (now - lastNotify > 1000) {
                             lastNotify = now
@@ -49,10 +49,11 @@ class ProcessingService : Service() {
                                 .notify(NOTIFICATION_ID, notification(title, p.fraction))
                         }
                     }
+                    if (!ran) break
                     } while (jobs.queue.value.isNotEmpty())
                 } finally {
                     if (wl.isHeld) wl.release()
-                    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
                     stopSelf()
                 }
             }

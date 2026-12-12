@@ -66,8 +66,7 @@ class RecordingService : Service() {
         val title = "Recording " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
         val rec = app.store.create(title, "recorded", "wav")
 
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(false), type)
+        Foreground.start(this, NOTIFICATION_ID, notification(false), listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE))
 
         val r = WavRecorder(app.store.audioFile(rec))
         try {
@@ -162,7 +161,11 @@ class RecordingService : Service() {
 
         fun send(context: Context, action: String) {
             val i = Intent(context, RecordingService::class.java).setAction(action)
-            if (action == ACTION_START) ContextCompat.startForegroundService(context, i) else context.startService(i)
+            // Started as an ordinary service from the open app, then promoted to the foreground.
+            // That way a phone that refuses the promotion can't crash the app.
+            runCatching { context.startService(i) }.onFailure {
+                _state.value = RecorderUiState(error = "Android didn't allow recording to start: ${it.message}")
+            }
         }
 
         fun consumeFinished() {

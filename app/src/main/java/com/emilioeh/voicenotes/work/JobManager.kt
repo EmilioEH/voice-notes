@@ -76,7 +76,15 @@ class JobManager(private val context: Context) {
         if (dup) return
         _errors.value = _errors.value - job.recordingId
         _queue.value = _queue.value + job
-        ContextCompat.startForegroundService(context, Intent(context, ProcessingService::class.java))
+        // Started as an ordinary service from the open app, then promoted to the foreground inside
+        // the service. If Android refuses even that, run on a plain thread so the work still happens.
+        val started = runCatching { context.startService(Intent(context, ProcessingService::class.java)) }
+        if (started.isFailure) {
+            com.emilioeh.voicenotes.diag.CrashReporter.crumb("service start refused: ${started.exceptionOrNull()?.message}")
+            kotlin.concurrent.thread(name = "voice-notes-jobs-fallback") {
+                do { if (!runQueue { }) break } while (_queue.value.isNotEmpty())
+            }
+        }
     }
 
     private fun Job.sameWorkAs(other: Job) = when {
@@ -101,8 +109,15 @@ class JobManager(private val context: Context) {
         _current.value?.job?.takeIf { it.recordingId == recordingId }?.let { cancel(it) }
     }
 
-    /** Called by ProcessingService on a background thread. Returns when the queue is empty. */
-    fun runQueue(onUpdate: (JobProgress) -> Unit) {
+    private val running = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Called by ProcessingService on a background thread. Returns when the queue is empty, or
+     * false straight away if another thread is already working through it.
+     */
+    fun runQueue(onUpdate: (JobProgress) -> Unit): Boolean {
+        if (!running.compareAndSet(false, true)) return false
+        try {
         while (true) {
             val job = synchronized(this) {
                 val next = _queue.value.firstOrNull() ?: return@synchronized null
@@ -139,9 +154,13 @@ class JobManager(private val context: Context) {
                 com.emilioeh.voicenotes.diag.CrashReporter.crumb("finished ${describe(job)}")
             }
         }
-        // Free model memory once there's nothing left to do.
-        whisper.release()
-        llama.release()
+        } finally {
+            // Free model memory once there's nothing left to do.
+            whisper.release()
+            llama.release()
+            running.set(false)
+        }
+        return true
     }
 
     private class CancelledException : Exception()
