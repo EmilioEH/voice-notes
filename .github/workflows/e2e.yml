@@ -40,6 +40,16 @@ jobs:
       - name: Build app and tests for the emulator (x86_64)
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest -Pe2eAbi=x86_64
 
+      - name: Free disk space for the emulator
+        # The runner has little free disk, and the emulator needs room for its data partition and the models.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules /usr/local/share/powershell /usr/local/julia* || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          rm -rf app/build/intermediates/cxx app/.cxx ~/.gradle/caches/transforms-* || true
+          df -h /
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -55,10 +65,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
-          cores: 4
-          ram-size: 6144M
-          heap-size: 1024M
-          disk-size: 10G
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
