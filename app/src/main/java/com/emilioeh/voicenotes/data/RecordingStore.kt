@@ -74,6 +74,7 @@ data class Segment(val startMs: Long, val endMs: Long, val text: String, val spe
 enum class OutputType(val key: String, val label: String) {
     SUMMARY("summary", "Summary"),
     TODOS("todos", "To-dos"),
+    AGREEMENTS("agreements", "Agreements"),
     CLEAN("clean", "Clean transcript"),
     ASK("ask", "Ask"),
 }
@@ -277,6 +278,27 @@ class RecordingStore(context: Context) {
     }
 
     // ---- AI outputs ----
+
+    /** To-dos ticked off in this note: item key to when it was ticked. Kept beside the note, on the phone. */
+    fun ticks(id: String): Map<String, Long> {
+        val f = File(dir(id), "ticks.json")
+        if (!f.exists()) return emptyMap()
+        return runCatching {
+            val o = JSONObject(f.readText())
+            o.keys().asSequence().associateWith { o.getLong(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    @Synchronized
+    fun setTick(id: String, key: String, done: Boolean) {
+        if (!dir(id).exists()) return
+        val now = ticks(id).toMutableMap()
+        if (done) now[key] = System.currentTimeMillis() else now.remove(key)
+        val o = JSONObject()
+        now.forEach { (k, v) -> o.put(k, v) }
+        File(dir(id), "ticks.json").writeText(o.toString())
+        _version.value = _version.value + 1
+    }
 
     fun output(id: String, type: OutputType): String? =
         File(dir(id), "outputs/${type.key}.md").takeIf { it.exists() }?.readText()
