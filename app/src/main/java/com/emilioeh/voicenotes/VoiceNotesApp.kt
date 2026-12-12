@@ -19,6 +19,12 @@ class VoiceNotesApp : Application() {
         private set
     lateinit var jobs: JobManager
         private set
+    lateinit var runs: com.emilioeh.voicenotes.diag.RunLog
+        private set
+
+    /** Number of this app's screens currently visible. */
+    @Volatile private var startedActivities = 0
+    val isForeground: Boolean get() = startedActivities > 0
 
     override fun onCreate() {
         super.onCreate()
@@ -27,7 +33,17 @@ class VoiceNotesApp : Application() {
         settings = Settings(this)
         store = RecordingStore(this)
         models = ModelManager(this, settings)
+        runs = com.emilioeh.voicenotes.diag.RunLog(this)
         jobs = JobManager(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { startedActivities++ }
+            override fun onActivityStopped(a: android.app.Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0) }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
         createChannels()
     }
 

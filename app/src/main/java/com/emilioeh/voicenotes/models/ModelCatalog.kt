@@ -4,6 +4,12 @@ import org.json.JSONObject
 
 enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm") }
 
+/** Which engine runs a speech model. */
+enum class SpeechEngine(val label: String) {
+    WHISPER_CPP("whisper.cpp"),
+    SHERPA_NEMO("sherpa-onnx"),
+}
+
 data class ModelInfo(
     val id: String,
     val kind: ModelKind,
@@ -14,8 +20,15 @@ data class ModelInfo(
     val sizeBytes: Long,
     val recommended: Boolean = false,
     val custom: Boolean = false,
+    val engine: SpeechEngine = SpeechEngine.WHISPER_CPP,
+    /** Other files the model needs, downloaded from the same repo into the same folder. */
+    val extraFiles: List<String> = emptyList(),
+    /** Multi-file models live in their own folder under the kind's folder. */
+    val subdir: String? = null,
 ) {
-    val url: String get() = "https://huggingface.co/$repo/resolve/main/$file"
+    val url: String get() = urlOf(file)
+    fun urlOf(name: String) = "https://huggingface.co/$repo/resolve/main/$name"
+    val allFiles: List<String> get() = listOf(file) + extraFiles
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("kind", kind.name).put("name", name).put("description", description)
@@ -41,9 +54,19 @@ object ModelCatalog {
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
+            "parakeet-tdt-v3", ModelKind.WHISPER, "Parakeet TDT 0.6B v3",
+            "NVIDIA's model. Much faster than Whisper Turbo and very accurate. 25 European languages, including English and Spanish; picks the language by itself.",
+            "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "encoder.int8.onnx",
+            652_282_294 + 11_845_274 + 6_355_277 + 93_939,
+            recommended = true,
+            engine = SpeechEngine.SHERPA_NEMO,
+            extraFiles = listOf("decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
+            subdir = "parakeet-tdt-0.6b-v3-int8",
+        ),
+        ModelInfo(
             "whisper-turbo-q5", ModelKind.WHISPER, "Whisper Large-v3 Turbo",
-            "Best balance of accuracy and speed. Many languages. Recommended.",
-            WHISPER_REPO, "ggml-large-v3-turbo-q5_0.bin", 574_041_195, recommended = true,
+            "Accurate and covers about 100 languages, but slow on a phone.",
+            WHISPER_REPO, "ggml-large-v3-turbo-q5_0.bin", 574_041_195,
         ),
         ModelInfo(
             "whisper-turbo-q8", ModelKind.WHISPER, "Whisper Large-v3 Turbo (high precision)",

@@ -78,6 +78,7 @@ android {
             useLegacyPackaging = false
             // Keep function names so crash reports show where a native crash happened.
             keepDebugSymbols += "**/libvoicenotes.so"
+            pickFirsts += "**/libc++_shared.so"
         }
     }
 }
@@ -103,4 +104,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // sherpa-onnx runs Parakeet. CI downloads the library (see .github/workflows/build.yml).
+    implementation(files("libs/sherpa-onnx.aar"))
 }

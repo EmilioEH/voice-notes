@@ -50,8 +50,18 @@ class ModelManager(private val context: Context, private val settings: Settings)
         if (activeDownloads().isNotEmpty()) startPolling()
     }
 
-    fun file(m: ModelInfo) = File(File(baseDir, m.kind.folder), m.file)
-    private fun partFile(m: ModelInfo) = File(File(baseDir, m.kind.folder), m.file + ".part")
+    /** Folder that holds a model's files. */
+    fun dir(m: ModelInfo): File = File(baseDir, m.kind.folder).let { if (m.subdir != null) File(it, m.subdir) else it }
+    /** The model's main file. */
+    fun file(m: ModelInfo) = File(dir(m), m.file)
+    private fun target(m: ModelInfo, name: String) = File(dir(m), name)
+    private fun partFile(m: ModelInfo, name: String) = File(dir(m), "$name.part")
+
+    // Active downloads are stored as "modelId::fileName" -> DownloadManager id.
+    private fun keyOf(m: ModelInfo, name: String) = "${m.id}::$name"
+    private fun modelIdOf(key: String) = key.substringBefore("::")
+    private fun fileOf(key: String, m: ModelInfo?) = key.substringAfter("::", "").ifEmpty { m?.file ?: "" }
+    private fun activeModelIds(): Set<String> = activeDownloads().keys.map { modelIdOf(it) }.toSet()
 
     fun byId(id: String?): ModelInfo? = id?.let { i -> _models.value.firstOrNull { it.id == i } }
 
@@ -71,7 +81,10 @@ class ModelManager(private val context: Context, private val settings: Settings)
     }
 
     private fun refreshInstalled() {
-        _installed.value = _models.value.filter { file(it).exists() && it.id !in activeDownloads() }.map { it.id }.toSet()
+        val active = activeModelIds()
+        _installed.value = _models.value
+            .filter { m -> m.id !in active && m.allFiles.all { target(m, it).exists() } }
+            .map { it.id }.toSet()
     }
 
     // ---------- custom models from Hugging Face ----------
@@ -105,22 +118,25 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     /** Starts a download. Returns an error message, or null on success. */
     fun download(m: ModelInfo): String? {
-        if (m.id in activeDownloads()) return null
+        if (m.id in activeModelIds()) return null
         if (m.sizeBytes > 0 && freeBytes() < m.sizeBytes + 500_000_000L) {
             return "Not enough free space for ${m.name}. It needs ${formatBytes(m.sizeBytes)}."
         }
-        val part = partFile(m)
-        part.parentFile?.mkdirs()
-        part.delete()
-        val req = DownloadManager.Request(Uri.parse(m.url))
-            .setTitle("Voice Notes: ${m.name}")
-            .setDescription(formatBytes(m.sizeBytes))
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(true)
-            .setDestinationUri(Uri.fromFile(part))
-        val downloadId = dm.enqueue(req)
-        val map = activeDownloads().toMutableMap().apply { put(m.id, downloadId) }
+        dir(m).mkdirs()
+        val map = activeDownloads().toMutableMap()
+        for (name in m.allFiles) {
+            if (target(m, name).exists()) continue
+            val part = partFile(m, name)
+            part.delete()
+            val req = DownloadManager.Request(Uri.parse(m.urlOf(name)))
+                .setTitle("Voice Notes: ${m.name}" + if (m.extraFiles.isNotEmpty()) " ($name)" else "")
+                .setDescription(formatBytes(m.sizeBytes))
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
+                .setDestinationUri(Uri.fromFile(part))
+            map[keyOf(m, name)] = dm.enqueue(req)
+        }
         saveActive(map)
         _downloads.value = _downloads.value + (m.id to DownloadProgress(0, m.sizeBytes))
         startPolling()
@@ -129,9 +145,9 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     fun cancelDownload(m: ModelInfo) {
         val map = activeDownloads().toMutableMap()
-        map.remove(m.id)?.let { dm.remove(it) }
+        map.keys.filter { modelIdOf(it) == m.id }.forEach { k -> map.remove(k)?.let { dm.remove(it) } }
         saveActive(map)
-        partFile(m).delete()
+        m.allFiles.forEach { partFile(m, it).delete() }
         _downloads.value = _downloads.value - m.id
         refreshInstalled()
     }
@@ -142,7 +158,8 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     fun delete(m: ModelInfo) {
         cancelDownload(m)
-        file(m).delete()
+        m.allFiles.forEach { target(m, it).delete() }
+        if (m.subdir != null) dir(m).delete()
         refreshInstalled()
     }
 
@@ -171,44 +188,56 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     private fun pollOnce(active: Map<String, Long>) {
         val remaining = active.toMutableMap()
-        val progress = _downloads.value.toMutableMap()
-        for ((modelId, downloadId) in active) {
+        val failures = mutableMapOf<String, String>()
+        val doneBytes = mutableMapOf<String, Long>() // per model, bytes of files still downloading
+        for ((key, downloadId) in active) {
+            val modelId = modelIdOf(key)
             val m = byId(modelId)
+            val name = fileOf(key, m)
             val cursor = dm.query(DownloadManager.Query().setFilterById(downloadId))
             if (cursor == null || !cursor.moveToFirst()) {
                 cursor?.close()
-                remaining.remove(modelId)
-                progress[modelId] = DownloadProgress(0, 0, "The download was cancelled")
+                remaining.remove(key)
+                failures[modelId] = "The download was cancelled"
                 continue
             }
             cursor.use { c ->
                 val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 val done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                 when (status) {
                     DownloadManager.STATUS_SUCCESSFUL -> {
-                        remaining.remove(modelId)
-                        progress.remove(modelId)
+                        remaining.remove(key)
                         if (m != null) {
-                            val target = file(m)
-                            target.delete()
-                            if (!partFile(m).renameTo(target)) {
-                                progress[modelId] = DownloadProgress(0, 0, "Could not save the downloaded file")
-                            }
+                            val t = target(m, name)
+                            t.delete()
+                            if (!partFile(m, name).renameTo(t)) failures[modelId] = "Could not save the downloaded file"
                         }
                     }
                     DownloadManager.STATUS_FAILED -> {
                         val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-                        remaining.remove(modelId)
+                        remaining.remove(key)
                         dm.remove(downloadId)
-                        m?.let { partFile(it).delete() }
-                        progress[modelId] = DownloadProgress(0, 0, failureText(reason))
+                        failures[modelId] = failureText(reason)
                     }
-                    else -> progress[modelId] = DownloadProgress(done, if (total > 0) total else (m?.sizeBytes ?: 0))
+                    else -> doneBytes[modelId] = (doneBytes[modelId] ?: 0L) + done.coerceAtLeast(0)
                 }
             }
         }
+        // A failed file fails the whole model: stop its other files too.
+        for ((modelId, _) in failures) {
+            remaining.keys.filter { modelIdOf(it) == modelId }.forEach { k -> remaining.remove(k)?.let { dm.remove(it) } }
+            byId(modelId)?.let { m -> m.allFiles.forEach { partFile(m, it).delete() } }
+        }
         saveActive(remaining)
+
+        val progress = _downloads.value.filterValues { it.failed != null }.toMutableMap()
+        val stillActive = remaining.keys.map { modelIdOf(it) }.toSet()
+        for (modelId in stillActive) {
+            val m = byId(modelId) ?: continue
+            val finished = m.allFiles.sumOf { n -> target(m, n).takeIf { it.exists() }?.length() ?: 0L }
+            progress[modelId] = DownloadProgress(finished + (doneBytes[modelId] ?: 0L), m.sizeBytes)
+        }
+        failures.forEach { (id, msg) -> progress[id] = DownloadProgress(0, 0, msg) }
         _downloads.value = progress
         refreshInstalled()
     }

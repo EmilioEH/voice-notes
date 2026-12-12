@@ -247,7 +247,7 @@ private fun TranscriptTab(
         if (busy) return
         Text("Turn the audio into text, right on your phone.", style = MaterialTheme.typography.bodyLarge)
         ModelPicker(vm, ModelKind.WHISPER)
-        LanguagePicker(vm)
+        SpeechLanguagePicker(vm)
         Button(
             onClick = { vm.core.jobs.transcribe(rec.id) },
             enabled = vm.core.models.selected(ModelKind.WHISPER) != null,
@@ -269,13 +269,14 @@ private fun TranscriptTab(
         "Copy with times" to { copyToClipboard(ctx, rec.title, timed); vm.message("Copied") },
         "Share" to { shareText(ctx, rec.title, plain) },
     )
+    RateTranscript(vm, rec)
     HorizontalDivider()
     SegmentList(transcript, onSeek)
     HorizontalDivider()
     if (!busy) {
         Text("Redo with different settings", style = MaterialTheme.typography.titleSmall)
         ModelPicker(vm, ModelKind.WHISPER)
-        LanguagePicker(vm)
+        SpeechLanguagePicker(vm)
         OutlinedButton(onClick = { vm.core.jobs.transcribe(rec.id) }) { Text("Make transcript again") }
     }
 }
@@ -410,6 +411,51 @@ fun ModelPicker(vm: AppViewModel, kind: ModelKind) {
                     DropdownMenuItem(text = { Text(m.name) }, onClick = { vm.core.models.select(m); open = false })
                 }
                 DropdownMenuItem(text = { Text("Get more models…") }, onClick = { open = false; vm.navigate(Screen.Models(tab)) })
+            }
+        }
+    }
+}
+
+/** Parakeet picks the language by itself, so the picker only shows for Whisper models. */
+@Composable
+fun SpeechLanguagePicker(vm: AppViewModel) {
+    val installed by vm.core.models.installed.collectAsStateWithLifecycle()
+    val settings by vm.core.settings.values.collectAsStateWithLifecycle()
+    val engine = remember(installed, settings) { vm.core.models.selected(ModelKind.WHISPER)?.engine }
+    if (engine == null || engine == com.emilioeh.voicenotes.models.SpeechEngine.WHISPER_CPP) LanguagePicker(vm)
+    else Text(
+        "This model detects the spoken language by itself.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** Lets the person score the latest transcript, saved with its run for comparing models. */
+@Composable
+private fun RateTranscript(vm: AppViewModel, rec: Recording) {
+    val runs by vm.core.runs.runs.collectAsStateWithLifecycle()
+    val run = remember(runs, rec.id) { runs.firstOrNull { it.recordingId == rec.id && it.outcome == "finished" } } ?: return
+    Column {
+        Text(
+            buildString {
+                append("Took ${formatDuration(run.transcribeMs)} for ${formatDuration(run.audioMs)} of audio")
+                if (run.speed > 0) append(" (%.1fx real time)".format(run.speed))
+                if (run.diffModel != null && run.diffPercent != null)
+                    append(". %.0f%% of words differ from %s".format(run.diffPercent, run.diffModel))
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Rate this transcript", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 4.dp))
+            (1..5).forEach { n ->
+                TextButton(onClick = { vm.core.runs.rate(run.id, n) }, modifier = Modifier.widthIn(min = 36.dp)) {
+                    Text(
+                        if ((run.rating ?: 0) >= n) "\u2605" else "\u2606",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }

@@ -24,6 +24,7 @@ sealed class Screen {
     data class Detail(val id: String) : Screen()
     data class Models(val tab: Int = 0) : Screen()
     data class HfBrowser(val kind: ModelKind) : Screen()
+    data object Runs : Screen()
 }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {

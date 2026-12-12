@@ -6,7 +6,11 @@ import androidx.core.content.ContextCompat
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.ai.LlamaEngine
 import com.emilioeh.voicenotes.ai.Summarizer
+import com.emilioeh.voicenotes.ai.SherpaEngine
 import com.emilioeh.voicenotes.ai.WhisperEngine
+import com.emilioeh.voicenotes.diag.RunSampler
+import com.emilioeh.voicenotes.diag.TranscriptRun
+import com.emilioeh.voicenotes.models.SpeechEngine
 import com.emilioeh.voicenotes.audio.AudioDecoder
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Segment
@@ -49,6 +53,7 @@ class JobManager(private val context: Context) {
 
     private val ids = AtomicLong(1)
     private val whisper = WhisperEngine()
+    private val sherpa = SherpaEngine()
     private val llama = LlamaEngine()
 
     private val _queue = MutableStateFlow<List<Job>>(emptyList())
@@ -98,6 +103,7 @@ class JobManager(private val context: Context) {
         if (_current.value?.job?.id == job.id) {
             cancelCurrent = true
             whisper.abort()
+            sherpa.abort()
             llama.abort()
         } else {
             _queue.value = _queue.value.filterNot { it.id == job.id }
@@ -157,6 +163,7 @@ class JobManager(private val context: Context) {
         } finally {
             // Free model memory once there's nothing left to do.
             whisper.release()
+            sherpa.release()
             llama.release()
             running.set(false)
         }
@@ -183,47 +190,134 @@ class JobManager(private val context: Context) {
             ?: throw IllegalStateException("Download a speech model first (Models, Speech tab).")
         val settings = app.settings.current
 
+        // Measurements for the Runs screen.
+        val startedAt = System.currentTimeMillis()
+        val battery0 = RunSampler.battery(context)
+        val sampler = RunSampler(context) { app.isForeground }.also { it.start() }
+        var audioMs = rec.durationMs
+        var prepMs = 0L
+        var loadMs = 0L
+        var transcribeMs = 0L
+        var outcome = "failed"
+        var error: String? = null
+        var segmentsOut: List<Segment> = emptyList()
+        var langOut: String? = null
+
         update(JobProgress(job, "Preparing audio", 0f))
         val pcm = File(context.cacheDir, "pcm/${rec.id}.f32")
         try {
+            var t0 = System.currentTimeMillis()
             val durationMs = AudioDecoder.decodeToPcm(
                 app.store.audioFile(rec), pcm,
                 isCancelled = { cancelCurrent },
                 onProgress = { update(JobProgress(job, "Preparing audio", it)) },
             )
+            prepMs = System.currentTimeMillis() - t0
             if (durationMs <= 0) throw IllegalStateException("No audio found in this file")
+            audioMs = durationMs
             if (rec.durationMs <= 0) app.store.save(rec.copy(durationMs = durationMs))
             if (cancelCurrent) throw CancelledException()
 
             update(JobProgress(job, "Loading ${model.name}"))
-            llama.release() // don't hold both models in memory at once
-            whisper.load(app.models.file(model).absolutePath)
+            llama.release() // don't hold two models in memory at once
+            t0 = System.currentTimeMillis()
+            when (model.engine) {
+                SpeechEngine.WHISPER_CPP -> {
+                    sherpa.release()
+                    whisper.load(app.models.file(model).absolutePath)
+                }
+                SpeechEngine.SHERPA_NEMO -> {
+                    whisper.release()
+                    val f = model.allFiles
+                    sherpa.load(app.models.dir(model), f[0], f[1], f[2], f[3], settings.threads)
+                }
+            }
+            loadMs = System.currentTimeMillis() - t0
             if (cancelCurrent) throw CancelledException()
 
             val live = mutableListOf<Segment>()
             var pct = 0
             update(JobProgress(job, "Transcribing", 0f))
-            val result = whisper.transcribe(
-                pcm.absolutePath,
-                language = settings.language,
-                threads = settings.threads,
-                beamSize = if (settings.accurateTranscription) 5 else 1,
-                progressCb = { p ->
-                    pct = p
-                    update(JobProgress(job, "Transcribing", p / 100f, liveSegments = live.toList()))
-                },
-                segmentCb = { s ->
-                    live += s
-                    update(JobProgress(job, "Transcribing", pct / 100f, liveSegments = live.toList()))
-                },
-            ) ?: throw CancelledException()
+            val progressCb: (Int) -> Unit = { p ->
+                pct = p
+                update(JobProgress(job, "Transcribing", p / 100f, liveSegments = live.toList()))
+            }
+            val segmentCb: (Segment) -> Unit = { s ->
+                live += s
+                update(JobProgress(job, "Transcribing", pct / 100f, liveSegments = live.toList()))
+            }
+            t0 = System.currentTimeMillis()
+            val (segments, lang) = when (model.engine) {
+                SpeechEngine.WHISPER_CPP -> whisper.transcribe(
+                    pcm.absolutePath,
+                    language = settings.language,
+                    threads = settings.threads,
+                    beamSize = if (settings.accurateTranscription) 5 else 1,
+                    progressCb = progressCb,
+                    segmentCb = segmentCb,
+                ) ?: throw CancelledException()
+                SpeechEngine.SHERPA_NEMO ->
+                    (sherpa.transcribe(pcm.absolutePath, progressCb, segmentCb) ?: throw CancelledException()) to ""
+            }
+            transcribeMs = System.currentTimeMillis() - t0
 
-            val (segments, lang) = result
             if (segments.isEmpty()) throw IllegalStateException("No speech was recognized in this recording")
-            app.store.saveTranscript(rec.id, segments, model.name, lang.ifBlank { null })
+            segmentsOut = segments
+            langOut = lang.ifBlank { null }
+            app.store.saveTranscript(rec.id, segments, model.name, langOut)
+            outcome = "finished"
             _messages.tryEmit("Transcript ready: ${rec.title}")
+        } catch (c: CancelledException) {
+            outcome = "stopped"
+            throw c
+        } catch (c: AudioDecoder.DecodeCancelled) {
+            outcome = "stopped"
+            throw c
+        } catch (t: Throwable) {
+            error = t.message ?: t.toString()
+            throw t
         } finally {
             pcm.delete()
+            sampler.stop()
+            runCatching {
+                val battery1 = RunSampler.battery(context)
+                val text = segmentsOut.joinToString(" ") { it.text.trim() }
+                app.runs.add(
+                    TranscriptRun(
+                        id = app.runs.newId(),
+                        startedAt = startedAt,
+                        recordingId = rec.id,
+                        recordingTitle = rec.title,
+                        modelId = model.id,
+                        modelName = model.name,
+                        engine = model.engine.label,
+                        audioMs = audioMs,
+                        prepMs = prepMs,
+                        loadMs = loadMs,
+                        transcribeMs = transcribeMs,
+                        threads = settings.threads,
+                        carefulMode = settings.accurateTranscription && model.engine == SpeechEngine.WHISPER_CPP,
+                        languageSetting = if (model.engine == SpeechEngine.WHISPER_CPP) settings.language else "auto",
+                        languageDetected = langOut,
+                        words = if (text.isBlank()) 0 else text.split(Regex("\\s+")).size,
+                        segments = segmentsOut.size,
+                        outcome = outcome,
+                        error = error,
+                        peakMemoryMb = (sampler.peakRssKb / 1024).toInt(),
+                        batteryStart = battery0.percent,
+                        batteryEnd = battery1.percent,
+                        tempStartC = battery0.tempC,
+                        tempEndC = battery1.tempC,
+                        worstThermal = sampler.worstThermal,
+                        charging = battery0.charging || battery1.charging,
+                        backgroundPercent = sampler.backgroundPercent,
+                        appVersion = runCatching {
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                        }.getOrNull() ?: "",
+                    ),
+                    if (outcome == "finished") text else null,
+                )
+            }
         }
     }
 
@@ -238,6 +332,7 @@ class JobManager(private val context: Context) {
 
         update(JobProgress(job, "Loading ${model.name}"))
         whisper.release()
+        sherpa.release()
         llama.load(app.models.file(model).absolutePath, settings.contextSize, settings.threads)
         if (cancelCurrent) throw CancelledException()
 

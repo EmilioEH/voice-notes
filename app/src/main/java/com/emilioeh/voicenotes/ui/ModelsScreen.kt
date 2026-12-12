@@ -112,6 +112,9 @@ private fun ModelList(vm: AppViewModel, kind: ModelKind) {
         )
     }
     OutlinedButton(onClick = { vm.navigate(Screen.HfBrowser(kind)) }) { Text("Find other models on Hugging Face") }
+    if (kind == ModelKind.WHISPER) {
+        OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Compare models: transcript runs") }
+    }
 }
 
 @Composable
@@ -231,6 +234,7 @@ private fun SettingsTab(vm: AppViewModel) {
     LanguagePicker(vm)
     HorizontalDivider()
 
+    OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Transcript runs") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     OutlinedButton(onClick = {
         copyToClipboard(ctx, "Voice Notes diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))
