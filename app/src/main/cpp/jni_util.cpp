@@ -114,7 +114,18 @@ size_t utf8_complete_prefix(const std::string & s) {
     return n;
 }
 
-static void native_log(enum ggml_log_level level, const char * text, void * /*user_data*/) {
+void native_log(enum ggml_log_level level, const char * text, void * /*user_data*/) {
+    // GGML_LOG_LEVEL_CONT (5) continues the previous line; it is not more severe than ERROR.
+    // llama.cpp uses it for the "." loading-progress dots, which used to show up as ERROR.
+    static thread_local ggml_log_level last = GGML_LOG_LEVEL_INFO;
+    if (level == GGML_LOG_LEVEL_CONT) {
+        bool only_dots = true;
+        for (const char * c = text; *c; ++c) if (*c != '.' && *c != '\n' && *c != ' ') { only_dots = false; break; }
+        if (only_dots) return;
+        level = last;
+    } else {
+        last = level;
+    }
     if (level >= GGML_LOG_LEVEL_WARN) {
         LOGE("%s", text);
         append_log_file(level >= GGML_LOG_LEVEL_ERROR ? "ERROR" : "WARN", text);

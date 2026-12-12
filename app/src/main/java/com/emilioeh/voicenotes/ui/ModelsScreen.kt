@@ -231,6 +231,7 @@ private fun ModelCard(
                         )
                         TextButton(onClick = onCancel) { Text("Cancel") }
                     }
+                    progress.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
                 installed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (selected) Text("In use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -307,6 +308,7 @@ private fun SettingsTab(vm: AppViewModel) {
 
     OutlinedButton(onClick = { vm.navigate(Screen.Storage) }) { Text("Storage folder and BOYA Notra") }
     OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Transcript runs") }
+    OutlinedButton(onClick = { vm.navigate(Screen.VoiceLab) }) { Text("Voice lab: compare read-aloud voices") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     OutlinedButton(onClick = {
         copyToClipboard(ctx, "Voice Notes diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))

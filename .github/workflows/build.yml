@@ -16,6 +16,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      # gradium-ai/xn-ptts, the library that runs Phonon
+      PTTS_REV: 8ca8cb0bb553eea63c2fa5c14646beffa6b67086
     steps:
       - uses: actions/checkout@v4
 
@@ -77,6 +80,32 @@ jobs:
           ls -l app/libs
           sha256sum app/libs/sherpa-onnx.aar
           unzip -l app/libs/sherpa-onnx.aar | grep -E "arm64-v8a|classes.jar"
+
+      # Phonon (a Voice lab voice) runs on gradium's Rust library, built here for arm64 the way
+      # its android/build.sh does, at a pinned commit. Cached by commit, since it rarely changes.
+      - name: Restore Phonon library
+        id: ptts
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/jniLibs/arm64-v8a/libptts_ffi.so
+          key: ptts-ffi-${{ env.PTTS_REV }}-arm64-dotprod-fp16-v1
+
+      - name: Build Phonon library (xn-ptts)
+        if: steps.ptts.outputs.cache-hit != 'true'
+        run: |
+          git clone --filter=blob:none https://github.com/gradium-ai/xn-ptts.git "$RUNNER_TEMP/xn-ptts"
+          git -C "$RUNNER_TEMP/xn-ptts" checkout --detach "$PTTS_REV"
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          # These replace the repo's target-cpu=native (the build machine's CPU), as build.sh does.
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C strip=symbols -C link-arg=-Wl,-z,max-page-size=16384 -C target-cpu=generic -C target-feature=+dotprod,+fp16"
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+          cd "$RUNNER_TEMP/xn-ptts"
+          cargo ndk -t arm64-v8a -o "$GITHUB_WORKSPACE/app/src/main/jniLibs" build --release -p ptts-ffi
+
+      - name: Check Phonon library
+        run: ls -l app/src/main/jniLibs/arm64-v8a/libptts_ffi.so
 
       - name: Build
         run: ./gradlew --no-daemon --stacktrace assembleRelease

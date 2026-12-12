@@ -31,6 +31,7 @@ sealed class Screen {
     data object Runs : Screen()
     data class FolderView(val id: String) : Screen()
     data object Storage : Screen()
+    data object VoiceLab : Screen()
 }
 
 /** What the screen hands to the activity: things that need Android's own pickers or permissions. */

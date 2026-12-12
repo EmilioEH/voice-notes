@@ -63,3 +63,35 @@ object LlamaNative {
     external fun nativeAbort(handle: Long)
     external fun nativeFree(handle: Long)
 }
+
+interface TtsListener {
+    /** Audio frames made so far for the current piece of text. */
+    fun onFrames(frames: Int)
+}
+
+/** On-device voices through llama.cpp's libmtmd (Voice lab). */
+object TtsNative {
+    init { NativeLib.ensureLoaded() }
+
+    external fun nativeLoad(modelPath: String, mmprojPath: String, nCtx: Int, threads: Int): Long
+    external fun nativeLoadError(): String
+    external fun nativeSampleRate(handle: Long): Int
+    external fun nativeVoices(handle: Long): Array<String>
+    external fun nativeGenerate(
+        handle: Long,
+        text: ByteArray,
+        voice: String,
+        lang: String,
+        speed: Float,
+        seed: Int,
+        maxFrames: Int,
+        listener: TtsListener,
+    ): FloatArray?
+    /** True for a model that copies a voice from a clip (Qwen3-TTS) instead of shipping voices. */
+    external fun nativeClonesVoice(handle: Long): Boolean
+    /** Sets the clip to copy (mono PCM at [rate]) and its transcript; an empty clip clears it. */
+    external fun nativeSetSpeakerRef(handle: Long, pcm: FloatArray?, rate: Int, text: ByteArray?): Boolean
+    external fun nativeLastError(handle: Long): String
+    external fun nativeAbort(handle: Long)
+    external fun nativeFree(handle: Long)
+}
