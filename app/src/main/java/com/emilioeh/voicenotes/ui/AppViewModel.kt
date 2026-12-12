@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 
 sealed class Screen {
     data object Home : Screen()
+    data object Loops : Screen()
     data object Recorder : Screen()
     data class Detail(val id: String) : Screen()
     data class Models(val tab: Int = 0) : Screen()

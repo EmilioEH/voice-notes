@@ -202,6 +202,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
         fun fileName(t: OutputType) = when (t) {
             OutputType.SUMMARY -> "Summary.md"
             OutputType.TODOS -> "To-dos.md"
+            OutputType.AGREEMENTS -> "Agreements.md"
             OutputType.CLEAN -> "Clean transcript.md"
             OutputType.ASK -> "Ask.md"
         }

@@ -52,6 +52,7 @@ fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit
     Scaffold(
         topBar = {
             TopAppBar(
+                colors = barColors(),
                 title = { Text("Models and settings") },
                 navigationIcon = { BackButton { vm.back() } },
             )

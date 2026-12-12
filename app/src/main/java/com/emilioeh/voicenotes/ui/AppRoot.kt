@@ -1,7 +1,8 @@
 package com.emilioeh.voicenotes.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -10,28 +11,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
-@Composable
-fun VoiceNotesTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val ctx = LocalContext.current
-    val colors = if (android.os.Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
-    } else {
-        if (dark) darkColorScheme() else lightColorScheme()
-    }
-    MaterialTheme(colorScheme = colors, content = content)
-}
 
 @Composable
 fun AppRoot(vm: AppViewModel, actions: AppActions) {
@@ -46,8 +31,17 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
 
     VoiceNotesTheme {
         val host = @Composable { SnackbarHost(snackbar) }
+        val look = LocalLook.current
+        // One canvas for every screen: cream for Voice Confetti, night with drifting orbs for Night Glow.
+        androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier
+                .fillMaxSize()
+                .background(look.canvas),
+        ) {
+        GlowBackdrop(look.orbs, energy = { 0f })
         when (val screen = stack.last()) {
             Screen.Home -> HomeScreen(vm, host, actions)
+            Screen.Loops -> LoopsScreen(vm, host)
             is Screen.FolderView -> FolderScreen(vm, screen.id, host, actions)
             Screen.Storage -> StorageScreen(vm, host, actions)
             Screen.Recorder -> RecorderScreen(vm, host)
@@ -56,6 +50,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
             Screen.Runs -> RunsScreen(vm, host)
             Screen.VoiceLab -> VoiceLabScreen(vm, host)
+        }
         }
         val report by vm.crashReport.collectAsStateWithLifecycle()
         report?.let { CrashReportDialog(it, onClose = { vm.dismissCrashReport() }) }

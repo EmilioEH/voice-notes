@@ -1,0 +1,8 @@
+<resources>
+    <color name="canvas">#FF0E0D14</color>
+    <color name="accent">#FFB9A2FF</color>
+    <color name="widget_bg">#FF1A1825</color>
+    <color name="widget_button">#FF5B3FD0</color>
+    <color name="widget_text">#FFF5F3FF</color>
+    <color name="widget_text_secondary">#FFB3ADCC</color>
+</resources>
