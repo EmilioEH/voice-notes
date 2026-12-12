@@ -26,20 +26,40 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # One signing key for every build, so updates install over the previous version.
+      # It is made here on the first run and kept in this repo's private Actions cache,
+      # never in the code. A second workflow touches the cache every few days so it isn't evicted.
       - name: Restore signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        id: key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.voicenotes-signing
+          key: voicenotes-signing-v1
+
+      - name: Create signing key (first run only)
+        if: steps.key.outputs.cache-hit != 'true'
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "VOICENOTES_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
-            echo "No signing key secret; the APK will use a debug key."
-          fi
+          mkdir -p ~/.voicenotes-signing
+          pw=$(openssl rand -base64 30 | tr -d '/+=' | head -c 32)
+          printf '%s' "$pw" > ~/.voicenotes-signing/password
+          keytool -genkeypair -keystore ~/.voicenotes-signing/release.jks -storetype PKCS12 \
+            -alias voicenotes -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass "$pw" -keypass "$pw" -dname "CN=Voice Notes"
+
+      - name: Save signing key
+        if: steps.key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.voicenotes-signing
+          key: voicenotes-signing-v1
+
+      - name: Use signing key
+        run: |
+          echo "VOICENOTES_KEYSTORE=$HOME/.voicenotes-signing/release.jks" >> "$GITHUB_ENV"
+          echo "::add-mask::$(cat ~/.voicenotes-signing/password)"
+          echo "VOICENOTES_KEYSTORE_PASSWORD=$(cat ~/.voicenotes-signing/password)" >> "$GITHUB_ENV"
 
       - name: Build
-        env:
-          VOICENOTES_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: ./gradlew --no-daemon --stacktrace assembleRelease
 
       - name: Name the APK

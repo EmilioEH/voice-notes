@@ -1,0 +1,18 @@
+name: Keep signing key
+
+# GitHub drops cache entries that go unused for 7 days. Reading the signing key every few
+# days keeps it, so app updates keep installing over the previous version.
+on:
+  schedule:
+    - cron: "17 9 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  touch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.voicenotes-signing
+          key: voicenotes-signing-v1
