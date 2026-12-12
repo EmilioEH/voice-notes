@@ -25,6 +25,8 @@ if (ANDROID)
     # Every phone from the last several years (including the Galaxy Z Fold line)
     # supports dotprod and fp16 arithmetic.
     set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+    # Android Studio's toolchain adds -g; drop debug info (keeps function names for crash reports).
+    add_compile_options(-g0)
 endif()
 
 set(LLAMA_BUILD_COMMON    ON  CACHE BOOL "" FORCE)
