@@ -29,7 +29,8 @@ sealed class Job {
     abstract val id: Long
     abstract val recordingId: String
 
-    data class Transcribe(override val id: Long, override val recordingId: String) : Job()
+    /** [auto] means a summary and to-dos follow when a summary model is downloaded. */
+    data class Transcribe(override val id: Long, override val recordingId: String, val auto: Boolean = false) : Job()
     /** Finds speakers again for an existing transcript. [speakers] is how many people, or 0 to guess. */
     data class Speakers(override val id: Long, override val recordingId: String, val speakers: Int) : Job()
     data class Generate(
@@ -37,6 +38,9 @@ sealed class Job {
         override val recordingId: String,
         val type: OutputType,
         val question: String? = null,
+        /** Part of making notes automatically; only the last step posts a notification. */
+        val auto: Boolean = false,
+        val last: Boolean = false,
     ) : Job()
 }
 
@@ -76,6 +80,37 @@ class JobManager(private val context: Context) {
     @Volatile private var cancelCurrent = false
 
     fun transcribe(recordingId: String) = enqueue(Job.Transcribe(ids.getAndIncrement(), recordingId))
+
+    /**
+     * Makes notes from a recording: transcript and speakers, then a summary with a title, then to-dos.
+     * The summary steps only run when a summary model is downloaded.
+     */
+    fun makeNotes(recordingId: String) {
+        val app = VoiceNotesApp.instance
+        if (app.store.transcript(recordingId) == null) {
+            enqueue(Job.Transcribe(ids.getAndIncrement(), recordingId, auto = true))
+        } else {
+            queueSummaries(recordingId)
+        }
+    }
+
+    /** Called when a recording stops or comes in from the Notra: makes notes if that's turned on and possible. */
+    fun autoProcess(recordingId: String) {
+        val app = VoiceNotesApp.instance
+        if (!app.settings.current.autoProcess) return
+        if (app.models.selected(ModelKind.WHISPER) == null) return
+        makeNotes(recordingId)
+    }
+
+    private fun queueSummaries(recordingId: String) {
+        val app = VoiceNotesApp.instance
+        if (app.models.selected(ModelKind.LLM) == null) return
+        val store = app.store
+        val wanted = listOf(OutputType.SUMMARY, OutputType.TODOS).filter { store.output(recordingId, it) == null }
+        wanted.forEachIndexed { i, t ->
+            enqueue(Job.Generate(ids.getAndIncrement(), recordingId, t, auto = true, last = i == wanted.lastIndex))
+        }
+    }
 
     fun findSpeakers(recordingId: String, speakers: Int) =
         enqueue(Job.Speakers(ids.getAndIncrement(), recordingId, speakers))
@@ -307,8 +342,13 @@ class JobManager(private val context: Context) {
             app.store.saveTranscript(rec.id, labeled, model.name, langOut)
             outcome = "finished"
             speakerNote?.let { _messages.tryEmit(it) }
-            _messages.tryEmit("Transcript ready: ${rec.title}")
-            runCatching { Notifier.ready(context, rec.id, Notifier.KIND_TRANSCRIPT) }
+            val more = job.auto && app.models.selected(ModelKind.LLM) != null
+            if (more) {
+                queueSummaries(rec.id)
+            } else {
+                _messages.tryEmit("Transcript ready: ${rec.title}")
+                runCatching { Notifier.ready(context, rec.id, Notifier.KIND_TRANSCRIPT) }
+            }
         } catch (c: CancelledException) {
             outcome = "stopped"
             throw c
@@ -438,7 +478,30 @@ class JobManager(private val context: Context) {
         val text = summarizer.run(job.type, segments, job.question, names)
         val header = "_Made with ${model.name}_\n\n"
         app.store.saveOutput(rec.id, job.type, header + text, job.question)
-        runCatching { Notifier.ready(context, rec.id, job.type.key) }
-        _messages.tryEmit("${job.type.label} ready: ${rec.title}")
+
+        // A placeholder name like "Recording Dec 12, 9:14 AM" becomes a short title from the summary.
+        var title = rec.title
+        if (job.type == OutputType.SUMMARY && !cancelCurrent) {
+            val latest = app.store.get(rec.id)
+            if (latest != null && latest.needsTitle) {
+                update(JobProgress(job, "Writing a title"))
+                val t = runCatching { summarizer.title(text) }.getOrNull()
+                if (!t.isNullOrBlank()) {
+                    app.store.save(latest.copy(title = t, titleBy = com.emilioeh.voicenotes.data.Recording.TITLE_AI))
+                    title = t
+                }
+            }
+        }
+
+        when {
+            !job.auto -> {
+                runCatching { Notifier.ready(context, rec.id, job.type.key) }
+                _messages.tryEmit("${job.type.label} ready: $title")
+            }
+            job.last -> {
+                runCatching { Notifier.ready(context, rec.id, Notifier.KIND_NOTES) }
+                _messages.tryEmit("Notes ready: $title")
+            }
+        }
     }
 }

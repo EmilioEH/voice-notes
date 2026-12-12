@@ -53,7 +53,7 @@ fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit
         topBar = {
             TopAppBar(
                 title = { Text("Models and settings") },
-                navigationIcon = { TextButton(onClick = { vm.back() }) { Text("Back") } },
+                navigationIcon = { BackButton { vm.back() } },
             )
         },
         snackbarHost = host,
@@ -128,6 +128,23 @@ private fun SpeakerSection(vm: AppViewModel) {
     val downloads by mm.downloads.collectAsStateWithLifecycle()
     val s by vm.core.settings.values.collectAsStateWithLifecycle()
 
+    Text("After you record", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Make notes automatically", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "When a recording stops, make the transcript, then a summary, to-dos and a title in the background. " +
+                    "Uses the models you picked here.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = s.autoProcess,
+            onCheckedChange = { c -> vm.core.settings.update { copy(autoProcess = c) } },
+        )
+    }
+    HorizontalDivider()
     Text("Who said what", style = MaterialTheme.typography.titleMedium)
     Text(
         "Labels each part of the transcript with the person speaking, as Speaker 1, Speaker 2 and so on. You can rename them on each recording.",

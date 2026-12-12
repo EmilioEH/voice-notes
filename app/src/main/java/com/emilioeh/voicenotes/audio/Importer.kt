@@ -33,7 +33,10 @@ object Importer {
         val ext = extFromName ?: mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "audio"
         val title = name?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported audio"
 
-        val rec = store.create(title, source, ext, folderId, createdAt ?: System.currentTimeMillis())
+        // The Notra names files by number, so those get a real title from the summary model later.
+        val titleBy = if (source == "notra") com.emilioeh.voicenotes.data.Recording.TITLE_APP
+            else com.emilioeh.voicenotes.data.Recording.TITLE_FILE
+        val rec = store.create(title, source, ext, folderId, createdAt ?: System.currentTimeMillis(), titleBy)
         val dest = store.audioFile(rec)
         try {
             resolver.openInputStream(uri).use { input ->

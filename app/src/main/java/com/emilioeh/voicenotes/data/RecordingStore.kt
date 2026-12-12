@@ -19,7 +19,14 @@ data class Recording(
     val transcriptModel: String? = null,
     val language: String? = null,
     val folderId: String? = null,
+    /** Who chose the title: "app" (a placeholder the summary model may replace), "ai", "file" or "user". */
+    val titleBy: String = TITLE_APP,
+    /** Moments marked while recording, in milliseconds from the start. */
+    val bookmarks: List<Long> = emptyList(),
 ) {
+    /** True while the title is a placeholder that a short title from the summary model should replace. */
+    val needsTitle: Boolean get() = titleBy == TITLE_APP
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("title", title)
@@ -30,8 +37,15 @@ data class Recording(
         .put("transcriptModel", transcriptModel ?: JSONObject.NULL)
         .put("language", language ?: JSONObject.NULL)
         .put("folderId", folderId ?: JSONObject.NULL)
+        .put("titleBy", titleBy)
+        .put("bookmarks", JSONArray(bookmarks))
 
     companion object {
+        const val TITLE_APP = "app"
+        const val TITLE_AI = "ai"
+        const val TITLE_FILE = "file"
+        const val TITLE_USER = "user"
+
         fun fromJson(o: JSONObject) = Recording(
             id = o.getString("id"),
             title = o.optString("title", "Recording"),
@@ -42,7 +56,15 @@ data class Recording(
             transcriptModel = o.optStringOrNull("transcriptModel"),
             language = o.optStringOrNull("language"),
             folderId = o.optStringOrNull("folderId"),
+            titleBy = o.optStringOrNull("titleBy") ?: guessTitleBy(o),
+            bookmarks = o.optJSONArray("bookmarks")?.let { a -> (0 until a.length()).map { a.getLong(it) } }.orEmpty(),
         )
+
+        /** Recordings saved before titleBy existed: in-app ones still named "Recording <date>" get a real title. */
+        private fun guessTitleBy(o: JSONObject): String {
+            val recorded = o.optString("source", "recorded") == "recorded"
+            return if (recorded && o.optString("title").startsWith("Recording ")) TITLE_APP else TITLE_USER
+        }
     }
 }
 
@@ -114,6 +136,7 @@ class RecordingStore(context: Context) {
         extension: String,
         folderId: String? = null,
         createdAt: Long = System.currentTimeMillis(),
+        titleBy: String = Recording.TITLE_FILE,
     ): Recording {
         val id = UUID.randomUUID().toString()
         val ext = extension.trimStart('.').ifBlank { "audio" }.lowercase()
@@ -125,6 +148,7 @@ class RecordingStore(context: Context) {
             audioFileName = "audio.$ext",
             source = source,
             folderId = folderId,
+            titleBy = titleBy,
         )
         dir(id).mkdirs()
         writeMeta(r)

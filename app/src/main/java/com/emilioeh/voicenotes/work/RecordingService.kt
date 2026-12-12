@@ -15,6 +15,7 @@ import com.emilioeh.voicenotes.MainActivity
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.audio.WavRecorder
+import com.emilioeh.voicenotes.data.Recording
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,8 @@ data class RecorderUiState(
     val level: Float = 0f,
     val lastFinishedId: String? = null,
     val error: String? = null,
+    /** Moments marked so far, in milliseconds from the start. */
+    val bookmarks: List<Long> = emptyList(),
 ) {
     val active: Boolean get() = recordingId != null
 }
@@ -56,6 +59,7 @@ class RecordingService : Service() {
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
             ACTION_STOP -> stopRecording()
+            ACTION_BOOKMARK -> bookmark()
         }
         return START_NOT_STICKY
     }
@@ -64,7 +68,9 @@ class RecordingService : Service() {
         if (recorder != null) return
         val app = VoiceNotesApp.instance
         val title = "Recording " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
-        val rec = app.store.create(title, "recorded", "wav", folderId = app.folders.get(folderId)?.id)
+        val rec = app.store.create(
+            title, "recorded", "wav", folderId = app.folders.get(folderId)?.id, titleBy = Recording.TITLE_APP,
+        )
 
         Foreground.start(this, NOTIFICATION_ID, notification(false), listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE))
 
@@ -96,14 +102,32 @@ class RecordingService : Service() {
         getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification(paused))
     }
 
+    /** Marks the current moment, so it can be found in the transcript later. */
+    private fun bookmark() {
+        val r = recorder ?: return
+        val at = r.durationMs
+        val marks = _state.value.bookmarks
+        // Ignore a second tap within a second of the last one.
+        if (marks.lastOrNull()?.let { at - it < 1000 } == true) return
+        _state.value = _state.value.copy(bookmarks = marks + at)
+        getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification(r.paused))
+    }
+
+    /** Saves the length and marks, then makes notes from the recording in the background if that's turned on. */
+    private fun finish(id: String, r: WavRecorder) {
+        val app = VoiceNotesApp.instance
+        val marks = _state.value.bookmarks
+        app.store.get(id)?.let { app.store.save(it.copy(durationMs = r.durationMs, bookmarks = marks)) }
+        if (r.durationMs > 0) runCatching { app.jobs.autoProcess(id) }
+    }
+
     private fun stopRecording() {
         val r = recorder
         val id = _state.value.recordingId
         recorder = null
         if (r != null && id != null) {
             r.stop()
-            val store = VoiceNotesApp.instance.store
-            store.get(id)?.let { store.save(it.copy(durationMs = r.durationMs)) }
+            finish(id, r)
             _state.value = RecorderUiState(lastFinishedId = id, error = r.error)
         } else {
             _state.value = RecorderUiState()
@@ -117,8 +141,7 @@ class RecordingService : Service() {
         recorder?.let { r ->
             r.stop()
             val id = _state.value.recordingId
-            val store = VoiceNotesApp.instance.store
-            if (id != null) store.get(id)?.let { store.save(it.copy(durationMs = r.durationMs)) }
+            if (id != null) finish(id, r)
             _state.value = RecorderUiState(lastFinishedId = id)
         }
         recorder = null
@@ -135,10 +158,11 @@ class RecordingService : Service() {
             this, req, Intent(this, RecordingService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE,
         )
         val elapsed = recorder?.durationMs ?: 0L
+        val marks = _state.value.bookmarks.size
         return NotificationCompat.Builder(this, VoiceNotesApp.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle(if (paused) "Recording paused at ${formatElapsed(elapsed)}" else "Recording")
-            .setContentText("Tap to open Voice Notes")
+            .setContentText(if (marks > 0) "$marks marked moment${if (marks == 1) "" else "s"}" else "Tap to open Voice Notes")
             .setWhen(System.currentTimeMillis() - elapsed)
             .setShowWhen(!paused)
             .setUsesChronometer(!paused)
@@ -149,6 +173,7 @@ class RecordingService : Service() {
                 0, if (paused) "Resume" else "Pause",
                 action(if (paused) ACTION_RESUME else ACTION_PAUSE, 1),
             )
+            .addAction(0, "Mark", action(ACTION_BOOKMARK, 3))
             .addAction(0, "Stop and save", action(ACTION_STOP, 2))
             .build()
     }
@@ -165,6 +190,7 @@ class RecordingService : Service() {
         const val ACTION_PAUSE = "pause"
         const val ACTION_RESUME = "resume"
         const val ACTION_STOP = "stop"
+        const val ACTION_BOOKMARK = "bookmark"
 
         private val _state = MutableStateFlow(RecorderUiState())
         val state: StateFlow<RecorderUiState> = _state.asStateFlow()

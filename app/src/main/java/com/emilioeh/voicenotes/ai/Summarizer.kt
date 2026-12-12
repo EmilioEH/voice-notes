@@ -57,6 +57,20 @@ class Summarizer(
         return reduce(type, results, partBudget, maxOut, question)
     }
 
+    /**
+     * A short title for the recording, made from its summary. Returns null when the model gives
+     * nothing usable, so the old name stays.
+     */
+    fun title(summary: String): String? {
+        val body = summary.replace(Regex("^_Made with [^\n]*_\\s*"), "").take(4000)
+        if (body.isBlank()) return null
+        val prompt = "Write a short title for this recording, based on its summary below. Use 3 to 7 words " +
+            "that say what it's about, like a note's title. No quotes, no ending punctuation, no date. " +
+            "Reply with the title only.\n\nSummary:\n\"\"\"\n$body\n\"\"\""
+        val out = engine.generate(system, prompt, 64, 0.2f, { _, _ -> }, { }) ?: throw Cancelled()
+        return tidyTitle(cleanOutput(out))
+    }
+
     private fun reduce(type: OutputType, partials: List<String>, budget: Int, maxOut: Int, question: String?): String {
         var current = partials
         var round = 0
@@ -204,6 +218,16 @@ class Summarizer(
 
     companion object {
         /** Removes reasoning blocks some models emit, and stray whitespace. */
+        /** First line only, without labels, quotes, Markdown or a trailing full stop, at most 60 characters. */
+        fun tidyTitle(raw: String): String? {
+            var t = raw.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+            t = t.replace(Regex("^(title|titre|título)\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+            t = t.replace(Regex("[*_#`]"), "").trim().trim('"', '\'', '“', '”', '‘', '’').trim()
+            t = t.trimEnd('.', ' ')
+            if (t.length > 60) t = t.take(60).substringBeforeLast(' ').ifBlank { t.take(60) }
+            return t.takeIf { it.length >= 2 }
+        }
+
         fun cleanOutput(s: String): String {
             var out = s.replace(Regex("(?s)<think>.*?</think>"), "")
             val open = out.indexOf("<think>")

@@ -62,7 +62,7 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
         topBar = {
             TopAppBar(
                 title = { Text("Storage and BOYA Notra") },
-                navigationIcon = { TextButton(onClick = { vm.back() }) { Text("Back") } },
+                navigationIcon = { BackButton { vm.back() } },
             )
         },
         snackbarHost = host,

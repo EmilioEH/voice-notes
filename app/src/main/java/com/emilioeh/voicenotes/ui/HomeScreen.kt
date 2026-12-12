@@ -130,7 +130,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             TopAppBar(
                 title = { Text(folder?.name ?: "Voice Notes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    if (!isHome) TextButton(onClick = { vm.back() }) { Text("Back") }
+                    if (!isHome) BackButton { vm.back() }
                 },
                 actions = {
                     IconButton(onClick = { actions.onImport(folderId) }) { IconRes(R.drawable.ic_upload, "Import audio") }
@@ -138,7 +138,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         IconButton(onClick = { vm.navigate(Screen.Models()) }) { IconRes(R.drawable.ic_models, "Models and settings") }
                     }
                     Box {
-                        TextButton(onClick = { menu = true }) { Text("More") }
+                        OverflowButton { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (isHome) {
                                 DropdownMenuItem(text = { Text("New folder") }, onClick = { menu = false; newFolder = true })
