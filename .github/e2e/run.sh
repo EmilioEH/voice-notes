@@ -26,6 +26,13 @@ for t in $TESTS; do
   echo "::group::$t"
   adb logcat -c
   adb shell am force-stop $PKG
+  if [[ "$name" == t01_* ]]; then
+    # The first-launch flow needs the app as new: no permissions given yet.
+    for perm in android.permission.RECORD_AUDIO android.permission.POST_NOTIFICATIONS; do
+      adb shell pm revoke $PKG $perm 2>/dev/null
+      adb shell pm clear-permission-flags $PKG $perm user-set user-fixed 2>/dev/null
+    done
+  fi
   start=$(date +%s)
   timeout 2400 adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
   secs=$(( $(date +%s) - start ))
@@ -42,6 +49,12 @@ for t in $TESTS; do
   fi
   echo "| $name | $result | ${secs}s | $why |" >> "$OUT/results.md"
   grep "VoiceNotesE2E" "$OUT/logcat/$name.txt" | tail -40
+  if [ "$result" = "FAIL" ]; then
+    echo "--- crash stacks"
+    grep -A40 -E "FATAL EXCEPTION|Fatal signal" "$OUT/logcat/$name.txt" | head -120
+    echo "--- errors"
+    grep -E " [EW] (AndroidRuntime|MediaPlayer|AudioTrack|AudioFlinger|VoiceNotes|VoiceLab|DownloadManager|Models|libc)" "$OUT/logcat/$name.txt" | tail -40
+  fi
   echo "::endgroup::"
 done
 

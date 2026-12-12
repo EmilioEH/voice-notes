@@ -87,6 +87,9 @@ class MainFlowsTest {
     private fun waitDesc(desc: String, timeoutMs: Long = 10_000) =
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().isNotEmpty() }
 
+    /** Opens the seeded meeting from its row on home (its to-dos on the Still to do card name it too). */
+    private fun openMeeting() = compose.onNode(hasText(MEETING_TITLE) and hasText("Today")).performClick()
+
     /** The player's "0:07 / 0:30" text, as milliseconds played. */
     private fun playerPositionMs(): Long {
         val nodes = compose.onAllNodes(hasText(" / ", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
@@ -199,7 +202,7 @@ class MainFlowsTest {
         // The same tick shows in the note, and unticking there brings it back.
         E2e.device.pressBack()
         waitText(MEETING_TITLE)
-        compose.onNodeWithText(MEETING_TITLE).performClick()
+        openMeeting()
         waitText("To-dos")
         val boxes = compose.onAllNodes(isToggleable())
         boxes[0].performScrollTo().assertIsOn()
@@ -247,7 +250,7 @@ class MainFlowsTest {
         launch()
         waitText(MEETING_TITLE)
         val light = E2e.brightnessOf(shot("05a-home-light"), 0.45f)
-        compose.onNodeWithText(MEETING_TITLE).performClick()
+        openMeeting()
         waitText("Summary")
         shot("05b-note-light")
         scenario?.close()
@@ -257,7 +260,7 @@ class MainFlowsTest {
         launch()
         waitText(MEETING_TITLE)
         val dark = E2e.brightnessOf(shot("05c-home-dark"), 0.45f)
-        compose.onNodeWithText(MEETING_TITLE).performClick()
+        openMeeting()
         waitText("Summary")
         shot("05d-note-dark")
 
