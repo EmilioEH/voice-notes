@@ -15,6 +15,11 @@ TESTS="${E2E_TESTS:-VoiceLabTest#t09_voiceLab_kokoro MainFlowsTest#t01_firstLaun
   echo "Memory: $(adb shell grep MemTotal /proc/meminfo | tr -d '\r')"
 } | tee "$OUT/device.txt"
 
+# Let the freshly booted emulator settle, and keep Android's "isn't responding" boxes out of the way
+# (the 2-core emulator is slow; those boxes are about the emulator, not the app).
+adb shell settings put global hide_error_dialogs 1
+sleep 45
+
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 

@@ -75,13 +75,14 @@ class MainFlowsTest {
 
     private fun launch(recordingId: String? = null) {
         scenario = ActivityScenario.launch(E2e.openIntent(recordingId))
+        E2e.dismissSystemNotResponding()
         compose.waitForIdle()
     }
 
     // False while another window (a permission prompt) covers the app and Compose has no screen to read.
     private fun seen(text: String, substring: Boolean = false) = runCatching {
         compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    }.getOrDefault(false)
+    }.getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
 
     private fun waitText(text: String, timeoutMs: Long = 10_000, substring: Boolean = false) =
         compose.waitUntil(timeoutMs) { seen(text, substring) }
@@ -163,10 +164,12 @@ class MainFlowsTest {
 
         compose.onNodeWithContentDescription("Play").performClick()
         compose.waitUntil(5_000) { isPlaying() }
-        Thread.sleep(2_500)
+        // Audio on the emulator takes a few seconds to start; a phone starts at once.
+        val t0 = System.currentTimeMillis()
+        runCatching { compose.waitUntil(10_000) { playerPositionMs() >= 1_000 } }
         val pos = playerPositionMs()
-        log("position after 2.5 s: $pos")
-        check("player moves forward (was $pos ms after 2.5 s)", pos >= 1_000)
+        log("position $pos ms after ${System.currentTimeMillis() - t0} ms")
+        check("player moves forward (was $pos ms after 10 s)", pos >= 1_000)
         shot("02b-note-playing")
 
         compose.onNodeWithText("0:12", useUnmergedTree = true).performClick()
@@ -290,7 +293,7 @@ class MainFlowsTest {
 
         compose.onNodeWithContentDescription("Play").performClick()
         compose.waitUntil(5_000) { isPlaying() }
-        Thread.sleep(2_000)
+        runCatching { compose.waitUntil(10_000) { playerPositionMs() >= 1_000 } } // emulator audio starts slowly
         val before = playerPositionMs()
 
         E2e.device.setOrientationLeft()
@@ -310,7 +313,7 @@ class MainFlowsTest {
             compose.onNodeWithContentDescription("Play").performClick()
             compose.waitUntil(5_000) { isPlaying() }
         }
-        Thread.sleep(1_500)
+        runCatching { compose.waitUntil(10_000) { playerPositionMs() >= 1_000 } }
         val beforeFold = playerPositionMs()
 
         // A Fold-sized inner screen, then back: the same screen size change as unfolding the phone.

@@ -199,6 +199,20 @@ object E2e {
     }
 
     /** Taps a system permission dialog button if one shows up. Returns true if it tapped. */
+    /**
+     * The 2-core CI emulator is slow enough that Android sometimes shows "System UI isn't responding"
+     * over everything. That is the emulator, not the app: tap Wait and carry on.
+     */
+    fun dismissSystemNotResponding(): Boolean {
+        val title = device.findObject(By.textContains("isn't responding")) ?: return false
+        val wait = device.findObject(By.res(java.util.regex.Pattern.compile(".*:id/aerr_wait")))
+            ?: device.findObject(By.text("Wait"))
+        log("dismissing: ${title.text}")
+        wait?.click() ?: device.pressBack()
+        device.wait(Until.gone(By.textContains("isn't responding")), 3_000)
+        return true
+    }
+
     fun answerPermission(allow: Boolean = true, timeoutMs: Long = 20_000): Boolean {
         // Any permission controller package (AOSP or Google), found by its button ids.
         val ids = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button", "permission_allow_one_time_button")
@@ -215,6 +229,7 @@ object E2e {
                     return true
                 }
             }
+            dismissSystemNotResponding()
             Thread.sleep(300)
         }
         return false
