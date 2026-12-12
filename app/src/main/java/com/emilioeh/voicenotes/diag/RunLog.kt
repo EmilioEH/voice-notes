@@ -49,6 +49,7 @@ data class TranscriptRun(
     val appVersion: String = "",
     val speakerMs: Long = 0, // time spent finding speakers
     val speakers: Int = 0, // how many speakers were found (0 when not run)
+    val editPercent: Float? = null, // share of words the user changed when editing this transcript
 ) {
     /** How many times faster than the audio's own length. */
     val speed: Float get() = if (transcribeMs > 0) audioMs.toFloat() / transcribeMs else 0f
@@ -69,6 +70,7 @@ data class TranscriptRun(
         put("diffPercent", diffPercent?.toDouble() ?: JSONObject.NULL)
         put("rating", rating ?: JSONObject.NULL); put("device", device); put("appVersion", appVersion)
         put("speakerMs", speakerMs); put("speakers", speakers)
+        put("editPercent", editPercent?.toDouble() ?: JSONObject.NULL)
     }
 
     companion object {
@@ -92,6 +94,7 @@ data class TranscriptRun(
             rating = if (o.isNull("rating") || !o.has("rating")) null else o.optInt("rating"),
             device = o.optString("device"), appVersion = o.optString("appVersion"),
             speakerMs = o.optLong("speakerMs"), speakers = o.optInt("speakers"),
+            editPercent = if (o.isNull("editPercent") || !o.has("editPercent")) null else o.optDouble("editPercent").toFloat(),
         )
 
         private fun JSONObject.strOrNull(k: String) = if (isNull(k) || !has(k)) null else optString(k)
@@ -161,6 +164,19 @@ class RunLog(private val context: Context) {
     fun latestFinishedFor(recordingId: String): TranscriptRun? =
         _runs.value.firstOrNull { it.recordingId == recordingId && it.outcome == "finished" }
 
+    /**
+     * Records how much of the latest transcript of a recording the user changed, compared with
+     * what the model wrote. [text] is the edited transcript, or null when they went back to the original.
+     */
+    @Synchronized
+    fun recordEdit(recordingId: String, text: String?) {
+        val run = latestFinishedFor(recordingId) ?: return
+        val original = File(dir, "${run.id}.txt").takeIf { it.exists() }?.readText() ?: return
+        val pct = text?.let { wordDifference(original, it) }
+        writeAll(_runs.value.map { if (it.id == run.id) it.copy(editPercent = pct) else it })
+        changed()
+    }
+
     @Synchronized
     fun rate(runId: String, stars: Int) {
         writeAll(_runs.value.map { if (it.id == runId) it.copy(rating = stars) else it })
@@ -190,7 +206,7 @@ class RunLog(private val context: Context) {
             "language_setting", "language_detected", "threads", "careful_mode", "peak_memory_mb",
             "battery_start_pct", "battery_end_pct", "battery_used_pct", "temp_start_c", "temp_end_c",
             "worst_heat_level", "charging", "background_pct", "compared_with", "word_difference_pct",
-            "rating", "device", "app_version", "speaker_seconds", "speakers_found",
+            "rating", "device", "app_version", "speaker_seconds", "speakers_found", "edited_words_pct",
         )
         val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
         val rows = _runs.value.sortedBy { it.startedAt }.map { r ->
@@ -204,6 +220,7 @@ class RunLog(private val context: Context) {
                 TranscriptRun.thermalLabel(r.worstThermal), r.charging.toString(), r.backgroundPercent.toString(),
                 r.diffModel ?: "", r.diffPercent?.let { "%.1f".format(it) } ?: "", r.rating?.toString() ?: "",
                 r.device, r.appVersion, sec(r.speakerMs), r.speakers.toString(),
+                r.editPercent?.let { "%.1f".format(it) } ?: "",
             )
         }
         return (listOf(header) + rows).joinToString("\n") { row -> row.joinToString(",") { csv(it) } } + "\n"

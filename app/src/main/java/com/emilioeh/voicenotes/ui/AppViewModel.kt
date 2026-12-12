@@ -94,6 +94,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _stack.value = _stack.value.filterNot { it is Screen.FolderView && it.id == id }.ifEmpty { listOf(Screen.Home) }
     }
 
+    fun saveTranscriptEdits(recordingId: String, segments: List<com.emilioeh.voicenotes.data.Segment>) {
+        core.store.editTranscript(recordingId, segments)
+        val text = segments.filter { it.text.isNotBlank() }.joinToString(" ") { it.text.trim() }
+        runCatching { core.runs.recordEdit(recordingId, text) }
+        message("Saved your edits")
+    }
+
+    fun restoreOriginalTranscript(recordingId: String) {
+        core.store.restoreOriginalTranscript(recordingId)
+        runCatching { core.runs.recordEdit(recordingId, null) }
+        message("Back to the original transcript")
+    }
+
     fun renameSpeaker(recordingId: String, speaker: Int, name: String) {
         val names = core.store.speakerNames(recordingId).toMutableMap()
         if (name.isBlank()) names.remove(speaker) else names[speaker] = name

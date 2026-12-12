@@ -4,6 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.webkit.MimeTypeMap
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -105,6 +119,8 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     val seekTo = remember { mutableStateOf<Long?>(null) }
+    val playPos = remember(id) { mutableLongStateOf(0L) }
+    val playing = remember(id) { mutableStateOf(false) }
 
     val progress = current?.takeIf { it.job.recordingId == id }
     val queuedHere = queue.filter { it.recordingId == id }
@@ -139,7 +155,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         snackbarHost = host,
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            Player(store.audioFile(rec), rec.durationMs, seekTo)
+            Player(store.audioFile(rec), rec.durationMs, seekTo, playPos, playing)
             ScrollableTabRow(selectedTabIndex = tab, edgePadding = 8.dp) {
                 TABS.forEachIndexed { i, label ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
@@ -171,7 +187,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     Text("Waiting for the current job to finish.", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (type == null) {
-                    TranscriptTab(vm, rec, transcript, version, progressHere, busy = progressHere != null || waitingHere) {
+                    TranscriptTab(vm, rec, transcript, version, progressHere, playPos, playing, busy = progressHere != null || waitingHere) {
                         seekTo.value = it
                     }
                 } else {
@@ -248,12 +264,14 @@ private fun TranscriptTab(
     transcript: List<Segment>?,
     version: Long,
     progress: JobProgress?,
+    playPos: State<Long>,
+    playing: State<Boolean>,
     busy: Boolean,
     onSeek: (Long) -> Unit,
 ) {
     val ctx = LocalContext.current
     if (progress != null && progress.liveSegments.isNotEmpty()) {
-        SegmentList(progress.liveSegments, emptyMap(), onSeek) {}
+        SegmentList(progress.liveSegments, emptyMap(), onSeek, {})
         return
     }
     if (transcript == null) {
@@ -271,9 +289,31 @@ private fun TranscriptTab(
     val plain = Speakers.text(transcript, names)
     val timed = Speakers.text(transcript, names) { formatDuration(it) }
     var renamingSpeaker by remember { mutableStateOf<Int?>(null) }
+    var editing by rememberSaveable(rec.id) { mutableStateOf(false) }
+    var follow by rememberSaveable { mutableStateOf(true) }
+    var restoring by remember { mutableStateOf(false) }
+    val edited = remember(rec.id, version) { vm.core.store.isEdited(rec.id) }
+
+    if (editing && !busy) {
+        TranscriptEditor(
+            segments = transcript,
+            names = names,
+            onSeek = onSeek,
+            onCancel = { editing = false },
+        ) { changed ->
+            editing = false
+            vm.saveTranscriptEdits(rec.id, changed)
+        }
+        return
+    }
+
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            listOfNotNull(rec.transcriptModel, rec.language?.let { "language: $it" }).joinToString(" · "),
+            listOfNotNull(
+                rec.transcriptModel,
+                rec.language?.let { "language: $it" },
+                if (edited) "edited by you" else null,
+            ).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
@@ -287,8 +327,31 @@ private fun TranscriptTab(
     RateTranscript(vm, rec)
     SpeakersPanel(vm, rec, transcript, names, busy) { renamingSpeaker = it }
     HorizontalDivider()
-    SegmentList(transcript, names, onSeek) { renamingSpeaker = it }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!busy) OutlinedButton(onClick = { editing = true }) { Text("Edit text") }
+        FilterChip(selected = follow, onClick = { follow = !follow }, label = { Text("Follow the audio") })
+    }
+    Text(
+        "Tap a line to play from there.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    SegmentList(transcript, names, onSeek, { renamingSpeaker = it }, playPos, playing, follow)
     HorizontalDivider()
+    if (edited && !busy) {
+        TextButton(onClick = { restoring = true }) { Text("Undo my edits: go back to the original transcript") }
+    }
+    if (restoring) {
+        AlertDialog(
+            onDismissRequest = { restoring = false },
+            title = { Text("Go back to the original?") },
+            text = { Text("Your edits to this transcript will be thrown away.") },
+            confirmButton = {
+                TextButton(onClick = { restoring = false; vm.restoreOriginalTranscript(rec.id) }) { Text("Go back") }
+            },
+            dismissButton = { TextButton(onClick = { restoring = false }) { Text("Cancel") } },
+        )
+    }
     if (!busy) {
         Text("Redo with different settings", style = MaterialTheme.typography.titleSmall)
         ModelPicker(vm, ModelKind.WHISPER)
@@ -390,39 +453,166 @@ private fun RenameSpeakerDialog(current: String, onDismiss: () -> Unit, onSave: 
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SegmentList(
     segments: List<Segment>,
     names: Map<Int, String>,
     onSeek: (Long) -> Unit,
     onSpeaker: (Int) -> Unit,
+    playPos: State<Long>? = null,
+    playing: State<Boolean>? = null,
+    follow: Boolean = false,
 ) {
+    val starts = remember(segments) { LongArray(segments.size) { segments[it].startMs } }
+    // The line being played. Only changes when playback moves to another line.
+    val active by remember(segments, playPos, playing) {
+        derivedStateOf {
+            val p = playPos?.value ?: return@derivedStateOf -1
+            if (playing?.value != true && p <= 0L) return@derivedStateOf -1
+            var lo = 0
+            var hi = starts.size - 1
+            var ans = -1
+            while (lo <= hi) {
+                val m = (lo + hi) / 2
+                if (starts[m] <= p) { ans = m; lo = m + 1 } else hi = m - 1
+            }
+            ans
+        }
+    }
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(active, follow) {
+        if (follow && active >= 0 && playing?.value == true) {
+            delay(50)
+            // Keep some of the next lines in view too.
+            runCatching { requester.bringIntoView(Rect(0f, 0f, 1f, 700f)) }
+        }
+    }
     SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             var last = Int.MIN_VALUE
-            segments.forEach { s ->
+            segments.forEachIndexed { i, s ->
                 if (s.speaker >= 0 && s.speaker != last) {
                     Text(
                         Speakers.name(s.speaker, names),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.padding(top = if (last == Int.MIN_VALUE) 0.dp else 8.dp)
+                        modifier = Modifier.padding(top = if (last == Int.MIN_VALUE) 0.dp else 10.dp, bottom = 2.dp)
                             .clickable { onSpeaker(s.speaker) },
                     )
                 }
                 last = s.speaker
-                Row {
+                val isActive = i == active
+                Row(
+                    Modifier.fillMaxWidth()
+                        .then(if (isActive) Modifier.bringIntoViewRequester(requester) else Modifier)
+                        .background(
+                            if (isActive) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                            RoundedCornerShape(8.dp),
+                        )
+                        .clickable { onSeek(s.startMs) }
+                        .padding(horizontal = 4.dp, vertical = 3.dp),
+                ) {
                     Text(
                         formatDuration(s.startMs),
                         style = MaterialTheme.typography.labelMedium,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.widthIn(min = 52.dp).clickable { onSeek(s.startMs) }.padding(top = 2.dp),
+                        modifier = Modifier.widthIn(min = 52.dp).padding(top = 2.dp),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(s.text.trim(), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        s.text.trim(),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isActive) MaterialTheme.colorScheme.onSecondaryContainer else Color.Unspecified,
+                    )
                 }
             }
+        }
+    }
+}
+
+/** Lets the user fix the words, and the speaker of each line when there are speaker labels. */
+@Composable
+private fun TranscriptEditor(
+    segments: List<Segment>,
+    names: Map<Int, String>,
+    onSeek: (Long) -> Unit,
+    onCancel: () -> Unit,
+    onSave: (List<Segment>) -> Unit,
+) {
+    val texts = remember(segments) { mutableStateListOf<String>().apply { addAll(segments.map { it.text.trim() }) } }
+    val speakers = remember(segments) { mutableStateListOf<Int>().apply { addAll(segments.map { it.speaker }) } }
+    val hasSpeakers = remember(segments) { Speakers.has(segments) }
+    var confirmCancel by remember { mutableStateOf(false) }
+    val changed = texts.indices.any { texts[it] != segments[it].text.trim() || speakers[it] != segments[it].speaker }
+    val save = {
+        onSave(segments.mapIndexed { i, s -> s.copy(text = texts[i].trim(), speaker = speakers[i]) })
+    }
+
+    Text("Editing the transcript", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Fix any words, then Save. Clear a line to remove it. Tap a time to hear that part." +
+            if (hasSpeakers) " Tap a speaker's name to change who said a line." else "",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = save, enabled = changed) { Text("Save") }
+        TextButton(onClick = { if (changed) confirmCancel = true else onCancel() }) { Text("Cancel") }
+    }
+    segments.forEachIndexed { i, s ->
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    formatDuration(s.startMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { onSeek(s.startMs) }.padding(vertical = 4.dp, horizontal = 2.dp),
+                )
+                if (hasSpeakers) {
+                    Spacer(Modifier.width(8.dp))
+                    SpeakerPicker(speakers[i], segments, names) { speakers[i] = it }
+                }
+            }
+            OutlinedTextField(
+                value = texts[i],
+                onValueChange = { texts[i] = it },
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = save, enabled = changed) { Text("Save") }
+        TextButton(onClick = { if (changed) confirmCancel = true else onCancel() }) { Text("Cancel") }
+    }
+    if (confirmCancel) {
+        AlertDialog(
+            onDismissRequest = { confirmCancel = false },
+            title = { Text("Throw away your changes?") },
+            confirmButton = { TextButton(onClick = { confirmCancel = false; onCancel() }) { Text("Throw away") } },
+            dismissButton = { TextButton(onClick = { confirmCancel = false }) { Text("Keep editing") } },
+        )
+    }
+}
+
+@Composable
+private fun SpeakerPicker(current: Int, segments: List<Segment>, names: Map<Int, String>, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val ids = remember(segments) { Speakers.ids(segments) }
+    val all = (ids + current).filter { it >= 0 }.distinct().sorted()
+    Box {
+        TextButton(onClick = { open = true }) {
+            Text(if (current >= 0) Speakers.name(current, names) else "No speaker", color = MaterialTheme.colorScheme.tertiary)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            all.forEach { k ->
+                DropdownMenuItem(text = { Text(Speakers.name(k, names)) }, onClick = { open = false; onPick(k) })
+            }
+            val next = (all.maxOrNull() ?: -1) + 1
+            DropdownMenuItem(text = { Text("New speaker (${Speakers.name(next, emptyMap())})") }, onClick = { open = false; onPick(next) })
         }
     }
 }
@@ -610,10 +800,17 @@ fun LanguagePicker(vm: AppViewModel) {
 // ---------------------------------------------------------------- player
 
 @Composable
-private fun Player(file: File, knownDurationMs: Long, seekTo: androidx.compose.runtime.MutableState<Long?>) {
+private fun Player(
+    file: File,
+    knownDurationMs: Long,
+    seekTo: androidx.compose.runtime.MutableState<Long?>,
+    positionOut: MutableLongState,
+    playingState: androidx.compose.runtime.MutableState<Boolean>,
+) {
     val player = remember(file) { mutableStateOf<MediaPlayer?>(null) }
-    var playing by remember { mutableStateOf(false) }
+    var playing by playingState
     var position by remember { mutableFloatStateOf(0f) }
+    SideEffect { positionOut.longValue = position.toLong() }
     var duration by remember { mutableFloatStateOf(knownDurationMs.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -640,7 +837,7 @@ private fun Player(file: File, knownDurationMs: Long, seekTo: androidx.compose.r
         while (playing) {
             val mp = player.value ?: break
             if (!dragging) position = mp.currentPosition.toFloat()
-            delay(200)
+            delay(100)
         }
     }
 
@@ -663,6 +860,14 @@ private fun Player(file: File, knownDurationMs: Long, seekTo: androidx.compose.r
         return
     }
 
+    val skip = { by: Int ->
+        player.value?.let { mp ->
+            val target = (mp.currentPosition + by).coerceIn(0, duration.toInt().coerceAtLeast(0))
+            mp.seekTo(target)
+            position = target.toFloat()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { playing = false } }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = {
             val mp = player.value ?: return@IconButton
@@ -670,6 +875,7 @@ private fun Player(file: File, knownDurationMs: Long, seekTo: androidx.compose.r
         }) {
             IconRes(if (playing) R.drawable.ic_pause else R.drawable.ic_play, if (playing) "Pause" else "Play")
         }
+        TextButton(onClick = { skip(-10_000) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("−10s") }
         Slider(
             value = position.coerceIn(0f, duration.coerceAtLeast(1f)),
             onValueChange = { dragging = true; position = it },
@@ -680,7 +886,7 @@ private fun Player(file: File, knownDurationMs: Long, seekTo: androidx.compose.r
             valueRange = 0f..duration.coerceAtLeast(1f),
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
+        TextButton(onClick = { skip(10_000) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("+10s") }
         Text(
             "${formatDuration(position.toLong())} / ${formatDuration(duration.toLong())}",
             style = MaterialTheme.typography.labelSmall,

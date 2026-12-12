@@ -105,12 +105,14 @@ private fun ModelSummary(runs: List<TranscriptRun>) {
                 val speed = list.map { it.speed }.average()
                 val battery = list.map { (it.batteryStart - it.batteryEnd).coerceAtLeast(0) }.average()
                 val ratings = list.mapNotNull { it.rating }
+                val edits = list.mapNotNull { it.editPercent }
                 Text(
                     buildString {
                         append("$name: ${list.size} run${if (list.size == 1) "" else "s"}, ")
                         append("%.1fx real time on average".format(speed))
                         append(", %.1f%% battery per run".format(battery))
                         if (ratings.isNotEmpty()) append(", rated %.1f of 5".format(ratings.average()))
+                        if (edits.isNotEmpty()) append(", you fixed %.0f%% of words".format(edits.average()))
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -161,6 +163,7 @@ private fun RunCard(r: TranscriptRun) {
                     if (r.diffModel != null && r.diffPercent != null)
                         append(". %.0f%% of words differ from %s".format(r.diffPercent, r.diffModel))
                     r.rating?.let { append(". Rated $it of 5") }
+                    r.editPercent?.let { append(". You fixed %.0f%% of words".format(it)) }
                 },
                 style = MaterialTheme.typography.bodySmall,
             )

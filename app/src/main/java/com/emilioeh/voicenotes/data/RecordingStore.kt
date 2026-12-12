@@ -176,8 +176,9 @@ class RecordingStore(context: Context) {
     @Synchronized
     fun saveTranscript(id: String, segments: List<Segment>, model: String, language: String?) {
         writeSegments(id, segments)
-        // A new transcript gets fresh speaker labels.
+        // A new transcript gets fresh speaker labels and no saved edits.
         File(dir(id), "speakers.json").delete()
+        File(dir(id), "transcript.original.json").delete()
         get(id)?.let { writeMeta(it.copy(transcriptModel = model, language = language)) }
         refresh()
         changed(id)
@@ -191,6 +192,33 @@ class RecordingStore(context: Context) {
             arr.put(o)
         }
         File(dir(id), "transcript.json").writeText(arr.toString())
+    }
+
+    // ---- editing ----
+
+    /** True when the user edited the transcript and the model's version is kept to go back to. */
+    fun isEdited(id: String) = File(dir(id), "transcript.original.json").exists()
+
+    /** Saves the user's edits. The first time, the model's version is kept so they can go back. */
+    @Synchronized
+    fun editTranscript(id: String, segments: List<Segment>) {
+        val cur = File(dir(id), "transcript.json")
+        val orig = File(dir(id), "transcript.original.json")
+        if (!orig.exists() && cur.exists()) cur.copyTo(orig)
+        writeSegments(id, segments.filter { it.text.isNotBlank() })
+        _version.value = _version.value + 1
+        changed(id)
+    }
+
+    /** Throws away the user's edits and goes back to what the model wrote. */
+    @Synchronized
+    fun restoreOriginalTranscript(id: String) {
+        val orig = File(dir(id), "transcript.original.json")
+        if (!orig.exists()) return
+        orig.copyTo(File(dir(id), "transcript.json"), overwrite = true)
+        orig.delete()
+        _version.value = _version.value + 1
+        changed(id)
     }
 
     // ---- speakers ----
