@@ -3,6 +3,7 @@ package com.emilioeh.voicenotes
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.emilioeh.voicenotes.ui.AppActions
 import com.emilioeh.voicenotes.ui.AppRoot
 import com.emilioeh.voicenotes.ui.AppViewModel
 import com.emilioeh.voicenotes.ui.Screen
@@ -22,12 +24,28 @@ class MainActivity : ComponentActivity() {
 
     private val vm: AppViewModel by viewModels()
 
+    /** Folder that the next import or recording goes into, set just before asking. */
+    private var pendingFolderId: String? = null
+
+    /** A shortcut or the widget asked to record or import; done once the screen is showing. */
+    private var pendingAction: String? = null
+
     private val pickAudio = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        vm.importUris(uris)
+        vm.importUris(uris, pendingFolderId)
+    }
+
+    private val pickStorageFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && keepAccess(uri, write = true)) vm.setStorageFolder(uri)
+        else if (uri != null) vm.message("Couldn't keep access to that folder. Try another one.")
+    }
+
+    private val pickNotraFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null && keepAccess(uri, write = false)) vm.setNotraFolder(uri)
+        else if (uri != null) vm.message("Couldn't keep access to the Notra. Try again.")
     }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.startRecording() else vm.message("Voice Notes needs microphone access to record")
+        if (granted) vm.startRecording(pendingFolderId) else vm.message("Voice Notes needs microphone access to record")
     }
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -47,24 +65,51 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppRoot(
                 vm = vm,
-                onRecord = ::requestRecord,
-                onImport = { pickAudio.launch(arrayOf("audio/*", "video/*")) },
+                actions = AppActions(
+                    onRecord = ::requestRecord,
+                    onImport = { folderId ->
+                        pendingFolderId = folderId
+                        pickAudio.launch(arrayOf("audio/*", "video/*"))
+                    },
+                    pickStorageFolder = { pickStorageFolder.launch(null) },
+                    pickNotraFolder = { pickNotraFolder.launch(null) },
+                ),
             )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val action = pendingAction ?: return
+        pendingAction = null
+        when (action) {
+            ACTION_RECORD -> requestRecord(null)
+            ACTION_IMPORT -> {
+                pendingFolderId = null
+                pickAudio.launch(arrayOf("audio/*", "video/*"))
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleIntent(intent)
     }
 
-    private fun requestRecord() {
+    private fun keepAccess(uri: Uri, write: Boolean): Boolean = runCatching {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or (if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
+        contentResolver.takePersistableUriPermission(uri, flags)
+    }.isSuccess
+
+    private fun requestRecord(folderId: String?) {
         if (RecordingService.state.value.active) {
             vm.navigate(Screen.Recorder)
             return
         }
+        pendingFolderId = folderId
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            vm.startRecording()
+            vm.startRecording(folderId)
         } else {
             micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -72,9 +117,27 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        if (intent.getBooleanExtra(EXTRA_OPEN_RECORDER, false) && RecordingService.state.value.active) {
-            vm.navigate(Screen.Recorder)
+        if (intent.getBooleanExtra(EXTRA_OPEN_RECORDER, false)) {
+            if (RecordingService.state.value.active) vm.navigate(Screen.Recorder)
             return
+        }
+        when (intent.action) {
+            ACTION_RECORD, ACTION_IMPORT -> {
+                pendingAction = intent.action
+                return
+            }
+            ACTION_SEARCH -> {
+                vm.openSearch()
+                return
+            }
+            ACTION_OPEN_RECORDING -> {
+                intent.getStringExtra(EXTRA_RECORDING_ID)?.let { vm.openRecording(it) }
+                return
+            }
+            ACTION_NOTRA_IMPORT, UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                vm.importFromNotra(pluggedIn = true)
+                return
+            }
         }
         val uris: List<Uri> = when (intent.action) {
             Intent.ACTION_SEND ->
@@ -84,10 +147,16 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             else -> emptyList()
         }
-        if (uris.isNotEmpty()) vm.importUris(uris)
+        if (uris.isNotEmpty()) vm.importUris(uris, null)
     }
 
     companion object {
         const val EXTRA_OPEN_RECORDER = "open_recorder"
+        const val EXTRA_RECORDING_ID = "recording_id"
+        const val ACTION_RECORD = "com.emilioeh.voicenotes.action.RECORD"
+        const val ACTION_IMPORT = "com.emilioeh.voicenotes.action.IMPORT"
+        const val ACTION_SEARCH = "com.emilioeh.voicenotes.action.SEARCH"
+        const val ACTION_OPEN_RECORDING = "com.emilioeh.voicenotes.action.OPEN_RECORDING"
+        const val ACTION_NOTRA_IMPORT = "com.emilioeh.voicenotes.action.NOTRA_IMPORT"
     }
 }

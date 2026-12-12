@@ -11,7 +11,14 @@ import com.emilioeh.voicenotes.data.RecordingStore
 /** Copies audio shared to the app or picked with the file picker into app storage. */
 object Importer {
 
-    fun import(context: Context, store: RecordingStore, uri: Uri): Recording {
+    fun import(
+        context: Context,
+        store: RecordingStore,
+        uri: Uri,
+        folderId: String? = null,
+        createdAt: Long? = null,
+        source: String = "imported",
+    ): Recording {
         val resolver = context.contentResolver
         var name: String? = null
         runCatching {
@@ -26,7 +33,7 @@ object Importer {
         val ext = extFromName ?: mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "audio"
         val title = name?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported audio"
 
-        val rec = store.create(title, "imported", ext)
+        val rec = store.create(title, source, ext, folderId, createdAt ?: System.currentTimeMillis())
         val dest = store.audioFile(rec)
         try {
             resolver.openInputStream(uri).use { input ->

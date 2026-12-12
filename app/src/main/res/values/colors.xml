@@ -1,3 +1,7 @@
 <resources>
     <color name="ic_launcher_background">#3949AB</color>
+    <color name="widget_bg">#FFF1F2FA</color>
+    <color name="widget_button">#FF3949AB</color>
+    <color name="widget_text">#FF1B1B21</color>
+    <color name="widget_text_secondary">#FF46464F</color>
 </resources>

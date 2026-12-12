@@ -6,6 +6,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.audio.Importer
+import com.emilioeh.voicenotes.data.ListQuery
+import com.emilioeh.voicenotes.usb.NotraImport
+import com.emilioeh.voicenotes.work.Notifier
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +28,20 @@ sealed class Screen {
     data class Models(val tab: Int = 0) : Screen()
     data class HfBrowser(val kind: ModelKind) : Screen()
     data object Runs : Screen()
+    data class FolderView(val id: String) : Screen()
+    data object Storage : Screen()
 }
+
+/** What the screen hands to the activity: things that need Android's own pickers or permissions. */
+data class AppActions(
+    val onRecord: (folderId: String?) -> Unit,
+    val onImport: (folderId: String?) -> Unit,
+    val pickStorageFolder: () -> Unit,
+    val pickNotraFolder: () -> Unit,
+)
+
+/** Shown once after the Notra is picked, so the user decides what to do with recordings already on it. */
+data class NotraFirstLook(val count: Int)
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -40,8 +56,162 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
+    // ---- lists: search, sort and filter, kept per list so they survive opening a recording ----
+
+    private val _queries = MutableStateFlow<Map<String, ListQuery>>(emptyMap())
+    val queries: StateFlow<Map<String, ListQuery>> = _queries.asStateFlow()
+
+    fun setQuery(key: String, q: ListQuery) {
+        _queries.value = _queries.value + (key to q)
+    }
+
+    /** Set by the Search shortcut; the home screen puts the cursor in the search box. */
+    val focusSearch = MutableStateFlow(false)
+
+    fun openSearch() {
+        _stack.value = listOf(Screen.Home)
+        focusSearch.value = true
+    }
+
+    fun openRecording(id: String) {
+        if (core.store.get(id) == null) return
+        _stack.value = listOf(Screen.Home, Screen.Detail(id))
+    }
+
+    // ---- folders ----
+
+    fun createFolder(name: String): String = core.folders.create(name).id
+
+    fun renameFolder(id: String, name: String) {
+        core.folders.rename(id, name)
+        core.store.recordings.value.filter { it.folderId == id }.forEach { core.mirror.changed(it.id) }
+    }
+
+    fun deleteFolder(id: String) {
+        val ids = core.store.recordings.value.filter { it.folderId == id }.map { it.id }
+        core.folders.delete(id)
+        core.store.setFolder(ids, null)
+        _stack.value = _stack.value.filterNot { it is Screen.FolderView && it.id == id }.ifEmpty { listOf(Screen.Home) }
+    }
+
+    fun moveToFolder(recordingId: String, folderId: String?) {
+        core.store.setFolder(listOf(recordingId), folderId)
+        val name = core.folders.get(folderId)?.name
+        _snack.tryEmit(if (name != null) "Moved to $name" else "Moved out of the folder")
+    }
+
+    fun deleteRecording(id: String) {
+        core.jobs.cancelFor(id)
+        core.store.delete(id)
+    }
+
+    // ---- where files are saved ----
+
+    fun setStorageFolder(uri: Uri?) {
+        val old = core.settings.current.storageUri
+        if (old != null && old != uri?.toString()) {
+            runCatching {
+                getApplication<Application>().contentResolver.releasePersistableUriPermission(
+                    Uri.parse(old),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+        core.settings.update { copy(storageUri = uri?.toString()) }
+        core.mirror.setFolder(uri)
+        if (uri != null) _snack.tryEmit("Saving a copy of every recording there now")
+    }
+
+    // ---- BOYA Notra ----
+
+    private val _notraFirstLook = MutableStateFlow<NotraFirstLook?>(null)
+    val notraFirstLook: StateFlow<NotraFirstLook?> = _notraFirstLook.asStateFlow()
+
+    private val _notraBusy = MutableStateFlow(false)
+    val notraBusy: StateFlow<Boolean> = _notraBusy.asStateFlow()
+
+    fun setNotraFolder(uri: Uri) {
+        core.settings.update { copy(notraUri = uri.toString()) }
+        NotraImport.forgetSeen(getApplication())
+        viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) { NotraImport.list(getApplication(), uri) }
+            when {
+                all == null -> _snack.emit("Couldn't read the Notra. Make sure it's plugged in and in USB drive mode, then pick it again.")
+                all.isEmpty() -> _snack.emit("Notra saved. No recordings on it yet. New ones come in when you plug it in.")
+                else -> _notraFirstLook.value = NotraFirstLook(all.size)
+            }
+        }
+    }
+
+    /** After the first look: bring in everything already there, or only recordings made from now on. */
+    fun answerNotraFirstLook(importAll: Boolean) {
+        _notraFirstLook.value = null
+        if (importAll) {
+            importFromNotra(pluggedIn = false)
+        } else {
+            val uri = core.settings.current.notraUri?.let(Uri::parse) ?: return
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) {
+                    NotraImport.list(getApplication(), uri)?.let { all -> NotraImport.markSeen(getApplication(), all.map { it.key }) }
+                }
+                _snack.emit("Done. Only recordings you make from now on will come in.")
+            }
+        }
+    }
+
+    fun forgetNotra() {
+        core.settings.current.notraUri?.let { old ->
+            runCatching {
+                getApplication<Application>().contentResolver.releasePersistableUriPermission(
+                    Uri.parse(old), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+        }
+        core.settings.update { copy(notraUri = null) }
+        NotraImport.forgetSeen(getApplication())
+    }
+
+    fun importFromNotra(pluggedIn: Boolean) {
+        Notifier.cancelNotra(getApplication())
+        if (core.settings.current.notraUri == null) {
+            if (pluggedIn) {
+                _snack.tryEmit("A USB drive was plugged in. To bring in BOYA Notra recordings, set it up in Storage and Notra.")
+                navigate(Screen.Storage)
+            }
+            return
+        }
+        if (_notraBusy.value) return
+        viewModelScope.launch {
+            _notraBusy.value = true
+            if (pluggedIn) _snack.emit("Looking for new recordings on the Notra…")
+            val result = withContext(Dispatchers.IO) {
+                NotraImport.importNew(getApplication(), timeoutMs = if (pluggedIn) 20_000 else 3_000)
+            }
+            _notraBusy.value = false
+            val auto = core.settings.current.notraAutoTranscribe
+            if (auto) result.imported.sortedBy { it.createdAt }.forEach { core.jobs.transcribe(it.id) }
+            val n = result.imported.size
+            _snack.emit(
+                when {
+                    !result.reachable -> "Can't reach the Notra. Check it's plugged in and in USB drive mode."
+                    n == 0 && result.failed == 0 -> "No new recordings on the Notra"
+                    n == 0 -> "Couldn't bring in ${result.failed} recording${if (result.failed == 1) "" else "s"} from the Notra"
+                    else -> "Brought in $n recording${if (n == 1) "" else "s"} from the Notra" +
+                        (if (auto) " and started transcribing" else "") +
+                        (if (result.failed > 0) ". ${result.failed} failed." else "")
+                }
+            )
+            if (n > 0) {
+                val folder = core.folders.findOrCreate(NotraImport.FOLDER_NAME)
+                if (n == 1) openRecording(result.imported.first().id)
+                else _stack.value = listOf(Screen.Home, Screen.FolderView(folder.id))
+            }
+        }
+    }
+
     init {
         viewModelScope.launch { core.jobs.messages.collect { _snack.emit(it) } }
+        viewModelScope.launch { core.notraConnected.collect { importFromNotra(pluggedIn = true) } }
         viewModelScope.launch {
             RecordingService.state.collect { s ->
                 val finished = s.lastFinishedId
@@ -87,17 +257,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _snack.tryEmit(text)
     }
 
-    fun startRecording() {
-        RecordingService.send(getApplication(), RecordingService.ACTION_START)
+    fun startRecording(folderId: String? = null) {
+        RecordingService.send(getApplication(), RecordingService.ACTION_START, folderId)
         navigate(Screen.Recorder)
     }
 
-    fun importUris(uris: List<Uri>) {
+    fun importUris(uris: List<Uri>, folderId: String? = null) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             _importing.value = true
             val results = withContext(Dispatchers.IO) {
-                uris.map { uri -> runCatching { Importer.import(getApplication(), core.store, uri) } }
+                uris.map { uri -> runCatching { Importer.import(getApplication(), core.store, uri, folderId = folderId) } }
             }
             _importing.value = false
             val ok = results.mapNotNull { it.getOrNull() }

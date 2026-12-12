@@ -99,6 +99,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
     val seekTo = remember { mutableStateOf<Long?>(null) }
 
     val progress = current?.takeIf { it.job.recordingId == id }
@@ -114,6 +115,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         TextButton(onClick = { menu = true }) { Text("More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                            DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
                             DropdownMenuItem(text = { Text("Share audio file") }, onClick = {
                                 menu = false
                                 shareFile(ctx, store.audioFile(rec), rec.title)
@@ -192,6 +194,12 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
         )
     }
+    if (moving) {
+        MoveToFolderDialog(vm = vm, currentFolderId = rec.folderId, onDismiss = { moving = false }) { target ->
+            moving = false
+            vm.moveToFolder(id, target)
+        }
+    }
     if (deleting) {
         AlertDialog(
             onDismissRequest = { deleting = false },
@@ -200,8 +208,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     deleting = false
-                    vm.core.jobs.cancelFor(id)
-                    store.delete(id)
+                    vm.deleteRecording(id)
                     vm.back()
                 }) { Text("Delete") }
             },

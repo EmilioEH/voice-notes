@@ -234,6 +234,7 @@ private fun SettingsTab(vm: AppViewModel) {
     LanguagePicker(vm)
     HorizontalDivider()
 
+    OutlinedButton(onClick = { vm.navigate(Screen.Storage) }) { Text("Storage folder and BOYA Notra") }
     OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Transcript runs") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     OutlinedButton(onClick = {

@@ -52,7 +52,7 @@ class RecordingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startRecording()
+            ACTION_START -> startRecording(intent.getStringExtra(EXTRA_FOLDER_ID))
             ACTION_PAUSE -> setPaused(true)
             ACTION_RESUME -> setPaused(false)
             ACTION_STOP -> stopRecording()
@@ -60,11 +60,11 @@ class RecordingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startRecording() {
+    private fun startRecording(folderId: String?) {
         if (recorder != null) return
         val app = VoiceNotesApp.instance
         val title = "Recording " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
-        val rec = app.store.create(title, "recorded", "wav")
+        val rec = app.store.create(title, "recorded", "wav", folderId = app.folders.get(folderId)?.id)
 
         Foreground.start(this, NOTIFICATION_ID, notification(false), listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE))
 
@@ -134,10 +134,14 @@ class RecordingService : Service() {
         fun action(a: String, req: Int) = PendingIntent.getService(
             this, req, Intent(this, RecordingService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE,
         )
+        val elapsed = recorder?.durationMs ?: 0L
         return NotificationCompat.Builder(this, VoiceNotesApp.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle(if (paused) "Recording paused" else "Recording")
+            .setContentTitle(if (paused) "Recording paused at ${formatElapsed(elapsed)}" else "Recording")
             .setContentText("Tap to open Voice Notes")
+            .setWhen(System.currentTimeMillis() - elapsed)
+            .setShowWhen(!paused)
+            .setUsesChronometer(!paused)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -149,8 +153,14 @@ class RecordingService : Service() {
             .build()
     }
 
+    private fun formatElapsed(ms: Long): String {
+        val t = ms / 1000
+        return if (t >= 3600) "%d:%02d:%02d".format(t / 3600, (t % 3600) / 60, t % 60) else "%d:%02d".format(t / 60, t % 60)
+    }
+
     companion object {
         private const val NOTIFICATION_ID = 1001
+        const val EXTRA_FOLDER_ID = "folder_id"
         const val ACTION_START = "start"
         const val ACTION_PAUSE = "pause"
         const val ACTION_RESUME = "resume"
@@ -159,8 +169,9 @@ class RecordingService : Service() {
         private val _state = MutableStateFlow(RecorderUiState())
         val state: StateFlow<RecorderUiState> = _state.asStateFlow()
 
-        fun send(context: Context, action: String) {
+        fun send(context: Context, action: String, folderId: String? = null) {
             val i = Intent(context, RecordingService::class.java).setAction(action)
+            if (folderId != null) i.putExtra(EXTRA_FOLDER_ID, folderId)
             // Started as an ordinary service from the open app, then promoted to the foreground.
             // That way a phone that refuses the promotion can't crash the app.
             runCatching { context.startService(i) }.onFailure {

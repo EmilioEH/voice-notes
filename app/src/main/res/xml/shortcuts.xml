@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_mic"
+        android:shortcutId="record"
+        android:shortcutLongLabel="@string/shortcut_record_long"
+        android:shortcutShortLabel="@string/shortcut_record">
+        <intent
+            android:action="com.emilioeh.voicenotes.action.RECORD"
+            android:targetClass="com.emilioeh.voicenotes.MainActivity"
+            android:targetPackage="com.emilioeh.voicenotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_upload"
+        android:shortcutId="import"
+        android:shortcutLongLabel="@string/shortcut_import_long"
+        android:shortcutShortLabel="@string/shortcut_import">
+        <intent
+            android:action="com.emilioeh.voicenotes.action.IMPORT"
+            android:targetClass="com.emilioeh.voicenotes.MainActivity"
+            android:targetPackage="com.emilioeh.voicenotes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutId="search"
+        android:shortcutLongLabel="@string/shortcut_search_long"
+        android:shortcutShortLabel="@string/shortcut_search">
+        <intent
+            android:action="com.emilioeh.voicenotes.action.SEARCH"
+            android:targetClass="com.emilioeh.voicenotes.MainActivity"
+            android:targetPackage="com.emilioeh.voicenotes" />
+    </shortcut>
+</shortcuts>

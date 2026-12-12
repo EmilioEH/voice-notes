@@ -130,6 +130,10 @@ class RunLog(private val context: Context) {
 
     fun newId(): String = UUID.randomUUID().toString()
 
+    /** Told after every change, so the copy in the user's chosen folder stays current. */
+    @Volatile var onChange: (() -> Unit)? = null
+    private fun changed() { runCatching { onChange?.invoke() } }
+
     @Synchronized
     fun add(run: TranscriptRun, transcriptText: String?) {
         var r = run
@@ -147,6 +151,7 @@ class RunLog(private val context: Context) {
         }
         file.appendText(r.toJson().toString() + "\n")
         _runs.value = (listOf(r) + _runs.value).sortedByDescending { it.startedAt }
+        changed()
     }
 
     fun latestFinishedFor(recordingId: String): TranscriptRun? =
@@ -155,16 +160,26 @@ class RunLog(private val context: Context) {
     @Synchronized
     fun rate(runId: String, stars: Int) {
         writeAll(_runs.value.map { if (it.id == runId) it.copy(rating = stars) else it })
+        changed()
     }
 
     @Synchronized
     fun clear() {
         dir.listFiles()?.forEach { it.delete() }
         _runs.value = emptyList()
+        changed()
     }
 
     /** All runs as a CSV file in the cache, ready to share. */
     fun exportCsv(): File {
+        val out = File(context.cacheDir, "exports/voice-notes-transcript-runs.csv")
+        out.parentFile?.mkdirs()
+        out.writeText(csvText())
+        return out
+    }
+
+    /** All runs as CSV text, one row per run. */
+    fun csvText(): String {
         val header = listOf(
             "started", "recording", "model", "engine", "audio_seconds", "prep_seconds", "load_seconds",
             "transcribe_seconds", "speed_x_realtime", "outcome", "error", "words", "segments",
@@ -187,10 +202,7 @@ class RunLog(private val context: Context) {
                 r.device, r.appVersion,
             )
         }
-        val out = File(context.cacheDir, "exports/voice-notes-transcript-runs.csv")
-        out.parentFile?.mkdirs()
-        out.writeText((listOf(header) + rows).joinToString("\n") { row -> row.joinToString(",") { csv(it) } } + "\n")
-        return out
+        return (listOf(header) + rows).joinToString("\n") { row -> row.joinToString(",") { csv(it) } } + "\n"
     }
 
     private fun sec(ms: Long) = "%.1f".format(ms / 1000.0)

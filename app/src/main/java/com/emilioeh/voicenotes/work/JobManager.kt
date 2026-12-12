@@ -267,6 +267,7 @@ class JobManager(private val context: Context) {
             app.store.saveTranscript(rec.id, segments, model.name, langOut)
             outcome = "finished"
             _messages.tryEmit("Transcript ready: ${rec.title}")
+            runCatching { Notifier.ready(context, rec.id, Notifier.KIND_TRANSCRIPT) }
         } catch (c: CancelledException) {
             outcome = "stopped"
             throw c
@@ -353,6 +354,7 @@ class JobManager(private val context: Context) {
         val text = summarizer.run(job.type, segments, job.question)
         val header = "_Made with ${model.name}_\n\n"
         app.store.saveOutput(rec.id, job.type, header + text, job.question)
+        runCatching { Notifier.ready(context, rec.id, job.type.key) }
         _messages.tryEmit("${job.type.label} ready: ${rec.title}")
     }
 }

@@ -16,6 +16,11 @@ class Settings(context: Context) {
         val language: String,
         val accurateTranscription: Boolean,
         val temperature: Float,
+        /** Folder the user picked for a copy of everything (a document tree URI), or null. */
+        val storageUri: String?,
+        /** The BOYA Notra's storage, picked once (a document tree URI), or null. */
+        val notraUri: String?,
+        val notraAutoTranscribe: Boolean,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -35,6 +40,9 @@ class Settings(context: Context) {
         language = prefs.getString("language", "auto") ?: "auto",
         accurateTranscription = prefs.getBoolean("accurate", false),
         temperature = prefs.getFloat("temperature", 0.3f),
+        storageUri = prefs.getString("storage_uri", null),
+        notraUri = prefs.getString("notra_uri", null),
+        notraAutoTranscribe = prefs.getBoolean("notra_auto_transcribe", true),
     )
 
     fun update(block: Values.() -> Values) {
@@ -47,6 +55,9 @@ class Settings(context: Context) {
             .putString("language", v.language)
             .putBoolean("accurate", v.accurateTranscription)
             .putFloat("temperature", v.temperature)
+            .putString("storage_uri", v.storageUri)
+            .putString("notra_uri", v.notraUri)
+            .putBoolean("notra_auto_transcribe", v.notraAutoTranscribe)
             .apply()
         _values.value = v
     }

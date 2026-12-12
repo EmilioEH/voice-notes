@@ -34,7 +34,7 @@ fun VoiceNotesTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-fun AppRoot(vm: AppViewModel, onRecord: () -> Unit, onImport: () -> Unit) {
+fun AppRoot(vm: AppViewModel, actions: AppActions) {
     val stack by vm.stack.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -47,7 +47,9 @@ fun AppRoot(vm: AppViewModel, onRecord: () -> Unit, onImport: () -> Unit) {
     VoiceNotesTheme {
         val host = @Composable { SnackbarHost(snackbar) }
         when (val screen = stack.last()) {
-            Screen.Home -> HomeScreen(vm, host, onRecord, onImport)
+            Screen.Home -> HomeScreen(vm, host, actions)
+            is Screen.FolderView -> FolderScreen(vm, screen.id, host, actions)
+            Screen.Storage -> StorageScreen(vm, host, actions)
             Screen.Recorder -> RecorderScreen(vm, host)
             is Screen.Detail -> DetailScreen(vm, screen.id, host)
             is Screen.Models -> ModelsScreen(vm, screen.tab, host)

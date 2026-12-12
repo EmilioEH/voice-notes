@@ -18,6 +18,7 @@ data class Recording(
     val source: String, // "recorded" or "imported"
     val transcriptModel: String? = null,
     val language: String? = null,
+    val folderId: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -28,6 +29,7 @@ data class Recording(
         .put("source", source)
         .put("transcriptModel", transcriptModel ?: JSONObject.NULL)
         .put("language", language ?: JSONObject.NULL)
+        .put("folderId", folderId ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(o: JSONObject) = Recording(
@@ -39,6 +41,7 @@ data class Recording(
             source = o.optString("source", "recorded"),
             transcriptModel = o.optStringOrNull("transcriptModel"),
             language = o.optStringOrNull("language"),
+            folderId = o.optStringOrNull("folderId"),
         )
     }
 }
@@ -70,6 +73,16 @@ class RecordingStore(context: Context) {
     private val _version = MutableStateFlow(0L)
     val version: StateFlow<Long> = _version.asStateFlow()
 
+    /**
+     * Told about every saved change (id, deleted). Used to keep the copy in the user's chosen
+     * folder up to date. Not called by [create], because the audio isn't written yet then.
+     */
+    @Volatile var listener: ((id: String, deleted: Boolean) -> Unit)? = null
+
+    private fun changed(id: String, deleted: Boolean = false) {
+        runCatching { listener?.invoke(id, deleted) }
+    }
+
     init {
         refresh()
     }
@@ -94,16 +107,23 @@ class RecordingStore(context: Context) {
 
     /** Creates the folder and metadata for a new recording; the caller writes the audio file. */
     @Synchronized
-    fun create(title: String, source: String, extension: String): Recording {
+    fun create(
+        title: String,
+        source: String,
+        extension: String,
+        folderId: String? = null,
+        createdAt: Long = System.currentTimeMillis(),
+    ): Recording {
         val id = UUID.randomUUID().toString()
         val ext = extension.trimStart('.').ifBlank { "audio" }.lowercase()
         val r = Recording(
             id = id,
             title = title,
-            createdAt = System.currentTimeMillis(),
+            createdAt = createdAt,
             durationMs = 0,
             audioFileName = "audio.$ext",
             source = source,
+            folderId = folderId,
         )
         dir(id).mkdirs()
         writeMeta(r)
@@ -115,6 +135,15 @@ class RecordingStore(context: Context) {
     fun save(r: Recording) {
         writeMeta(r)
         refresh()
+        changed(r.id)
+    }
+
+    /** Moves recordings into a folder, or out of any folder when [folderId] is null. */
+    @Synchronized
+    fun setFolder(ids: Collection<String>, folderId: String?) {
+        ids.forEach { id -> get(id)?.let { writeMeta(it.copy(folderId = folderId)) } }
+        refresh()
+        ids.forEach { changed(it) }
     }
 
     private fun writeMeta(r: Recording) {
@@ -124,7 +153,9 @@ class RecordingStore(context: Context) {
     @Synchronized
     fun delete(id: String) {
         dir(id).deleteRecursively()
+        textCache.remove(id)
         refresh()
+        changed(id, deleted = true)
     }
 
     // ---- transcript ----
@@ -148,6 +179,7 @@ class RecordingStore(context: Context) {
         File(dir(id), "transcript.json").writeText(arr.toString())
         get(id)?.let { writeMeta(it.copy(transcriptModel = model, language = language)) }
         refresh()
+        changed(id)
     }
 
     // ---- AI outputs ----
@@ -164,6 +196,26 @@ class RecordingStore(context: Context) {
         File(out, "${type.key}.md").writeText(text)
         if (question != null) File(out, "ask_question.txt").writeText(question)
         _version.value = _version.value + 1
+        changed(id)
+    }
+
+    // ---- search ----
+
+    /** Transcript and AI output text, original and lower case, cached until the files change. */
+    class SearchText(val stamp: Long, val text: String, val lower: String)
+
+    private val textCache = java.util.concurrent.ConcurrentHashMap<String, SearchText>()
+
+    fun searchText(id: String): SearchText {
+        val d = dir(id)
+        val files = listOf(File(d, "transcript.json")) + OutputType.entries.map { File(d, "outputs/${it.key}.md") }
+        val stamp = files.sumOf { if (it.exists()) it.lastModified() + it.length() else 0L }
+        textCache[id]?.takeIf { it.stamp == stamp }?.let { return it }
+        val text = buildString {
+            transcript(id)?.let { segs -> append(segs.joinToString(" ") { it.text.trim() }) }
+            OutputType.entries.forEach { t -> output(id, t)?.let { append("\n\n").append(it) } }
+        }
+        return SearchText(stamp, text, text.lowercase()).also { textCache[id] = it }
     }
 
     fun status(id: String): RecordingStatus {
