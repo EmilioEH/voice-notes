@@ -23,9 +23,10 @@ set(GGML_ALL_WARNINGS     OFF CACHE BOOL "" FORCE)
 
 if (ANDROID AND ANDROID_ABI STREQUAL "x86_64")
     # Only for the end-to-end test build on an x86_64 emulator; phones get arm64-v8a.
+    # The CI emulator's CPU has AVX and F16C but not AVX2 or FMA.
     set(GGML_AVX  ON CACHE BOOL "" FORCE)
-    set(GGML_AVX2 ON CACHE BOOL "" FORCE)
-    set(GGML_FMA  ON CACHE BOOL "" FORCE)
+    set(GGML_AVX2 OFF CACHE BOOL "" FORCE)
+    set(GGML_FMA  OFF CACHE BOOL "" FORCE)
     set(GGML_F16C ON CACHE BOOL "" FORCE)
 endif()
 
