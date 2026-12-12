@@ -1,0 +1,241 @@
+package com.emilioeh.voicenotes.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.emilioeh.voicenotes.ai.WhisperNative
+import com.emilioeh.voicenotes.models.DownloadProgress
+import com.emilioeh.voicenotes.models.ModelInfo
+import com.emilioeh.voicenotes.models.ModelKind
+import com.emilioeh.voicenotes.models.ModelManager.Companion.formatBytes
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit) {
+    var tab by rememberSaveable { mutableIntStateOf(initialTab) }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Models and settings") },
+                navigationIcon = { TextButton(onClick = { vm.back() }) { Text("Back") } },
+            )
+        },
+        snackbarHost = host,
+    ) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            TabRow(selectedTabIndex = tab) {
+                listOf("Speech", "Summaries", "Settings").forEachIndexed { i, label ->
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
+                }
+            }
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (tab) {
+                    0 -> ModelList(vm, ModelKind.WHISPER)
+                    1 -> ModelList(vm, ModelKind.LLM)
+                    else -> SettingsTab(vm)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelList(vm: AppViewModel, kind: ModelKind) {
+    val mm = vm.core.models
+    val models by mm.models.collectAsStateWithLifecycle()
+    val installed by mm.installed.collectAsStateWithLifecycle()
+    val downloads by mm.downloads.collectAsStateWithLifecycle()
+    val settings by vm.core.settings.values.collectAsStateWithLifecycle()
+    val selectedId = remember(installed, settings) { mm.selected(kind)?.id }
+
+    Text(
+        if (kind == ModelKind.WHISPER)
+            "Speech models turn audio into text. Bigger models are more accurate but slower."
+        else
+            "Summary models write summaries, to-do lists and answers from the transcript. Around 4B parameters is the sweet spot on your phone.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        "Free space: ${formatBytes(mm.freeBytes())}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    models.filter { it.kind == kind }.forEach { m ->
+        ModelCard(
+            m = m,
+            installed = m.id in installed,
+            selected = m.id == selectedId,
+            progress = downloads[m.id],
+            onDownload = { mm.download(m)?.let { vm.message(it) } },
+            onCancel = { mm.cancelDownload(m) },
+            onUse = { mm.select(m) },
+            onDelete = { mm.delete(m) },
+            onDismissError = { mm.clearFailure(m) },
+        )
+    }
+    OutlinedButton(onClick = { vm.navigate(Screen.HfBrowser(kind)) }) { Text("Find other models on Hugging Face") }
+}
+
+@Composable
+private fun ModelCard(
+    m: ModelInfo,
+    installed: Boolean,
+    selected: Boolean,
+    progress: DownloadProgress?,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onUse: () -> Unit,
+    onDelete: () -> Unit,
+    onDismissError: () -> Unit,
+) {
+    Card(
+        colors = if (selected) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        else CardDefaults.cardColors(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (m.recommended) Text("Recommended", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(m.description, style = MaterialTheme.typography.bodySmall)
+            Text(formatBytes(m.sizeBytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            when {
+                progress?.failed != null -> {
+                    Text(progress.failed, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onDismissError(); onDownload() }) { Text("Try again") }
+                        TextButton(onClick = onDismissError) { Text("Dismiss") }
+                    }
+                }
+                progress != null -> {
+                    val f = progress.fraction
+                    if (f != null) LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${formatBytes(progress.downloaded)} of ${formatBytes(progress.total)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onCancel) { Text("Cancel") }
+                    }
+                }
+                installed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (selected) Text("In use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    else Button(onClick = onUse) { Text("Use this") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onDelete) { Text("Delete") }
+                }
+                else -> Button(onClick = onDownload) { Text("Download") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTab(vm: AppViewModel) {
+    val s by vm.core.settings.values.collectAsStateWithLifecycle()
+    val cores = Runtime.getRuntime().availableProcessors()
+
+    Text("Processing threads: ${s.threads}", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "More threads can be faster but make the phone warmer. Your phone has $cores cores; ${vm.core.settings.defaultThreads} is a good start.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Slider(
+        value = s.threads.toFloat(),
+        onValueChange = { v -> vm.core.settings.update { copy(threads = v.roundToInt()) } },
+        valueRange = 1f..cores.coerceAtLeast(2).toFloat(),
+        steps = (cores - 2).coerceAtLeast(0),
+    )
+    HorizontalDivider()
+
+    Text("Summary memory (context size)", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "How much text the summary model reads at once. Longer recordings are summarized in parts either way. Bigger uses more memory.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(4096, 8192, 16384).forEach { n ->
+            FilterChip(
+                selected = s.contextSize == n,
+                onClick = { vm.core.settings.update { copy(contextSize = n) } },
+                label = { Text("${n / 1024}K") },
+            )
+        }
+    }
+    HorizontalDivider()
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Extra-careful transcription", style = MaterialTheme.typography.titleSmall)
+            Text("Uses beam search. A little more accurate, noticeably slower.", style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = s.accurateTranscription,
+            onCheckedChange = { c -> vm.core.settings.update { copy(accurateTranscription = c) } },
+        )
+    }
+    HorizontalDivider()
+
+    Text("Summary creativity: ${"%.1f".format(s.temperature)}", style = MaterialTheme.typography.titleSmall)
+    Text("Lower sticks closer to what was said. 0.3 is a good default.", style = MaterialTheme.typography.bodySmall)
+    Slider(
+        value = s.temperature,
+        onValueChange = { v -> vm.core.settings.update { copy(temperature = (v * 10).roundToInt() / 10f) } },
+        valueRange = 0f..1f,
+        steps = 9,
+    )
+    HorizontalDivider()
+
+    Text("Language", style = MaterialTheme.typography.titleSmall)
+    LanguagePicker(vm)
+    HorizontalDivider()
+
+    val info = remember { runCatching { WhisperNative.nativeSystemInfo() }.getOrElse { "Engine not loaded: ${it.message}" } }
+    Text("About", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "Everything runs on this phone. The internet is only used to download models from Hugging Face.\n\nEngine: $info",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

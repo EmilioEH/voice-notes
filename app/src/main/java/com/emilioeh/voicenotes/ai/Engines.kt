@@ -1,0 +1,133 @@
+package com.emilioeh.voicenotes.ai
+
+import com.emilioeh.voicenotes.data.Segment
+
+/** Keeps one Whisper model loaded and runs transcriptions with it. */
+class WhisperEngine {
+    private var handle = 0L
+    private var loadedPath: String? = null
+
+    @Synchronized
+    fun load(path: String) {
+        if (handle != 0L && loadedPath == path) return
+        release()
+        val h = WhisperNative.nativeInit(path, true)
+        check(h != 0L) { "The speech model could not be loaded. It may be damaged; try deleting and downloading it again." }
+        handle = h
+        loadedPath = path
+    }
+
+    /**
+     * Transcribes a 16 kHz float32 PCM file. Returns the segments and the detected language,
+     * or null if cancelled.
+     */
+    fun transcribe(
+        pcmPath: String,
+        language: String,
+        threads: Int,
+        beamSize: Int,
+        progressCb: (Int) -> Unit,
+        segmentCb: (Segment) -> Unit,
+    ): Pair<List<Segment>, String>? {
+        val h = handle
+        check(h != 0L) { "No speech model loaded" }
+        val segments = mutableListOf<Segment>()
+        val ret = WhisperNative.nativeTranscribe(
+            h, pcmPath, language, false, threads, beamSize, null,
+            object : TranscribeListener {
+                override fun onProgress(percent: Int) = progressCb(percent)
+                override fun onSegment(startMs: Long, endMs: Long, text: ByteArray) {
+                    val s = Segment(startMs, endMs, String(text, Charsets.UTF_8).trim())
+                    if (s.text.isNotEmpty()) {
+                        segments += s
+                        segmentCb(s)
+                    }
+                }
+            },
+        )
+        return when {
+            ret == 1 -> null
+            ret != 0 -> throw IllegalStateException("Transcription failed (code $ret)")
+            else -> segments to WhisperNative.nativeDetectedLanguage(h)
+        }
+    }
+
+    fun abort() {
+        val h = handle
+        if (h != 0L) WhisperNative.nativeAbort(h)
+    }
+
+    @Synchronized
+    fun release() {
+        if (handle != 0L) WhisperNative.nativeFree(handle)
+        handle = 0L
+        loadedPath = null
+    }
+}
+
+/** Keeps one language model loaded and generates text with it. */
+class LlamaEngine {
+    private var handle = 0L
+    private var loadedKey: String? = null
+
+    @Volatile var cancelled = false
+        private set
+
+    @Synchronized
+    fun load(path: String, contextSize: Int, threads: Int) {
+        val key = "$path|$contextSize|$threads"
+        if (handle != 0L && loadedKey == key) return
+        release()
+        val h = LlamaNative.nativeLoad(path, contextSize, threads)
+        check(h != 0L) {
+            "The language model could not be loaded. It may be damaged, too large for the phone's memory, or a format this app doesn't support yet."
+        }
+        handle = h
+        loadedKey = key
+    }
+
+    val contextSize: Int get() = if (handle != 0L) LlamaNative.nativeContextSize(handle) else 0
+
+    fun countTokens(text: String): Int =
+        if (handle != 0L) LlamaNative.nativeCountTokens(handle, text.toByteArray(Charsets.UTF_8)) else text.length / 4
+
+    /** Generates a reply. Returns null if cancelled. */
+    fun generate(
+        system: String,
+        user: String,
+        maxTokens: Int,
+        temperature: Float,
+        promptCb: (Int, Int) -> Unit,
+        textCb: (String) -> Unit,
+    ): String? {
+        val h = handle
+        check(h != 0L) { "No language model loaded" }
+        cancelled = false
+        val out = LlamaNative.nativeGenerate(
+            h,
+            system.toByteArray(Charsets.UTF_8),
+            user.toByteArray(Charsets.UTF_8),
+            maxTokens,
+            temperature,
+            object : GenerateListener {
+                override fun onPromptProgress(done: Int, total: Int) = promptCb(done, total)
+                override fun onText(bytes: ByteArray) = textCb(String(bytes, Charsets.UTF_8))
+            },
+        ) ?: throw IllegalStateException(LlamaNative.nativeLastError(h).ifBlank { "Generation failed" })
+        if (cancelled) return null
+        return String(out, Charsets.UTF_8)
+    }
+
+    fun abort() {
+        cancelled = true
+        val h = handle
+        if (h != 0L) LlamaNative.nativeAbort(h)
+    }
+
+    @Synchronized
+    fun release() {
+        if (handle != 0L) LlamaNative.nativeFree(handle)
+        handle = 0L
+        loadedKey = null
+    }
+}

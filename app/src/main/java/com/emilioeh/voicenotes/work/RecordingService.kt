@@ -1,0 +1,172 @@
+package com.emilioeh.voicenotes.work
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.emilioeh.voicenotes.MainActivity
+import com.emilioeh.voicenotes.R
+import com.emilioeh.voicenotes.VoiceNotesApp
+import com.emilioeh.voicenotes.audio.WavRecorder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+data class RecorderUiState(
+    val recordingId: String? = null,
+    val paused: Boolean = false,
+    val elapsedMs: Long = 0,
+    val level: Float = 0f,
+    val lastFinishedId: String? = null,
+    val error: String? = null,
+) {
+    val active: Boolean get() = recordingId != null
+}
+
+/**
+ * Foreground service that owns the microphone, so recording keeps going with the
+ * screen off or while you use other apps.
+ */
+class RecordingService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var recorder: WavRecorder? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> startRecording()
+            ACTION_PAUSE -> setPaused(true)
+            ACTION_RESUME -> setPaused(false)
+            ACTION_STOP -> stopRecording()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startRecording() {
+        if (recorder != null) return
+        val app = VoiceNotesApp.instance
+        val title = "Recording " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date())
+        val rec = app.store.create(title, "recorded", "wav")
+
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(false), type)
+
+        val r = WavRecorder(app.store.audioFile(rec))
+        try {
+            r.start()
+        } catch (t: Throwable) {
+            app.store.delete(rec.id)
+            _state.value = RecorderUiState(error = t.message ?: "Could not start recording")
+            stopSelf()
+            return
+        }
+        recorder = r
+        _state.value = RecorderUiState(recordingId = rec.id)
+
+        scope.launch {
+            while (isActive) {
+                val cur = recorder ?: break
+                _state.value = _state.value.copy(elapsedMs = cur.durationMs, level = cur.level, paused = cur.paused)
+                delay(100)
+            }
+        }
+    }
+
+    private fun setPaused(paused: Boolean) {
+        val r = recorder ?: run { stopSelf(); return }
+        r.paused = paused
+        _state.value = _state.value.copy(paused = paused)
+        getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification(paused))
+    }
+
+    private fun stopRecording() {
+        val r = recorder
+        val id = _state.value.recordingId
+        recorder = null
+        if (r != null && id != null) {
+            r.stop()
+            val store = VoiceNotesApp.instance.store
+            store.get(id)?.let { store.save(it.copy(durationMs = r.durationMs)) }
+            _state.value = RecorderUiState(lastFinishedId = id, error = r.error)
+        } else {
+            _state.value = RecorderUiState()
+        }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        // If the system kills the service, still save what was recorded.
+        recorder?.let { r ->
+            r.stop()
+            val id = _state.value.recordingId
+            val store = VoiceNotesApp.instance.store
+            if (id != null) store.get(id)?.let { store.save(it.copy(durationMs = r.durationMs)) }
+            _state.value = RecorderUiState(lastFinishedId = id)
+        }
+        recorder = null
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun notification(paused: Boolean): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_RECORDER, true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        fun action(a: String, req: Int) = PendingIntent.getService(
+            this, req, Intent(this, RecordingService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, VoiceNotesApp.CHANNEL_RECORDING)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle(if (paused) "Recording paused" else "Recording")
+            .setContentText("Tap to open Voice Notes")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                0, if (paused) "Resume" else "Pause",
+                action(if (paused) ACTION_RESUME else ACTION_PAUSE, 1),
+            )
+            .addAction(0, "Stop and save", action(ACTION_STOP, 2))
+            .build()
+    }
+
+    companion object {
+        private const val NOTIFICATION_ID = 1001
+        const val ACTION_START = "start"
+        const val ACTION_PAUSE = "pause"
+        const val ACTION_RESUME = "resume"
+        const val ACTION_STOP = "stop"
+
+        private val _state = MutableStateFlow(RecorderUiState())
+        val state: StateFlow<RecorderUiState> = _state.asStateFlow()
+
+        fun send(context: Context, action: String) {
+            val i = Intent(context, RecordingService::class.java).setAction(action)
+            if (action == ACTION_START) ContextCompat.startForegroundService(context, i) else context.startService(i)
+        }
+
+        fun consumeFinished() {
+            _state.value = _state.value.copy(lastFinishedId = null, error = null)
+        }
+    }
+}

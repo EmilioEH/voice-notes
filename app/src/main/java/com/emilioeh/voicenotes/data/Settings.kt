@@ -1,0 +1,53 @@
+package com.emilioeh.voicenotes.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** User settings, stored in SharedPreferences and exposed as a StateFlow for the UI. */
+class Settings(context: Context) {
+
+    data class Values(
+        val whisperModelId: String?,
+        val llmModelId: String?,
+        val threads: Int,
+        val contextSize: Int,
+        val language: String,
+        val accurateTranscription: Boolean,
+        val temperature: Float,
+    )
+
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    val defaultThreads: Int = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 6)
+
+    private val _values = MutableStateFlow(read())
+    val values: StateFlow<Values> = _values.asStateFlow()
+
+    val current: Values get() = _values.value
+
+    private fun read() = Values(
+        whisperModelId = prefs.getString("whisper_model", null),
+        llmModelId = prefs.getString("llm_model", null),
+        threads = prefs.getInt("threads", defaultThreads),
+        contextSize = prefs.getInt("context_size", 8192),
+        language = prefs.getString("language", "auto") ?: "auto",
+        accurateTranscription = prefs.getBoolean("accurate", false),
+        temperature = prefs.getFloat("temperature", 0.3f),
+    )
+
+    fun update(block: Values.() -> Values) {
+        val v = _values.value.block()
+        prefs.edit()
+            .putString("whisper_model", v.whisperModelId)
+            .putString("llm_model", v.llmModelId)
+            .putInt("threads", v.threads)
+            .putInt("context_size", v.contextSize)
+            .putString("language", v.language)
+            .putBoolean("accurate", v.accurateTranscription)
+            .putFloat("temperature", v.temperature)
+            .apply()
+        _values.value = v
+    }
+}

@@ -1,0 +1,96 @@
+package com.emilioeh.voicenotes.models
+
+import org.json.JSONObject
+
+enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm") }
+
+data class ModelInfo(
+    val id: String,
+    val kind: ModelKind,
+    val name: String,
+    val description: String,
+    val repo: String,
+    val file: String,
+    val sizeBytes: Long,
+    val recommended: Boolean = false,
+    val custom: Boolean = false,
+) {
+    val url: String get() = "https://huggingface.co/$repo/resolve/main/$file"
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id).put("kind", kind.name).put("name", name).put("description", description)
+        .put("repo", repo).put("file", file).put("size", sizeBytes)
+
+    companion object {
+        fun fromJson(o: JSONObject) = ModelInfo(
+            id = o.getString("id"),
+            kind = ModelKind.valueOf(o.getString("kind")),
+            name = o.getString("name"),
+            description = o.optString("description"),
+            repo = o.getString("repo"),
+            file = o.getString("file"),
+            sizeBytes = o.optLong("size"),
+            custom = true,
+        )
+    }
+}
+
+/** Models offered out of the box. File names and sizes were checked against Hugging Face. */
+object ModelCatalog {
+    private const val WHISPER_REPO = "ggerganov/whisper.cpp"
+
+    val builtIn: List<ModelInfo> = listOf(
+        ModelInfo(
+            "whisper-turbo-q5", ModelKind.WHISPER, "Whisper Large-v3 Turbo",
+            "Best balance of accuracy and speed. Many languages. Recommended.",
+            WHISPER_REPO, "ggml-large-v3-turbo-q5_0.bin", 574_041_195, recommended = true,
+        ),
+        ModelInfo(
+            "whisper-turbo-q8", ModelKind.WHISPER, "Whisper Large-v3 Turbo (high precision)",
+            "Slightly more accurate than the compressed Turbo, a bit slower and bigger.",
+            WHISPER_REPO, "ggml-large-v3-turbo-q8_0.bin", 874_188_075,
+        ),
+        ModelInfo(
+            "whisper-small-q5", ModelKind.WHISPER, "Whisper Small",
+            "Fast. Good for clear speech, less accurate with noise or accents.",
+            WHISPER_REPO, "ggml-small-q5_1.bin", 190_085_487,
+        ),
+        ModelInfo(
+            "whisper-base", ModelKind.WHISPER, "Whisper Base",
+            "Very fast, lower accuracy. Handy for quick notes.",
+            WHISPER_REPO, "ggml-base.bin", 147_951_465,
+        ),
+        ModelInfo(
+            "whisper-tiny-q5", ModelKind.WHISPER, "Whisper Tiny",
+            "Tiny test model. Download this first to check the app works.",
+            WHISPER_REPO, "ggml-tiny-q5_1.bin", 32_152_673,
+        ),
+
+        ModelInfo(
+            "qwen3-4b-2507", ModelKind.LLM, "Qwen3 4B Instruct 2507",
+            "Strong at summaries and to-do lists, follows instructions well. Recommended.",
+            "unsloth/Qwen3-4B-Instruct-2507-GGUF", "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", 2_497_281_120,
+            recommended = true,
+        ),
+        ModelInfo(
+            "qwen35-4b", ModelKind.LLM, "Qwen3.5 4B",
+            "Newer Qwen model, similar size. Worth comparing with Qwen3 4B.",
+            "unsloth/Qwen3.5-4B-GGUF", "Qwen3.5-4B-Q4_K_M.gguf", 2_740_937_888,
+        ),
+        ModelInfo(
+            "gemma4-e2b", ModelKind.LLM, "Gemma 4 E2B",
+            "Google's small Gemma 4. Natural writing style.",
+            "unsloth/gemma-4-E2B-it-GGUF", "gemma-4-E2B-it-Q4_K_M.gguf", 3_106_738_272,
+        ),
+        ModelInfo(
+            "gemma4-e4b", ModelKind.LLM, "Gemma 4 E4B",
+            "Bigger Gemma 4. Best writing quality here, but slower.",
+            "unsloth/gemma-4-E4B-it-GGUF", "gemma-4-E4B-it-Q4_K_M.gguf", 4_977_171_584,
+        ),
+        ModelInfo(
+            "qwen35-2b", ModelKind.LLM, "Qwen3.5 2B",
+            "Small and quick. Good for short recordings.",
+            "unsloth/Qwen3.5-2B-GGUF", "Qwen3.5-2B-Q4_K_M.gguf", 1_280_835_840,
+        ),
+    )
+}
