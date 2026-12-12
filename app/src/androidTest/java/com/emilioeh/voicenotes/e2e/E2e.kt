@@ -199,18 +199,19 @@ object E2e {
     }
 
     /** Taps a system permission dialog button if one shows up. Returns true if it tapped. */
-    fun answerPermission(allow: Boolean = true, timeoutMs: Long = 8_000): Boolean {
+    fun answerPermission(allow: Boolean = true, timeoutMs: Long = 20_000): Boolean {
+        // Any permission controller package (AOSP or Google), found by its button ids.
         val ids = if (allow) listOf("permission_allow_foreground_only_button", "permission_allow_button", "permission_allow_one_time_button")
         else listOf("permission_deny_button", "permission_deny_and_dont_ask_again_button")
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
             for (id in ids) {
-                val b = device.findObject(By.res("com.android.permissioncontroller", id))
-                    ?: device.findObject(By.res("com.google.android.permissioncontroller", id))
+                val sel = By.res(java.util.regex.Pattern.compile(".*:id/$id"))
+                val b = device.findObject(sel)
                 if (b != null) {
-                    log("permission dialog: tapping $id")
+                    log("permission dialog: tapping $id (${b.resourceName})")
                     b.click()
-                    device.wait(Until.gone(By.res("com.android.permissioncontroller", id)), 3_000)
+                    device.wait(Until.gone(sel), 5_000)
                     return true
                 }
             }
