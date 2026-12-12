@@ -35,8 +35,9 @@ class VoiceLabTest {
 
     @After fun tearDown() { runCatching { scenario?.close() } }
 
-    private fun seen(text: String, substring: Boolean = false) =
+    private fun seen(text: String, substring: Boolean = false) = runCatching {
         compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
 
     @Test fun t09_voiceLab_kokoro() {
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
@@ -53,16 +54,31 @@ class VoiceLabTest {
         compose.onAllNodesWithText("Kokoro").onFirst().performClick()
         shot("09a-voice-lab")
 
-        // Download through the app's own downloader, as on the phone.
-        compose.waitUntil(5_000) { seen("Download ", substring = true) || seen("Load voice") }
-        if (!seen("Load voice")) {
+        // Download through the app's own downloader, as on the phone. While it downloads and loads,
+        // the screen animates without pause, so wait on the app's own state, not on the screen.
+        val mm = app.models
+        val kokoro = mm.byId("kokoro-82m")!!
+        compose.waitUntil(5_000) { seen("Download ", substring = true) || seen("Load voice") || kokoro.id in mm.installed.value }
+        if (kokoro.id !in mm.installed.value) {
             compose.onNodeWithText("Download ", substring = true).performClick()
-            compose.waitUntil(20 * 60_000L) { seen("Load voice") || seen("Try again") }
-            assertTrue("Kokoro download failed", !seen("Try again"))
+            E2e.waitFor(20 * 60_000L, "Kokoro to download") {
+                kokoro.id in mm.installed.value || mm.downloads.value[kokoro.id]?.failed != null
+            }
+            val failed = mm.downloads.value[kokoro.id]?.failed
+            assertNull("Kokoro download failed: $failed", failed)
         }
-        compose.onNodeWithText("Load voice").performClick()
-        compose.waitUntil(5 * 60_000L) { seen("Ready", substring = true) || app.voiceLab.state.value.error != null }
+        log("Kokoro is on the phone; loading")
+        // The lab loads a downloaded voice by itself; tap Load voice if it waits for it.
+        Thread.sleep(2_000)
+        if (app.voiceLab.state.value.loadedId == null && !app.voiceLab.state.value.loading && seen("Load voice")) {
+            compose.onNodeWithText("Load voice").performClick()
+        }
+        E2e.waitFor(5 * 60_000L, "Kokoro to load") {
+            val st = app.voiceLab.state.value
+            st.loadedId == kokoro.id || st.error != null
+        }
         assertNull("Loading Kokoro failed: ${app.voiceLab.state.value.error}", app.voiceLab.state.value.error)
+        log("Kokoro loaded in ${app.voiceLab.state.value.loadSeconds} s")
         shot("09b-kokoro-ready")
 
         // A short passage of our own, so the test stays quick on an emulator.
@@ -71,7 +87,7 @@ class VoiceLabTest {
             .performTextReplacement("Hi Emilio. This is a quick test of the read aloud voice. Tuesday at three works.")
         val t0 = System.currentTimeMillis()
         compose.onNodeWithText("Read aloud").performScrollTo().performClick()
-        compose.waitUntil(10 * 60_000L) {
+        E2e.waitFor(10 * 60_000L, "the reading") {
             val st = app.voiceLab.state.value
             (!st.reading && st.takes.isNotEmpty()) || st.error != null
         }
@@ -85,11 +101,11 @@ class VoiceLabTest {
 
         // Play the take back, which crashed in 0.1.13.
         compose.onAllNodesWithText("Play").onFirst().performScrollTo().performClick()
-        compose.waitUntil(10_000) { app.voiceLab.state.value.playingTake != null }
+        E2e.waitFor(10_000, "the take to play") { app.voiceLab.state.value.playingTake != null }
         Thread.sleep(2_000)
         shot("09d-playing")
         assertNull("Playback error: ${app.voiceLab.state.value.error}", app.voiceLab.state.value.error)
         compose.onAllNodesWithText("Stop").onFirst().performClick()
-        compose.waitUntil(5_000) { app.voiceLab.state.value.playingTake == null }
+        E2e.waitFor(5_000, "the take to stop") { app.voiceLab.state.value.playingTake == null }
     }
 }
