@@ -2,6 +2,11 @@ package com.emilioeh.voicenotes.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -48,5 +53,46 @@ fun AppRoot(vm: AppViewModel, onRecord: () -> Unit, onImport: () -> Unit) {
             is Screen.Models -> ModelsScreen(vm, screen.tab, host)
             is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
         }
+        val report by vm.crashReport.collectAsStateWithLifecycle()
+        report?.let { CrashReportDialog(it, onClose = { vm.dismissCrashReport() }) }
     }
+}
+
+@Composable
+private fun CrashReportDialog(report: String, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { androidx.compose.material3.Text("Voice Notes closed unexpectedly last time") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.Text(
+                    "Copy this and send it to Claude so the problem can be fixed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.padding(4.dp))
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    androidx.compose.material3.Text(
+                        report,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        modifier = androidx.compose.ui.Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = {
+                copyToClipboard(ctx, "Voice Notes error report", report)
+                onClose()
+            }) { androidx.compose.material3.Text("Copy and close") }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { shareText(ctx, "Voice Notes error report", report) }) {
+                androidx.compose.material3.Text("Share")
+            }
+        },
+    )
 }

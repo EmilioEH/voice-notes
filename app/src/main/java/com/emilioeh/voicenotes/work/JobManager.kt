@@ -110,7 +110,15 @@ class JobManager(private val context: Context) {
                 next
             } ?: break
             cancelCurrent = false
-            val update: (JobProgress) -> Unit = { p -> _current.value = p; onUpdate(p) }
+            var lastPhase = ""
+            val update: (JobProgress) -> Unit = { p ->
+                if (p.phase != lastPhase) {
+                    lastPhase = p.phase
+                    com.emilioeh.voicenotes.diag.CrashReporter.crumb("${describe(job)}: ${p.phase}")
+                }
+                _current.value = p
+                onUpdate(p)
+            }
             try {
                 when (job) {
                     is Job.Transcribe -> runTranscribe(job, update)
@@ -128,6 +136,7 @@ class JobManager(private val context: Context) {
                 _messages.tryEmit(msg)
             } finally {
                 _current.value = null
+                com.emilioeh.voicenotes.diag.CrashReporter.crumb("finished ${describe(job)}")
             }
         }
         // Free model memory once there's nothing left to do.
@@ -136,6 +145,17 @@ class JobManager(private val context: Context) {
     }
 
     private class CancelledException : Exception()
+
+    private fun describe(job: Job): String {
+        val app = VoiceNotesApp.instance
+        val rec = app.store.get(job.recordingId)
+        val what = when (job) {
+            is Job.Transcribe -> "Transcript with " + (app.models.selected(ModelKind.WHISPER)?.name ?: "no model")
+            is Job.Generate -> job.type.label + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
+        }
+        val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
+        return "$what ($audio)"
+    }
 
     private fun runTranscribe(job: Job.Transcribe, update: (JobProgress) -> Unit) {
         val app = VoiceNotesApp.instance

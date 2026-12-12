@@ -97,7 +97,9 @@ Java_com_emilioeh_voicenotes_ai_WhisperNative_nativeInit(JNIEnv * env, jobject, 
     cparams.use_gpu    = false;
     cparams.flash_attn = flashAttn == JNI_TRUE;
 
+    native_note(("whisper: loading " + path).c_str());
     whisper_context * ctx = whisper_init_from_file_with_params(path.c_str(), cparams);
+    native_note(ctx ? "whisper: model loaded" : "whisper: model load failed");
     if (!ctx) {
         LOGE("failed to load whisper model %s", path.c_str());
         return 0;
@@ -167,7 +169,14 @@ Java_com_emilioeh_voicenotes_ai_WhisperNative_nativeTranscribe(
     params.encoder_begin_callback           = on_encoder_begin;
     params.encoder_begin_callback_user_data = handle;
 
+    {
+        char note[160];
+        snprintf(note, sizeof(note), "whisper: transcribing %zu samples, %d threads, beam %d, lang %s",
+                 pcm.size(), params.n_threads, static_cast<int>(beamSize), params.language);
+        native_note(note);
+    }
     const int ret = whisper_full(handle->ctx, params, pcm.data(), static_cast<int>(pcm.size()));
+    native_note(ret == 0 ? "whisper: done" : "whisper: failed");
     if (handle->abort.load()) {
         return 1;
     }

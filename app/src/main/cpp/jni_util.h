@@ -26,3 +26,5 @@ size_t utf8_complete_prefix(const std::string & s);
 
 // Installs a log callback for ggml/llama/whisper that forwards to logcat.
 void install_native_logging();
+void set_native_log_file(const std::string & path);
+void native_note(const char * text);

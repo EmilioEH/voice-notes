@@ -231,6 +231,12 @@ private fun SettingsTab(vm: AppViewModel) {
     LanguagePicker(vm)
     HorizontalDivider()
 
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    OutlinedButton(onClick = {
+        copyToClipboard(ctx, "Voice Notes diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))
+        vm.message("Copied the engine log")
+    }) { Text("Copy engine log for troubleshooting") }
+
     val info = remember { runCatching { WhisperNative.nativeSystemInfo() }.getOrElse { "Engine not loaded: ${it.message}" } }
     Text("About", style = MaterialTheme.typography.titleSmall)
     Text(

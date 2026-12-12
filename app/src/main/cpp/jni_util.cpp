@@ -4,7 +4,64 @@
 #include "llama.h"
 #include "whisper.h"
 
+#include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <mutex>
+#include <string>
+#include <sys/stat.h>
+
+#if defined(__ANDROID__)
+#include <android/set_abort_message.h>
+#endif
+
+namespace {
+std::mutex g_log_mutex;
+std::string g_log_path;
+
+void append_log_file(const char * level, const char * text) {
+    std::lock_guard<std::mutex> lock(g_log_mutex);
+    if (g_log_path.empty() || text == nullptr) {
+        return;
+    }
+    FILE * f = fopen(g_log_path.c_str(), "a");
+    if (!f) {
+        return;
+    }
+    char ts[32];
+    time_t now = time(nullptr);
+    struct tm tmv;
+    localtime_r(&now, &tmv);
+    strftime(ts, sizeof(ts), "%H:%M:%S", &tmv);
+    fprintf(f, "%s %s %s", ts, level, text);
+    const size_t n = strlen(text);
+    if (n == 0 || text[n - 1] != '\n') {
+        fputc('\n', f);
+    }
+    fclose(f);
+}
+
+void on_ggml_abort(const char * message) {
+    append_log_file("ABORT", message);
+    LOGE("ggml abort: %s", message ? message : "");
+#if defined(__ANDROID__)
+    android_set_abort_message(message ? message : "ggml abort");
+#endif
+}
+} // namespace
+
+void set_native_log_file(const std::string & path) {
+    std::lock_guard<std::mutex> lock(g_log_mutex);
+    struct stat st{};
+    if (stat(path.c_str(), &st) == 0 && st.st_size > 256 * 1024) {
+        remove(path.c_str());
+    }
+    g_log_path = path;
+}
+
+void native_note(const char * text) {
+    append_log_file("NOTE", text);
+}
 
 std::string jbytes_to_string(JNIEnv * env, jbyteArray bytes) {
     if (bytes == nullptr) {
@@ -60,6 +117,7 @@ size_t utf8_complete_prefix(const std::string & s) {
 static void native_log(enum ggml_log_level level, const char * text, void * /*user_data*/) {
     if (level >= GGML_LOG_LEVEL_WARN) {
         LOGE("%s", text);
+        append_log_file(level >= GGML_LOG_LEVEL_ERROR ? "ERROR" : "WARN", text);
     }
 }
 
@@ -68,6 +126,13 @@ void install_native_logging() {
     std::call_once(once, [] {
         llama_log_set(native_log, nullptr);
         whisper_log_set(native_log, nullptr);
+        ggml_set_abort_callback(on_ggml_abort);
         llama_backend_init();
     });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_emilioeh_voicenotes_ai_NativeLib_nativeSetLogFile(JNIEnv * env, jobject, jstring jpath) {
+    set_native_log_file(jstring_to_string(env, jpath));
+    native_note("native library loaded");
 }

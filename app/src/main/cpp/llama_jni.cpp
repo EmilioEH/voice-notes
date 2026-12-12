@@ -134,7 +134,9 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeLoad(JNIEnv * env, jobject, js
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = 0;
 
+    native_note(("llama: loading " + path).c_str());
     llama_model * model = llama_model_load_from_file(path.c_str(), mparams);
+    native_note(model ? "llama: model loaded" : "llama: model load failed");
     if (!model) {
         LOGE("failed to load model %s", path.c_str());
         return 0;
@@ -154,6 +156,7 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeLoad(JNIEnv * env, jobject, js
     cparams.n_threads_batch = threads > 0 ? threads : 4;
 
     llama_context * ctx = llama_init_from_model(model, cparams);
+    native_note(ctx ? "llama: context ready" : "llama: context failed");
     if (!ctx) {
         LOGE("failed to create context");
         llama_model_free(model);

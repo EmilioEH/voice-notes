@@ -58,7 +58,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Report about the last unexpected close, shown once on start. */
+    val crashReport = MutableStateFlow(
+        runCatching { com.emilioeh.voicenotes.diag.CrashReporter.pendingReport(app) }.getOrNull()
+    )
+
+    fun dismissCrashReport() {
+        crashReport.value = null
+    }
+
     fun navigate(s: Screen) {
+        com.emilioeh.voicenotes.diag.CrashReporter.crumb("opened $s")
         _stack.value = _stack.value + s
     }
 

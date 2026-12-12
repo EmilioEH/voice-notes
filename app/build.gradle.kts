@@ -76,6 +76,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = false
+            // Keep function names so crash reports show where a native crash happened.
+            keepDebugSymbols += "**/libvoicenotes.so"
         }
     }
 }

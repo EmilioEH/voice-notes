@@ -23,6 +23,7 @@ class VoiceNotesApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        com.emilioeh.voicenotes.diag.CrashReporter.install(this)
         settings = Settings(this)
         store = RecordingStore(this)
         models = ModelManager(this, settings)
