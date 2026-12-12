@@ -36,8 +36,16 @@ jobs:
           path: ~/.voicenotes-signing
           key: voicenotes-signing-v1
 
+      # A test build from a branch must use the same key as main, or it won't install over
+      # the app already on the phone. Never make a new key outside main.
+      - name: Stop if a branch build has no signing key
+        if: steps.key.outputs.cache-hit != 'true' && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The signing key wasn't found. Test builds only run once main has made one."
+          exit 1
+
       - name: Create signing key (first run only)
-        if: steps.key.outputs.cache-hit != 'true'
+        if: steps.key.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p ~/.voicenotes-signing
           pw=$(openssl rand -base64 30 | tr -d '/+=' | head -c 32)
@@ -47,7 +55,7 @@ jobs:
             -storepass "$pw" -keypass "$pw" -dname "CN=Voice Notes"
 
       - name: Save signing key
-        if: steps.key.outputs.cache-hit != 'true'
+        if: steps.key.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ~/.voicenotes-signing
@@ -94,3 +102,17 @@ jobs:
             --title "Voice Notes 0.1.${{ github.run_number }}" \
             --notes "Install the APK on your phone. Built from ${GITHUB_SHA::7}." \
             --latest
+
+      # A build started by hand from another branch becomes a pre-release: it can be installed
+      # for testing, but it never becomes the latest release.
+      - name: Publish test pre-release
+        if: github.ref != 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="${GITHUB_REF_NAME//\//-}"
+          gh release create "v0.1.${{ github.run_number }}-${branch}" "${{ steps.apk.outputs.name }}" \
+            --target "$GITHUB_SHA" \
+            --title "Voice Notes 0.1.${{ github.run_number }} (test build: ${GITHUB_REF_NAME})" \
+            --notes "Test build from the ${GITHUB_REF_NAME} branch, not a regular release. Install the APK on your phone; it updates the app in place. Built from ${GITHUB_SHA::7}." \
+            --prerelease

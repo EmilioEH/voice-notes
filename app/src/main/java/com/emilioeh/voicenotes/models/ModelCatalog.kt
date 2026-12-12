@@ -2,7 +2,7 @@ package com.emilioeh.voicenotes.models
 
 import org.json.JSONObject
 
-enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker") }
+enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice") }
 
 /** Which engine runs a speech model. */
 enum class SpeechEngine(val label: String) {
@@ -101,6 +101,34 @@ object ModelCatalog {
             extraFiles = listOf(SPEAKER_EMBEDDING),
             subdir = "speaker-labels",
             fileRepos = mapOf(SPEAKER_EMBEDDING to "csukuangfj/speaker-embedding-models"),
+        ),
+
+        // Read-aloud voices for the Voice lab. Each is a backbone plus an mmproj (codebook heads,
+        // predefined voices and the audio decoder), both run by llama.cpp.
+        ModelInfo(
+            "zonos3-mini", ModelKind.VOICE, "Zonos 3 Mini",
+            "Zyphra's expressive voice, the closest to ElevenLabs that runs on a phone. 11 English voices plus others; speed control.",
+            "ggml-org/ZONOS3-Mini-GGUF", "ZONOS3-Mini-Q8_0.gguf",
+            854_726_208L + 1_142_502_880L,
+            recommended = true,
+            extraFiles = listOf("mmproj-ZONOS3-Mini-F32.gguf"),
+            subdir = "zonos3-mini",
+        ),
+        ModelInfo(
+            "kokoro-82m", ModelKind.VOICE, "Kokoro",
+            "Small, fast and clear. The baseline to compare against. Many voices; speed control.",
+            "ggml-org/Kokoro-82M-GGUF", "Kokoro-82M-F32.gguf",
+            61_774_240L + 208_456_512L,
+            extraFiles = listOf("mmproj-Kokoro-82M-F16.gguf"),
+            subdir = "kokoro-82m",
+        ),
+        ModelInfo(
+            "chatterbox-turbo", ModelKind.VOICE, "Chatterbox Turbo",
+            "Resemble AI's English voice that acts out tags like [laugh], [sigh] or [whispering].",
+            "ggml-org/chatterbox-turbo-GGUF", "chatterbox-turbo-Q8_0.gguf",
+            481_791_712L + 555_371_392L,
+            extraFiles = listOf("mmproj-chatterbox-turbo-F16.gguf"),
+            subdir = "chatterbox-turbo",
         ),
 
         ModelInfo(

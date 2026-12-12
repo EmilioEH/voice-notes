@@ -63,3 +63,31 @@ object LlamaNative {
     external fun nativeAbort(handle: Long)
     external fun nativeFree(handle: Long)
 }
+
+interface TtsListener {
+    /** Audio frames made so far for the current piece of text. */
+    fun onFrames(frames: Int)
+}
+
+/** On-device voices through llama.cpp's libmtmd (Voice lab). */
+object TtsNative {
+    init { NativeLib.ensureLoaded() }
+
+    external fun nativeLoad(modelPath: String, mmprojPath: String, nCtx: Int, threads: Int): Long
+    external fun nativeLoadError(): String
+    external fun nativeSampleRate(handle: Long): Int
+    external fun nativeVoices(handle: Long): Array<String>
+    external fun nativeGenerate(
+        handle: Long,
+        text: ByteArray,
+        voice: String,
+        lang: String,
+        speed: Float,
+        seed: Int,
+        maxFrames: Int,
+        listener: TtsListener,
+    ): FloatArray?
+    external fun nativeLastError(handle: Long): String
+    external fun nativeAbort(handle: Long)
+    external fun nativeFree(handle: Long)
+}

@@ -306,6 +306,7 @@ private fun SettingsTab(vm: AppViewModel) {
 
     OutlinedButton(onClick = { vm.navigate(Screen.Storage) }) { Text("Storage folder and BOYA Notra") }
     OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Transcript runs") }
+    OutlinedButton(onClick = { vm.navigate(Screen.VoiceLab) }) { Text("Voice lab: compare read-aloud voices") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     OutlinedButton(onClick = {
         copyToClipboard(ctx, "Voice Notes diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))

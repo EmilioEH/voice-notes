@@ -114,7 +114,7 @@ size_t utf8_complete_prefix(const std::string & s) {
     return n;
 }
 
-static void native_log(enum ggml_log_level level, const char * text, void * /*user_data*/) {
+void native_log(enum ggml_log_level level, const char * text, void * /*user_data*/) {
     if (level >= GGML_LOG_LEVEL_WARN) {
         LOGE("%s", text);
         append_log_file(level >= GGML_LOG_LEVEL_ERROR ? "ERROR" : "WARN", text);

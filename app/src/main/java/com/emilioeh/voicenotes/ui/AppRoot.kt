@@ -55,6 +55,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             is Screen.Models -> ModelsScreen(vm, screen.tab, host)
             is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
             Screen.Runs -> RunsScreen(vm, host)
+            Screen.VoiceLab -> VoiceLabScreen(vm, host)
         }
         val report by vm.crashReport.collectAsStateWithLifecycle()
         report?.let { CrashReportDialog(it, onClose = { vm.dismissCrashReport() }) }

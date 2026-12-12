@@ -73,7 +73,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
         val id = when (kind) {
             ModelKind.WHISPER -> settings.current.whisperModelId
             ModelKind.LLM -> settings.current.llmModelId
-            ModelKind.SPEAKER -> null
+            ModelKind.SPEAKER, ModelKind.VOICE -> null
         }
         return byId(id)?.takeIf { it.id in _installed.value } ?: installedOf(kind).firstOrNull()
     }
@@ -83,7 +83,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
             when (m.kind) {
                 ModelKind.WHISPER -> copy(whisperModelId = m.id)
                 ModelKind.LLM -> copy(llmModelId = m.id)
-                ModelKind.SPEAKER -> this
+                ModelKind.SPEAKER, ModelKind.VOICE -> this
             }
         }
     }

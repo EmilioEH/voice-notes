@@ -32,6 +32,9 @@ class VoiceNotesApp : Application() {
     lateinit var mirror: com.emilioeh.voicenotes.storage.StorageMirror
         private set
 
+    /** On-device read-aloud voices for the Voice lab. Made on first use. */
+    val voiceLab by lazy { com.emilioeh.voicenotes.ai.VoiceLab(this, models, settings) }
+
     /** The Notra was plugged in while the app is open: the screen brings in new recordings. */
     val notraConnected = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
