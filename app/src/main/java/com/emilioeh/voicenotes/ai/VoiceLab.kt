@@ -7,6 +7,7 @@ import android.media.AudioTrack
 import android.os.SystemClock
 import com.emilioeh.voicenotes.data.Settings
 import com.emilioeh.voicenotes.models.ModelInfo
+import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.models.ModelManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -31,6 +32,8 @@ data class VoiceSpec(
     val nCtx: Int = 2048,
     /** Longest piece of text read in one go; longer text is split at sentence ends. */
     val chunkChars: Int = 400,
+    /** Offers the script step (tone, pace, pauses per sentence from the summary model). */
+    val script: Boolean = false,
     /** Cap on audio frames per piece (0 = the model's own limit). llama.cpp voices only. */
     val maxFrames: Int = 0,
     val speedControl: Boolean = false,
@@ -39,7 +42,7 @@ data class VoiceSpec(
 
 object VoiceSpecs {
     val all = listOf(
-        VoiceSpec("kokoro-82m", nCtx = 2048, chunkChars = 400, speedControl = true),
+        VoiceSpec("kokoro-82m", nCtx = 2048, chunkChars = 400, speedControl = true, script = true),
         VoiceSpec("phonon-31m", runtime = VoiceRuntime.PHONON, chunkChars = 400),
         VoiceSpec("supertonic-3", runtime = VoiceRuntime.SUPERTONIC, chunkChars = 400, speedControl = true),
         // 12 frames a second: 900 frames is 75 seconds of speech per piece.
@@ -70,10 +73,12 @@ data class VoiceTake(
     val pieces: List<Pair<String, Long>> = emptyList(),
     /** For a cloning voice: the take whose voice it copied, if any. */
     val copied: String? = null,
+    /** Read with the script step (tone, pace and pauses marked by the summary model). */
+    val scripted: Boolean = false,
 ) {
     /** Above 1 means it makes speech faster than it plays. */
     val speedFactor: Double get() = if (generateSeconds > 0) audioSeconds / generateSeconds else 0.0
-    val label: String get() = voiceName + " · " + prettyVoiceName(preset)
+    val label: String get() = voiceName + " · " + prettyVoiceName(preset) + (if (scripted) " · script" else "")
 }
 
 /** "Savannah_en-American_F_1" -> "Savannah (en-American, F)"; Kokoro's "af_heart" -> "Heart (af)". */
@@ -102,6 +107,8 @@ data class VoiceLabState(
     val pieces: Int = 0,
     val takes: List<VoiceTake> = emptyList(),
     val playingTake: Long? = null,
+    /** The script of the last scripted reading, to show how each sentence was marked. */
+    val script: List<VoiceScript.Line> = emptyList(),
 )
 
 /**
@@ -115,6 +122,7 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val player = PcmPlayer()
     @Volatile private var engine: VoiceEngine? = null
+    private val director = LlamaEngine()
     private var job: Job? = null
     private val takesDir = File(context.cacheDir, "voice-lab").apply { mkdirs() }
 
@@ -158,11 +166,15 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
      * Reads [text] aloud with the loaded voice, playing audio as soon as it's made. [preset] is a
      * voice name, or for a cloning voice the id of the take to copy ("" for none).
      */
-    fun read(m: ModelInfo, text: String, preset: String, speed: Float, tagged: Boolean) {
+    fun read(m: ModelInfo, text: String, preset: String, speed: Float, tagged: Boolean, scripted: Boolean = false) {
         val e = engine
         if (e == null || _state.value.loadedId != m.id) return
         stop()
         val spec = VoiceSpecs.of(m.id)
+        if (scripted && spec.script) {
+            readScripted(m, e, text, preset, speed)
+            return
+        }
         val pieces = splitText(text, spec.chunkChars)
         if (pieces.isEmpty()) return
         val copyFrom = if (e.clonesVoice) _state.value.takes.firstOrNull { it.id.toString() == preset } else null
@@ -217,6 +229,85 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
     }
 
     /**
+     * Reads with the script step: the summary model marks every sentence, then the voice reads
+     * each one at its own speed and blend, with the marked pause after it.
+     */
+    private fun readScripted(m: ModelInfo, e: VoiceEngine, text: String, preset: String, speed: Float) {
+        val sentences = VoiceScript.sentences(text)
+        if (sentences.isEmpty()) return
+        val llm = models.selected(ModelKind.LLM)
+        if (llm == null) {
+            _state.update { it.copy(error = "The script step needs a summary model. Download one in Models, Summaries tab.") }
+            return
+        }
+        job = scope.launch {
+            val rate = e.sampleRate
+            val take = File(takesDir, "take-${System.currentTimeMillis()}.f32")
+            _state.update { it.copy(reading = true, error = null, piece = 0, pieces = 0, status = "Loading ${llm.name} to write the script…", playingTake = null, script = emptyList()) }
+            val t0 = SystemClock.elapsedRealtime()
+            val script = try {
+                director.load(models.file(llm).absolutePath, 4096, settings.current.threads)
+                if (!isActive) return@launch
+                VoiceScript.write(director, sentences) { done, total ->
+                    _state.update { it.copy(status = if (total > 1) "Writing the script (${done + 1} of $total)…" else "Writing the script…") }
+                }
+            } catch (t: Throwable) {
+                _state.update { it.copy(reading = false, status = null, error = "The script step failed: ${t.message ?: t.javaClass.simpleName}") }
+                return@launch
+            } finally {
+                director.release() // don't keep two models in memory while reading
+            }
+            if (script == null || !isActive) {
+                _state.update { it.copy(reading = false, status = null) }
+                return@launch
+            }
+            val scriptSeconds = (SystemClock.elapsedRealtime() - t0) / 1000.0
+            _state.update { it.copy(script = script, pieces = script.size, status = "Script ready in ${"%.0f".format(scriptSeconds)} s, reading…") }
+
+            player.start(rate)
+            val t1 = SystemClock.elapsedRealtime()
+            var first = -1.0
+            var samples = 0L
+            var failed: String? = null
+            val ends = mutableListOf<Pair<String, Long>>()
+            DataOutputStream(take.outputStream().buffered()).use { out ->
+                for ((i, line) in script.withIndex()) {
+                    if (!isActive) break
+                    _state.update { it.copy(piece = i) }
+                    val voice = VoiceScript.kokoroVoice(preset, line.tone, e.voices)
+                    val err = e.speak(VoiceScript.spoken(line), voice, VoiceScript.speed(line, speed)) { pcm ->
+                        if (first < 0) first = (SystemClock.elapsedRealtime() - t1) / 1000.0
+                        if (isActive) player.enqueue(pcm)
+                        for (x in pcm) out.writeFloat(x)
+                        samples += pcm.size
+                    }
+                    if (err != null) {
+                        if (isActive) failed = err
+                        break
+                    }
+                    if (!isActive) break
+                    val gap = FloatArray(rate * line.pause.ms / 1000)
+                    if (isActive) player.enqueue(gap)
+                    for (x in gap) out.writeFloat(x)
+                    samples += gap.size
+                    ends += line.text to samples
+                }
+            }
+            val gen = (SystemClock.elapsedRealtime() - t1) / 1000.0 + scriptSeconds
+            if (samples > 0) {
+                val t = VoiceTake(
+                    id = System.currentTimeMillis(), modelId = m.id, voiceName = m.name,
+                    preset = preset.ifBlank { "default" }, speed = speed, tagged = false, passage = text.take(60),
+                    file = take, sampleRate = rate, audioSeconds = samples.toDouble() / rate,
+                    generateSeconds = gen, firstAudioSeconds = first + scriptSeconds, pieces = ends, scripted = true,
+                )
+                _state.update { it.copy(takes = listOf(t) + it.takes) }
+            } else take.delete()
+            _state.update { it.copy(reading = false, status = null, error = failed, pieces = 0) }
+        }
+    }
+
+    /**
      * The start of a take to copy, with what it says: whole pieces up to about 20 seconds, so the
      * transcript matches. If even the first piece is longer, 12 seconds with no transcript.
      */
@@ -253,6 +344,7 @@ class VoiceLab(private val context: Context, private val models: ModelManager, p
 
     fun stop() {
         engine?.abort()
+        director.abort()
         job?.cancel()
         job = null
         player.stop()

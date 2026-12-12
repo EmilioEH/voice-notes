@@ -70,6 +70,8 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     val presets = remember { mutableStateMapOf<String, String>() }
     var speed by remember { mutableFloatStateOf(1f) }
     var tagged by remember { mutableStateOf(true) }
+    var scripted by remember { mutableStateOf(false) }
+    var showScript by remember { mutableStateOf(false) }
     var passage by remember { mutableStateOf(Passage.STORY) }
     var ownText by remember { mutableStateOf("") }
     var storyText by remember { mutableStateOf(STORY) }
@@ -197,6 +199,19 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     Text("Speed: ${"%.2f".format(speed)}×", style = MaterialTheme.typography.titleSmall)
                     Slider(value = speed, onValueChange = { speed = (it * 20).roundToInt() / 20f }, valueRange = 0.75f..1.4f, steps = 12)
                 }
+                if (spec.script) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Script step", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Your summary model first marks each sentence's tone, pace and pause. The voice then reads each sentence at its own speed, mixes in a little of a matching voice, and pauses where marked. Turn it off to hear the same passage plain.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(checked = scripted, onCheckedChange = { scripted = it })
+                    }
+                }
                 if (spec.tags) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -242,7 +257,7 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     Button(
                         enabled = loaded && text.isNotBlank(),
                         onClick = {
-                            if (m != null) lab.read(m, text, readPreset, speed, useTags)
+                            if (m != null) lab.read(m, text, readPreset, speed, useTags, scripted = spec?.script == true && scripted)
                         },
                     ) { Text("Read aloud") }
                 }
@@ -250,6 +265,25 @@ fun VoiceLabScreen(vm: AppViewModel, host: @Composable () -> Unit) {
             }
             if (st.reading && st.pieces > 0) {
                 LinearProgressIndicator(progress = { st.piece.toFloat() / st.pieces }, modifier = Modifier.fillMaxWidth())
+            }
+            if (st.script.isNotEmpty() && spec?.script == true) {
+                TextButton(onClick = { showScript = !showScript }) {
+                    Text(if (showScript) "Hide the script" else "Show the script (${st.script.size} sentences)")
+                }
+                if (showScript) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        st.script.forEachIndexed { i, line ->
+                            Column {
+                                Text(
+                                    "${i + 1}. ${line.summary}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (st.reading && st.piece == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(line.text, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
             }
             st.error?.let { e ->
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
@@ -324,7 +358,7 @@ private fun TakeCard(t: VoiceTake, playing: Boolean, onPlay: () -> Unit, onStop:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${t.voiceName} · ${prettyPreset(t.preset)}" + (if (t.speed != 1f) " · ${"%.2f".format(t.speed)}×" else "") + (if (t.tagged) " · tags" else ""),
+                        "${t.voiceName} · ${prettyPreset(t.preset)}" + (if (t.speed != 1f) " · ${"%.2f".format(t.speed)}×" else "") + (if (t.tagged) " · tags" else "") + (if (t.scripted) " · script" else ""),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text("“${t.passage}…”", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

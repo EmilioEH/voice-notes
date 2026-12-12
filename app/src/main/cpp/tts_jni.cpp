@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <mutex>
@@ -188,11 +189,53 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
         if (voice.empty()) {
             voice = mtmd_gen_audio_voice_name(mctx, 0);
         }
-        speaker.reset(mtmd_gen_audio_get_voice(mctx, voice.c_str()));
-        if (!speaker) {
+        // "a*0.7+b*0.3" blends predefined voices row by row (Kokoro's styles mix well this way).
+        std::vector<std::pair<std::string, float>> parts;
+        {
+            size_t start = 0;
+            while (start <= voice.size()) {
+                size_t end = voice.find('+', start);
+                if (end == std::string::npos) end = voice.size();
+                std::string term = voice.substr(start, end - start);
+                float w = 1.0f;
+                size_t star = term.find('*');
+                if (star != std::string::npos) {
+                    w = std::strtof(term.c_str() + star + 1, nullptr);
+                    term = term.substr(0, star);
+                }
+                if (!term.empty() && w > 0.0f) parts.emplace_back(term, w);
+                start = end + 1;
+            }
+        }
+        if (parts.empty()) {
             h->last_error = "Unknown voice " + voice;
             return nullptr;
         }
+        speaker.reset(mtmd_gen_audio_get_voice(mctx, parts[0].first.c_str()));
+        if (!speaker) {
+            h->last_error = "Unknown voice " + parts[0].first;
+            return nullptr;
+        }
+        if (parts.size() > 1) {
+            float total = 0.0f;
+            for (const auto & p : parts) total += p.second;
+            const size_t n = mtmd_bitmap_get_n_bytes(speaker.get()) / sizeof(float);
+            // the bitmap from mtmd_gen_audio_get_voice() is our own copy, so it can be mixed in place
+            float * dst = reinterpret_cast<float *>(const_cast<unsigned char *>(mtmd_bitmap_get_data(speaker.get())));
+            for (size_t i = 0; i < n; ++i) dst[i] *= parts[0].second / total;
+            for (size_t k = 1; k < parts.size(); ++k) {
+                mtmd::bitmap_ptr other(mtmd_gen_audio_get_voice(mctx, parts[k].first.c_str()));
+                if (!other || mtmd_bitmap_get_n_bytes(other.get()) != n * sizeof(float)) {
+                    h->last_error = "Can't blend voice " + parts[k].first;
+                    return nullptr;
+                }
+                const float * src = reinterpret_cast<const float *>(mtmd_bitmap_get_data(other.get()));
+                const float   w   = parts[k].second / total;
+                for (size_t i = 0; i < n; ++i) dst[i] += w * src[i];
+            }
+            mtmd_bitmap_set_id(speaker.get(), voice.c_str());
+        }
+        voice = parts[0].first; // the chat template only knows plain voice names
     }
 
     // a cloning model (no predefined voices) copies the reference clip, if one was set
