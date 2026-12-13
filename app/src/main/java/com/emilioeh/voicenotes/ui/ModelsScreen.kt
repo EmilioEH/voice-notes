@@ -68,7 +68,7 @@ fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit
                 }
             }
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (tab) {
@@ -117,9 +117,8 @@ private fun ModelList(vm: AppViewModel, kind: ModelKind) {
     }
     OutlinedButton(onClick = { vm.navigate(Screen.HfBrowser(kind)) }) { Text("Find other models on Hugging Face") }
     if (kind == ModelKind.WHISPER) {
+        // The one way in to transcript runs: they compare speech models, so they live with them.
         OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Compare models: transcript runs") }
-        HorizontalDivider()
-        SpeakerSection(vm)
     }
 }
 
@@ -251,6 +250,10 @@ private fun SettingsTab(vm: AppViewModel) {
     val s by vm.core.settings.values.collectAsStateWithLifecycle()
     val cores = Runtime.getRuntime().availableProcessors()
 
+    // What happens after a recording, and who said what, come first: they're settings, not models.
+    SpeakerSection(vm)
+    HorizontalDivider()
+
     Text("Processing threads: ${s.threads}", style = MaterialTheme.typography.titleSmall)
     Text(
         "More threads can be faster but make the phone warmer. Your phone has $cores cores; ${vm.core.settings.defaultThreads} is a good start.",
@@ -308,7 +311,6 @@ private fun SettingsTab(vm: AppViewModel) {
     HorizontalDivider()
 
     OutlinedButton(onClick = { vm.navigate(Screen.Storage) }) { Text("Storage folder and BOYA Notra") }
-    OutlinedButton(onClick = { vm.navigate(Screen.Runs) }) { Text("Transcript runs") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     OutlinedButton(onClick = {
         copyToClipboard(ctx, "Voice Notes diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))

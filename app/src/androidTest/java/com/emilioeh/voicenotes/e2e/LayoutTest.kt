@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
@@ -47,7 +48,8 @@ class LayoutTest {
         Variant("light-folded", dark = false, size = null, density = null, font = 1f),
         Variant("dark-folded", dark = true, size = null, density = null, font = 1f),
         Variant("dark-folded-bigtext", dark = true, size = "1080x1900", density = null, font = 1.3f),
-        Variant("light-unfolded", dark = false, size = "1812x2176", density = null, font = 1f),
+        // Unfolded and held sideways: the widest screen, where long lines showed most.
+        Variant("light-unfolded", dark = false, size = "2176x1812", density = null, font = 1f),
         Variant("dark-unfolded", dark = true, size = "1812x2176", density = null, font = 1f),
     )
 
@@ -168,8 +170,24 @@ class LayoutTest {
             E2e.device.pressBack()
             waitText("Voice Notes")
         }
-        // Models and settings, each tab, top and bottom.
-        compose.onNodeWithContentDescription("Models and settings").performClick()
+        // Copy or share, from the note's menu.
+        runCatching {
+            openMeeting()
+            waitText("Summary")
+            compose.onNodeWithContentDescription("More options").performClick()
+            waitText("Copy or share text")
+            compose.onNodeWithText("Copy or share text").performClick()
+            Thread.sleep(1_000); compose.waitForIdle()
+            shot("11-$n-b2-copy-share")
+            E2e.device.pressBack(); Thread.sleep(800)
+            E2e.device.pressBack()
+            waitText("Voice Notes")
+        }
+        // Models and settings, from the home menu: each tab, top and bottom.
+        compose.onNodeWithContentDescription("More options").performClick()
+        waitText("Models and settings")
+        shot("11-$n-f-home-menu")
+        compose.onNodeWithText("Models and settings").performClick()
         waitText("Speech")
         for ((i, tab) in listOf("Speech", "Summaries", "Settings").withIndex()) {
             compose.onNodeWithText(tab).performClick()
@@ -178,23 +196,23 @@ class LayoutTest {
             repeat(3) { scrollDown() }
             shot("11-$n-d$i-models-$tab-bottom")
         }
+        // Storage and BOYA Notra: its one way in is the Settings tab, which is open now.
         runCatching {
-            compose.onNodeWithText("Transcript runs").performClick()
-            Thread.sleep(1_000); compose.waitForIdle()
-            shot("11-$n-e-runs")
-            E2e.device.pressBack()
-        }
-        E2e.device.pressBack()
-        waitText("Voice Notes")
-        // Storage and BOYA Notra, from the home menu.
-        runCatching {
-            compose.onNodeWithContentDescription("More options").performClick()
-            waitText("Storage and BOYA Notra")
-            shot("11-$n-f-home-menu")
-            compose.onNodeWithText("Storage and BOYA Notra").performClick()
+            compose.onNodeWithText("Storage folder and BOYA Notra").performScrollTo().performClick()
             Thread.sleep(1_000); compose.waitForIdle()
             shot("11-$n-g-storage")
             scrollDown(); shot("11-$n-g-storage-bottom")
+            E2e.device.pressBack()
+            waitText("Speech")
+        }
+        // Transcript runs: its one way in is the Speech tab.
+        runCatching {
+            compose.onNodeWithText("Speech").performClick()
+            Thread.sleep(800); compose.waitForIdle()
+            compose.onNodeWithText("Compare models: transcript runs").performScrollTo().performClick()
+            Thread.sleep(1_000); compose.waitForIdle()
+            shot("11-$n-e-runs")
+            E2e.device.pressBack()
         }
     }
 
@@ -224,10 +242,48 @@ class LayoutTest {
         }
         shot("10-${v.name}-a-home")
 
+        // Home: Models and settings moved from the top bar into the menu, and Storage left the menu.
+        if (compose.onAllNodesWithContentDescription("Models and settings").fetchSemanticsNodes().isNotEmpty())
+            problems += "${v.name}: Models and settings icon still in the top bar"
+        compose.onNodeWithContentDescription("More options").performClick()
+        waitText("Models and settings")
+        if (seen("Storage and BOYA Notra")) problems += "${v.name}: Storage still in the home menu"
+        compose.onNodeWithText("Models and settings").performClick()
+        waitText("Speech")
+        if (seen("Make notes automatically") || seen("Who said what")) problems += "${v.name}: settings still on the Speech tab"
+        if (seen("Transcript runs")) problems += "${v.name}: a second Transcript runs button"
+        compose.onNodeWithText("Settings").performClick()
+        runCatching { waitText("Make notes automatically", 5_000) }
+            .onFailure { problems += "${v.name}: Make notes automatically isn't under Settings" }
+        if (seen("Transcript runs")) problems += "${v.name}: Transcript runs is still under Settings"
+        E2e.device.pressBack()
+        waitText("Voice Notes")
+
         // Note: Advanced lives in the three-dot menu, not on the page.
         openMeeting()
         waitText("Summary")
         if (seen("Advanced")) problems += "${v.name}: Advanced still shows on the note page"
+        val icons = compose.onAllNodesWithContentDescription("Copy").fetchSemanticsNodes().size +
+            compose.onAllNodesWithContentDescription("Share").fetchSemanticsNodes().size
+        if (icons > 0) problems += "${v.name}: $icons copy or share icons on the note page"
+        // Unfolded: the note keeps to a readable width, centered, instead of the full screen.
+        val rootW = compose.onRoot().fetchSemanticsNode().size.width
+        val dp = app.resources.displayMetrics.density
+        val summary = bounds("Summary")
+        val wantLeft = ((rootW - 640f * dp) / 2f).coerceAtLeast(0f) + 16f * dp
+        log("${v.name}: width=$rootW summary=$summary want left about $wantLeft")
+        if (kotlin.math.abs(summary.left - wantLeft) > 4f * dp)
+            problems += "${v.name}: note text starts at ${summary.left}px, expected about $wantLeft"
+        compose.onNodeWithContentDescription("More options").performClick()
+        waitText("Copy or share text")
+        compose.onNodeWithText("Copy or share text").performClick()
+        Thread.sleep(1_000); compose.waitForIdle()
+        if (compose.onAllNodesWithText("Copy").fetchSemanticsNodes().size < 3)
+            problems += "${v.name}: Copy or share sheet is missing parts"
+        shot("10-${v.name}-b0-copy-share")
+        E2e.device.pressBack()
+        Thread.sleep(1_000)
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("More options").performClick()
         waitText("Advanced")
         shot("10-${v.name}-b-note-menu")

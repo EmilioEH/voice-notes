@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -29,6 +31,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +40,17 @@ import androidx.compose.material3.IconButton
 import com.emilioeh.voicenotes.work.JobProgress
 import java.text.DateFormat
 import java.util.Date
+
+/** The widest a column of text gets. On an unfolded phone or a tablet, lines past this get hard to read. */
+val ReadableWidth = 640.dp
+
+/** Keeps a screen's content to [ReadableWidth], centered, and full width on a narrower screen. */
+fun Modifier.readableWidth(): Modifier =
+    this.wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = ReadableWidth).fillMaxWidth()
+
+/** Side padding for a list that scrolls full width but keeps its rows to [ReadableWidth]. */
+fun readableSide(available: Dp, min: Dp = 16.dp): Dp =
+    if (available - min * 2 > ReadableWidth) (available - ReadableWidth) / 2 else min
 
 fun formatDuration(ms: Long): String {
     val total = ms / 1000

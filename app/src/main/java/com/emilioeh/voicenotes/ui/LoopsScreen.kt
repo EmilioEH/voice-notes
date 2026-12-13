@@ -77,9 +77,11 @@ fun LoopsScreen(vm: AppViewModel, host: @Composable () -> Unit) {
         val (loops, people) = data ?: return@Scaffold
         val open = loops.filter { it.doneAt == null }
         val done = loops.filter { it.doneAt != null }.sortedByDescending { it.doneAt }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+        val side = readableSide(maxWidth)
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 48.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(side, 8.dp, side, 48.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "intro") {
@@ -146,6 +148,7 @@ fun LoopsScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     }
                 }
             }
+        }
         }
     }
 }
