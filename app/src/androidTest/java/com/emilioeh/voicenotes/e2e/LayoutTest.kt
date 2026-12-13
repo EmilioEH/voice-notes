@@ -77,8 +77,18 @@ class LayoutTest {
     /** The list scrolls up past the Record pill; on a tall screen the row can sit under it until then. */
     private fun openMeeting() {
         log("step: open meeting")
-        scrollDown()
-        compose.onNode(hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)).performClick()
+        val row = hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)
+        // Big text pushes the row below the screen, and it can sit under the Record pill: scroll until it's clear.
+        repeat(6) {
+            val pill = runCatching { bounds("Record") }.getOrNull()
+            val r = compose.onAllNodes(row).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            if (r != null && (pill == null || r.bottom < pill.top)) {
+                compose.onNode(row).performClick()
+                return
+            }
+            scrollDown()
+        }
+        compose.onNode(row).performClick()
     }
 
     private fun bounds(text: String): Rect = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
@@ -134,7 +144,7 @@ class LayoutTest {
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         E2e.dismissSystemNotResponding()
         compose.waitForIdle()
-        waitText(MEETING_TITLE)
+        waitText("Voice Notes")
     }
 
     private fun tour(v: Variant) {
@@ -148,7 +158,7 @@ class LayoutTest {
             repeat(4) { scrollDown() }
             shot("11-$n-b-note-bottom")
             E2e.device.pressBack()
-            waitText(MEETING_TITLE)
+            waitText("Voice Notes")
         }
         // Still to do.
         runCatching {
@@ -156,7 +166,7 @@ class LayoutTest {
             Thread.sleep(1_000); compose.waitForIdle()
             shot("11-$n-c-still-to-do")
             E2e.device.pressBack()
-            waitText(MEETING_TITLE)
+            waitText("Voice Notes")
         }
         // Models and settings, each tab, top and bottom.
         compose.onNodeWithContentDescription("Models and settings").performClick()
@@ -175,7 +185,7 @@ class LayoutTest {
             E2e.device.pressBack()
         }
         E2e.device.pressBack()
-        waitText(MEETING_TITLE)
+        waitText("Voice Notes")
         // Storage and BOYA Notra, from the home menu.
         runCatching {
             compose.onNodeWithContentDescription("More options").performClick()
@@ -200,7 +210,7 @@ class LayoutTest {
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         E2e.dismissSystemNotResponding()
         compose.waitForIdle()
-        waitText(MEETING_TITLE)
+        waitText("Voice Notes")
 
         // Home: one Import audio, the + down by the Record pill, nothing in the top bar.
         val rootH = compose.onRoot().fetchSemanticsNode().size.height
@@ -230,7 +240,7 @@ class LayoutTest {
         compose.waitForIdle()
         if (!seen("Summary")) problems += "${v.name}: closing the sheet left the note"
         E2e.device.pressBack()
-        waitText(MEETING_TITLE)
+        waitText("Voice Notes")
 
         // Recorder: every control whole, tappable, above the gesture bar and not overlapping.
         compose.onNodeWithText("Record").performClick()
