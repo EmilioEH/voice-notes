@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.ai.WhisperNative
@@ -60,7 +61,8 @@ fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit
         snackbarHost = host,
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            TabRow(selectedTabIndex = tab) {
+            // Clear, so the tabs sit on the same background as the bar above (no dark band on Night Glow).
+            TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
                 listOf("Speech", "Summaries", "Settings").forEachIndexed { i, label ->
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
                 }
