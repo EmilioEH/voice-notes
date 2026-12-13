@@ -220,6 +220,7 @@ class ReadStore(context: Context) {
                     when (code) {
                         401, 403 -> "That site doesn't let apps read the page (error $code)."
                         404 -> "That page wasn't found (error 404)."
+                        429 -> "That site is busy and asked apps to wait. Try sharing it again in a few minutes."
                         else -> "The site answered with error $code."
                     },
                 )
