@@ -1,0 +1,23 @@
+
+com.emilioeh.voicenotes.e2e.ListenTest:
+Error in t20_shareLink_listenInFocusMode(com.emilioeh.voicenotes.e2e.ListenTest):
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 90000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:504)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:339)
+	at com.emilioeh.voicenotes.e2e.ListenTest.waitText(ListenTest.kt:85)
+	at com.emilioeh.voicenotes.e2e.ListenTest.t20_shareLink_listenInFocusMode(ListenTest.kt:133)
+
+
+Time: 106.176
+There was 1 failure:
+1) t20_shareLink_listenInFocusMode(com.emilioeh.voicenotes.e2e.ListenTest)
+androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 90000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:504)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:339)
+	at com.emilioeh.voicenotes.e2e.ListenTest.waitText(ListenTest.kt:85)
+	at com.emilioeh.voicenotes.e2e.ListenTest.t20_shareLink_listenInFocusMode(ListenTest.kt:133)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
