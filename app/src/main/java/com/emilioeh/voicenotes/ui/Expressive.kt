@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -76,8 +77,12 @@ fun RecordPill(recording: Boolean, elapsedMs: Long, onClick: () -> Unit, modifie
         shape = RoundedCornerShape(corner),
         color = bg,
         contentColor = fg,
-        shadowElevation = if (look.dark) 0.dp else 6.dp,
-        modifier = modifier.squish(source).heightIn(min = 72.dp).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+        // The shadow sits outside the size animation, which clips; drawn by the Surface it showed
+        // as a grey box behind the pill in the light look.
+        modifier = modifier.squish(source)
+            .shadow(if (look.dark) 0.dp else 6.dp, RoundedCornerShape(corner))
+            .heightIn(min = 72.dp)
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
     ) {
         Row(
             Modifier.padding(horizontal = if (recording) 24.dp else 32.dp, vertical = 20.dp),
