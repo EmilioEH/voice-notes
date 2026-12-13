@@ -104,21 +104,10 @@ object Library {
     )
 
     /** Pages, PDFs and books for the home list, with the same search, filters and order as recordings. */
-    fun reads(
-        reads: List<com.emilioeh.voicenotes.listen.Read>,
-        folders: List<Folder>,
-        folderId: String?,
-        query: ListQuery,
-    ): List<com.emilioeh.voicenotes.listen.Read> {
-        if (query.filters.any { it in recordingOnly }) return emptyList()
-        val ids = folders.map { it.id }.toSet()
-        val base = when {
-            folderId != null -> reads.filter { it.folderId == folderId }
-            query.narrowed -> reads
-            else -> reads.filter { it.folderId == null || it.folderId !in ids }
-        }
+    fun reads(reads: List<com.emilioeh.voicenotes.listen.Read>, folderId: String?, query: ListQuery): List<com.emilioeh.voicenotes.listen.Read> {
+        if (folderId != null || query.filters.any { it in recordingOnly }) return emptyList()
         val terms = query.text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
-        val out = base.filter { r ->
+        val out = reads.filter { r ->
             if (ListFilter.NOT_FINISHED in query.filters && r.sentences > 0 && r.position >= r.sentences - 1) return@filter false
             if (terms.isEmpty()) return@filter true
             val head = (r.title + " " + r.site).lowercase()

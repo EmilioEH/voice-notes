@@ -180,13 +180,6 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val url = reads.firstOrNull { it.id == id }?.url.orEmpty()
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf(false) }
-    if (moving) {
-        MoveToFolderDialog(vm, currentFolderId = reads.firstOrNull { it.id == id }?.folderId, onDismiss = { moving = false }) { target ->
-            moving = false
-            vm.moveReadToFolder(id, target)
-        }
-    }
     if (confirmDelete) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -233,7 +226,6 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                         runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
                                     })
                                 }
-                                DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
                                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmDelete = true }, modifier = Modifier.testTag("delete-read"))
                             }
                         }

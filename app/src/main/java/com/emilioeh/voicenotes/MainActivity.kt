@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
                 (!type.startsWith("audio/") && !type.startsWith("video/") &&
                     (name.endsWith(".pdf", true) || name.endsWith(".epub", true)))
         }
-        docs.forEach { vm.importDocument(it, folderId) }
+        docs.forEach { vm.importDocument(it) }
         if (media.isNotEmpty()) vm.importUris(media, folderId)
     }
 
