@@ -46,7 +46,7 @@ class LayoutTest {
     private val variants = listOf(
         Variant("light-folded", dark = false, size = null, density = null, font = 1f),
         Variant("dark-folded", dark = true, size = null, density = null, font = 1f),
-        Variant("dark-folded-bigtext", dark = true, size = null, density = 504, font = 1.3f),
+        Variant("dark-folded-bigtext", dark = true, size = "1080x1900", density = null, font = 1.3f),
         Variant("light-unfolded", dark = false, size = "1812x2176", density = null, font = 1f),
         Variant("dark-unfolded", dark = true, size = "1812x2176", density = null, font = 1f),
     )
@@ -87,7 +87,10 @@ class LayoutTest {
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         val problems = mutableListOf<String>()
         for (v in variants) {
-            runCatching { check(v, problems) }.onFailure { problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}" }
+            runCatching { check(v, problems) }.onFailure {
+                problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}"
+                runCatching { shot("zz-failed-${v.name}") }
+            }
             runCatching { scenario?.close() }
             reset()
             Thread.sleep(1_500)
@@ -101,7 +104,10 @@ class LayoutTest {
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         val problems = mutableListOf<String>()
         for (v in variants.filter { it.name != "dark-folded" }) {
-            runCatching { tour(v) }.onFailure { problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}" }
+            runCatching { tour(v) }.onFailure {
+                problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}"
+                runCatching { shot("zz-failed-${v.name}") }
+            }
             runCatching { scenario?.close() }
             reset()
             Thread.sleep(1_500)
