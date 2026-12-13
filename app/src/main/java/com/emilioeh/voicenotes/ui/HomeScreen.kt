@@ -1,5 +1,10 @@
 package com.emilioeh.voicenotes.ui
 
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -136,6 +141,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     var renameFolder by remember { mutableStateOf(false) }
     var deleteFolder by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<String?>(null) }
+    var movingRead by remember { mutableStateOf<String?>(null) }
+    var deletingRead by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<String?>(null) }
 
     val focus = remember { FocusRequester() }
@@ -174,8 +181,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     Box {
                         OverflowButton { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text(if (isHome) "New folder" else "New folder inside") }, onClick = { menu = false; newFolder = true })
                             if (isHome) {
-                                DropdownMenuItem(text = { Text("New folder") }, onClick = { menu = false; newFolder = true })
                                 if (vm.core.settings.current.notraUri != null) {
                                     DropdownMenuItem(text = { Text("Bring in Notra recordings") }, onClick = {
                                         menu = false
@@ -217,6 +224,13 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     SetupCard(hasWhisper, hasLlm) { tab -> vm.navigate(Screen.Models(tab)) }
                 }
             }
+            item(key = "crumb") {
+                FolderCrumb(
+                    path = remember(folders, folderId) { vm.core.folders.path(folderId) },
+                    onOpen = { vm.openFolder(it) },
+                    onNewFolder = { newFolder = true },
+                )
+            }
             item(key = "search") {
                 SearchControls(
                     query = query,
@@ -238,16 +252,20 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             }
 
 
-            val showFolders = isHome && !query.narrowed
-            if (showFolders && folders.isNotEmpty()) {
-                item(key = "folders-head") { SectionHead("Folders", action = "New folder") { newFolder = true } }
-                items(folders, key = { "f-" + it.id }) { f ->
-                    FolderRow(f, count = recordings.count { it.folderId == f.id }) { vm.navigate(Screen.FolderView(f.id)) }
+            val showFolders = !query.narrowed
+            val ids = folders.map { it.id }.toSet()
+            // The folders at this level: on home, those not inside another; in a folder, the ones inside it.
+            val here = folders.filter { if (isHome) it.parentId == null || it.parentId !in ids else it.parentId == folderId }
+            if (showFolders && here.isNotEmpty()) {
+                item(key = "folders-head") { SectionHead(if (isHome) "Folders" else "Folders inside", action = "New folder") { newFolder = true } }
+                items(here, key = { "f-" + it.id }) { f ->
+                    val count = recordings.count { it.folderId == f.id } + toListen.count { it.folderId == f.id } + folders.count { it.parentId == f.id }
+                    FolderRow(f, count = count) { vm.openFolder(f.id) }
                 }
             }
 
             val list = listItems
-            val reads = Library.reads(toListen, folderId, query)
+            val reads = Library.reads(toListen, folders, folderId, query)
             if (list != null) {
                 // Recordings and things to listen to share one list, in the chosen order.
                 val mixed: List<Any> = (list + reads).let { all ->
@@ -262,8 +280,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         SortOrder.NAME -> all.sortedBy { name(it) }
                     }
                 }
-                if (showFolders && folders.isNotEmpty() && mixed.isNotEmpty()) {
-                    item(key = "unfiled-head") { SectionHead("Not in a folder") }
+                if (showFolders && here.isNotEmpty() && mixed.isNotEmpty()) {
+                    item(key = "unfiled-head") { SectionHead(if (isHome) "Not in a folder" else "In ${folder?.name ?: "this folder"}") }
                 }
                 if (query.narrowed) {
                     item(key = "count") {
@@ -298,7 +316,16 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         }
                     }
                     if (any is com.emilioeh.voicenotes.listen.Read) {
-                        item(key = rowKey) { ReadRow(any) { vm.navigate(Screen.Focus(any.id)) } }
+                        item(key = rowKey) {
+                            ReadRow(
+                                any,
+                                showFolder = query.narrowed && isHome,
+                                folderName = folders.firstOrNull { it.id == any.folderId }?.name,
+                                onClick = { vm.navigate(Screen.Focus(any.id)) },
+                                onMove = { movingRead = any.id },
+                                onDelete = { deletingRead = any.id },
+                            )
+                        }
                         return@forEach
                     }
                     val entry = any as ListItem
@@ -329,15 +356,15 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     }
 
     if (pasteLink) {
-        PasteLinkDialog(onDismiss = { pasteLink = false }) { link -> pasteLink = false; vm.importLink(link) }
+        PasteLinkDialog(onDismiss = { pasteLink = false }) { link -> pasteLink = false; vm.importLink(link, folderId) }
     }
     if (pasteText) {
-        PasteTextDialog(onDismiss = { pasteText = false }) { text, title -> pasteText = false; vm.importText(text, title) }
+        PasteTextDialog(onDismiss = { pasteText = false }) { text, title -> pasteText = false; vm.importText(text, title, folderId) }
     }
     if (newFolder) {
         NameDialog(title = "New folder", initial = "", confirm = "Create", onDismiss = { newFolder = false }) { name ->
             newFolder = false
-            vm.createFolder(name)
+            vm.createFolder(name, folderId)
         }
     }
     if (renameFolder && folder != null) {
@@ -350,7 +377,10 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
         AlertDialog(
             onDismissRequest = { deleteFolder = false },
             title = { Text("Delete the folder ${folder.name}?") },
-            text = { Text("The recordings in it stay. They move to the home screen, out of any folder.") },
+            text = {
+                val up = vm.core.folders.get(folder.parentId)?.name
+                Text("Nothing in it is deleted. Its recordings, things to listen to and folders move up to ${up ?: "Home"}.")
+            },
             confirmButton = { TextButton(onClick = { deleteFolder = false; vm.deleteFolder(folder.id) }) { Text("Delete folder") } },
             dismissButton = { TextButton(onClick = { deleteFolder = false }) { Text("Cancel") } },
         )
@@ -364,6 +394,26 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             moving = null
             vm.moveToFolder(id, target)
         }
+    }
+    movingRead?.let { id ->
+        MoveToFolderDialog(
+            vm = vm,
+            currentFolderId = toListen.firstOrNull { it.id == id }?.folderId,
+            onDismiss = { movingRead = null },
+        ) { target ->
+            movingRead = null
+            vm.moveReadToFolder(id, target)
+        }
+    }
+    deletingRead?.let { id ->
+        val r = toListen.firstOrNull { it.id == id }
+        AlertDialog(
+            onDismissRequest = { deletingRead = null },
+            title = { Text("Delete ${r?.title ?: "this"}?") },
+            text = { Text("It goes from your list, with its moments. The original page or file isn't touched. Voice notes you recorded stay.") },
+            confirmButton = { TextButton(onClick = { deletingRead = null; vm.deleteRead(id) }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { deletingRead = null }) { Text("Cancel") } },
+        )
     }
     deleting?.let { id ->
         val title = recordings.firstOrNull { it.id == id }?.title ?: "this recording"
@@ -452,26 +502,88 @@ private fun SectionHead(text: String, action: String? = null, onAction: () -> Un
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ReadRow(r: com.emilioeh.voicenotes.listen.Read, onClick: () -> Unit) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconRes(R.drawable.ic_headphones, null)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val left = if (r.sentences > 0 && r.position > 0) " · ${(100 * r.position / r.sentences).coerceIn(1, 99)}% heard" else ""
-                Text(
-                    listOf(r.site, "${r.minutes} min").filter { it.isNotBlank() }.joinToString(" · ") + left,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+private fun ReadRow(
+    r: com.emilioeh.voicenotes.listen.Read,
+    showFolder: Boolean,
+    folderName: String?,
+    onClick: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Card(
+            modifier = Modifier.fillMaxWidth().clip(CardDefaults.shape)
+                .combinedClickable(onClick = onClick, onLongClick = { menu = true }).testTag("read-row"),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconRes(R.drawable.ic_headphones, null)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val left = if (r.sentences > 0 && r.position > 0) " · ${(100 * r.position / r.sentences).coerceIn(1, 99)}% heard" else ""
+                    Text(
+                        listOfNotNull(folderName?.takeIf { showFolder }, r.site, "${r.minutes} min").filter { it.isNotBlank() }.joinToString(" · ") + left,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; onMove() })
+            DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
+        }
+    }
+}
+
+/**
+ * Where you are, from Home down to this folder, each step tappable, and a button for a new folder
+ * here. On home it's the Home step alone.
+ */
+@Composable
+private fun FolderCrumb(path: List<Folder>, onOpen: (String?) -> Unit, onNewFolder: () -> Unit) {
+    val look = LocalLook.current
+    val scroll = rememberScrollState()
+    LaunchedEffect(path.size) { scroll.scrollTo(scroll.maxValue) }
+    Row(Modifier.fillMaxWidth().testTag("crumb"), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(scroll),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val steps = listOf<Folder?>(null) + path
+            steps.forEachIndexed { i, f ->
+                val last = i == steps.lastIndex
+                if (i > 0) Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 2.dp))
+                Surface(
+                    onClick = { if (!last) onOpen(f?.id) },
+                    shape = CircleShape,
+                    color = if (last) look.action.copy(alpha = 0.16f) else Color.Transparent,
+                    modifier = Modifier.testTag(if (f == null) "crumb-home" else "crumb-" + f.name),
+                ) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (f == null) {
+                            Icon(androidx.compose.material.icons.Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            f?.name ?: "Home",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (last) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+        TextButton(onClick = onNewFolder, modifier = Modifier.testTag("new-folder")) {
+            IconRes(R.drawable.ic_folder, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("New folder")
         }
     }
 }
@@ -663,19 +775,23 @@ fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: ()
         }
         return
     }
+    // Every folder by its full path, so a subfolder reads "Work › Clients".
+    val named = remember(folders) {
+        folders.map { f -> f.id to vm.core.folders.path(f.id).joinToString(" › ") { it.name } }.sortedBy { it.second.lowercase() }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move to folder") },
         text = {
-            Column(Modifier.fillMaxWidth()) {
-                folders.forEach { f ->
-                    TextButton(onClick = { onPick(f.id) }, modifier = Modifier.fillMaxWidth()) {
-                        Text((if (f.id == currentFolderId) "✓ " else "") + f.name, modifier = Modifier.fillMaxWidth())
-                    }
-                }
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 if (currentFolderId != null) {
                     TextButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Take out of the folder", modifier = Modifier.fillMaxWidth())
+                        Text("Home", modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                named.forEach { (id, name) ->
+                    TextButton(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth()) {
+                        Text((if (id == currentFolderId) "✓ " else "") + name, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 TextButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) {
