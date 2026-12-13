@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,8 +19,17 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 
-data class DownloadProgress(val downloaded: Long, val total: Long, val failed: String? = null) {
+data class DownloadProgress(
+    val downloaded: Long,
+    val total: Long,
+    val failed: String? = null,
+    /** What the download is waiting on, when it isn't moving (e.g. "Waiting for Wi-Fi"). */
+    val note: String? = null,
+) {
     val fraction: Float? get() = if (total > 0) downloaded.toFloat() / total else null
 }
 
@@ -33,6 +43,8 @@ class ModelManager(private val context: Context, private val settings: Settings)
     private val dm = context.getSystemService(DownloadManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var poller: Job? = null
+    /** Downloads the app runs itself (voice models), by model id. */
+    private val direct = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
     val baseDir: File = (context.getExternalFilesDir("models") ?: File(context.filesDir, "models")).apply { mkdirs() }
 
@@ -61,7 +73,8 @@ class ModelManager(private val context: Context, private val settings: Settings)
     private fun keyOf(m: ModelInfo, name: String) = "${m.id}::$name"
     private fun modelIdOf(key: String) = key.substringBefore("::")
     private fun fileOf(key: String, m: ModelInfo?) = key.substringAfter("::", "").ifEmpty { m?.file ?: "" }
-    private fun activeModelIds(): Set<String> = activeDownloads().keys.map { modelIdOf(it) }.toSet()
+    private fun activeModelIds(): Set<String> =
+        activeDownloads().keys.map { modelIdOf(it) }.toSet() + direct.filterValues { it.isActive }.keys
 
     fun byId(id: String?): ModelInfo? = id?.let { i -> _models.value.firstOrNull { it.id == i } }
 
@@ -73,7 +86,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
         val id = when (kind) {
             ModelKind.WHISPER -> settings.current.whisperModelId
             ModelKind.LLM -> settings.current.llmModelId
-            ModelKind.SPEAKER -> null
+            ModelKind.SPEAKER, ModelKind.VOICE -> null
         }
         return byId(id)?.takeIf { it.id in _installed.value } ?: installedOf(kind).firstOrNull()
     }
@@ -83,7 +96,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
             when (m.kind) {
                 ModelKind.WHISPER -> copy(whisperModelId = m.id)
                 ModelKind.LLM -> copy(llmModelId = m.id)
-                ModelKind.SPEAKER -> this
+                ModelKind.SPEAKER, ModelKind.VOICE -> this
             }
         }
     }
@@ -134,6 +147,10 @@ class ModelManager(private val context: Context, private val settings: Settings)
             return "Not enough free space for ${m.name}. It needs ${formatBytes(m.sizeBytes)}."
         }
         dir(m).mkdirs()
+        if (m.kind == ModelKind.VOICE) {
+            downloadDirect(m)
+            return null
+        }
         val map = activeDownloads().toMutableMap()
         for (name in m.allFiles) {
             if (target(m, name).exists()) continue
@@ -155,6 +172,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
     }
 
     fun cancelDownload(m: ModelInfo) {
+        direct.remove(m.id)?.cancel()
         val map = activeDownloads().toMutableMap()
         map.keys.filter { modelIdOf(it) == m.id }.forEach { k -> map.remove(k)?.let { dm.remove(it) } }
         saveActive(map)
@@ -170,7 +188,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
     fun delete(m: ModelInfo) {
         cancelDownload(m)
         m.allFiles.forEach { target(m, it).delete() }
-        if (m.subdir != null) dir(m).delete()
+        if (m.subdir != null) dir(m).deleteRecursively()
         refreshInstalled()
     }
 
@@ -201,6 +219,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
         val remaining = active.toMutableMap()
         val failures = mutableMapOf<String, String>()
         val doneBytes = mutableMapOf<String, Long>() // per model, bytes of files still downloading
+        val notes = mutableMapOf<String, String>()
         for ((key, downloadId) in active) {
             val modelId = modelIdOf(key)
             val m = byId(modelId)
@@ -230,7 +249,14 @@ class ModelManager(private val context: Context, private val settings: Settings)
                         dm.remove(downloadId)
                         failures[modelId] = failureText(reason)
                     }
-                    else -> doneBytes[modelId] = (doneBytes[modelId] ?: 0L) + done.coerceAtLeast(0)
+                    else -> {
+                        doneBytes[modelId] = (doneBytes[modelId] ?: 0L) + done.coerceAtLeast(0)
+                        val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        when (status) {
+                            DownloadManager.STATUS_PAUSED -> notes[modelId] = pausedText(reason)
+                            DownloadManager.STATUS_PENDING -> if (done <= 0) notes[modelId] = "Waiting for Android to start the download"
+                        }
+                    }
                 }
             }
         }
@@ -241,16 +267,137 @@ class ModelManager(private val context: Context, private val settings: Settings)
         }
         saveActive(remaining)
 
-        val progress = _downloads.value.filterValues { it.failed != null }.toMutableMap()
+        val progress = _downloads.value.filter { (id, p) -> p.failed != null || direct[id]?.isActive == true }.toMutableMap()
         val stillActive = remaining.keys.map { modelIdOf(it) }.toSet()
         for (modelId in stillActive) {
             val m = byId(modelId) ?: continue
             val finished = m.allFiles.sumOf { n -> target(m, n).takeIf { it.exists() }?.length() ?: 0L }
-            progress[modelId] = DownloadProgress(finished + (doneBytes[modelId] ?: 0L), m.sizeBytes)
+            progress[modelId] = DownloadProgress(finished + (doneBytes[modelId] ?: 0L), m.sizeBytes, note = notes[modelId])
         }
         failures.forEach { (id, msg) -> progress[id] = DownloadProgress(0, 0, msg) }
         _downloads.value = progress
         refreshInstalled()
+    }
+
+    private fun pausedText(reason: Int) = when (reason) {
+        DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Waiting for Wi-Fi. Android holds big downloads until you're on Wi-Fi."
+        DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Waiting for an internet connection"
+        DownloadManager.PAUSED_WAITING_TO_RETRY -> "The connection dropped. Android will retry by itself."
+        else -> "Paused by Android"
+    }
+
+    // ---------- downloads the app runs itself ----------
+
+    /**
+     * Downloads a model's files over HTTPS inside the app, resuming a partial file. Used for
+     * read-aloud voices, where Android's DownloadManager could sit at 0 with no reason shown
+     * (it can hold files over its mobile-data size limit for Wi-Fi without saying so).
+     */
+    private fun downloadDirect(m: ModelInfo) {
+        if (direct[m.id]?.isActive == true) return
+        _downloads.value = _downloads.value + (m.id to DownloadProgress(0, m.sizeBytes, note = "Connecting to Hugging Face…"))
+        val job = scope.launch {
+            try {
+                for (name in m.allFiles) {
+                    if (target(m, name).exists()) continue
+                    fetchFile(m, name)
+                }
+                _downloads.value = _downloads.value - m.id
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (direct.containsKey(m.id)) { // not cancelled
+                    _downloads.value = _downloads.value + (m.id to DownloadProgress(0, 0, failed = directFailureText(e)))
+                }
+            } finally {
+                direct.remove(m.id)
+                refreshInstalled()
+            }
+        }
+        direct[m.id] = job
+        refreshInstalled()
+    }
+
+    private class HttpFailure(val code: Int) : Exception("HTTP $code")
+
+    private suspend fun fetchFile(m: ModelInfo, name: String) {
+        val part = partFile(m, name)
+        part.parentFile?.mkdirs() // some files may sit in a subfolder
+        var url = URL(m.urlOf(name))
+        var conn: HttpURLConnection
+        var redirects = 0
+        while (true) {
+            val have = if (part.exists()) part.length() else 0L
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "VoiceNotes-Android")
+                if (have > 0) setRequestProperty("Range", "bytes=$have-")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location") ?: throw HttpFailure(code)
+                conn.disconnect()
+                if (++redirects > 8) throw HttpFailure(code)
+                url = URL(url, loc)
+                continue
+            }
+            if (code == 416 && have > 0) { // the part file is already complete
+                conn.disconnect()
+                break
+            }
+            if (code != 200 && code != 206) { conn.disconnect(); throw HttpFailure(code) }
+            val append = code == 206 && have > 0
+            val start = if (append) have else 0L
+            try {
+                conn.inputStream.use { input ->
+                    FileOutputStream(part, append).use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        var got = start
+                        var lastReport = 0L
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            got += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastReport > 300) {
+                                lastReport = now
+                                reportDirect(m, name, got)
+                            }
+                        }
+                    }
+                }
+            } finally {
+                conn.disconnect()
+            }
+            break
+        }
+        val t = target(m, name)
+        t.delete()
+        if (!part.renameTo(t)) throw java.io.IOException("Could not save $name")
+    }
+
+    private fun reportDirect(m: ModelInfo, current: String, currentBytes: Long) {
+        if (!direct.containsKey(m.id)) return
+        val finished = m.allFiles.filter { it != current }.sumOf { n -> target(m, n).takeIf { it.exists() }?.length() ?: 0L }
+        _downloads.value = _downloads.value + (m.id to DownloadProgress(finished + currentBytes, m.sizeBytes))
+    }
+
+    private fun directFailureText(e: Exception): String = when (e) {
+        is HttpFailure -> when (e.code) {
+            401, 403 -> "Hugging Face refused the download (error ${e.code})."
+            404 -> "The file wasn't found on Hugging Face (error 404)."
+            else -> "Hugging Face answered with error ${e.code}. Try again."
+        }
+        is java.net.UnknownHostException -> "No internet connection. Check Wi-Fi or mobile data, then try again."
+        is java.net.SocketTimeoutException -> "The connection timed out. Try again; it picks up where it stopped."
+        is java.io.IOException ->
+            if (freeBytes() < 50_000_000L) "The phone ran out of space."
+            else "The download stopped: ${e.message ?: e.javaClass.simpleName}. Try again; it picks up where it stopped."
+        else -> "The download failed: ${e.message ?: e.javaClass.simpleName}"
     }
 
     private fun failureText(reason: Int) = when (reason) {

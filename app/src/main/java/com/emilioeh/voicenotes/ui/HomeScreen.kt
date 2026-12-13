@@ -102,6 +102,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val notraBusy by vm.notraBusy.collectAsStateWithLifecycle()
     val recorder by RecordingService.state.collectAsStateWithLifecycle()
     val queries by vm.queries.collectAsStateWithLifecycle()
+    val toListen by vm.core.reads.reads.collectAsStateWithLifecycle()
+    val fetching by vm.fetching.collectAsStateWithLifecycle()
 
     val key = folderId ?: "home"
     val query = queries[key] ?: ListQuery()
@@ -199,7 +201,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (importing || notraBusy) item(key = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            if (importing || notraBusy || fetching) item(key = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (isHome && (!hasWhisper || !hasLlm)) {
                 item(key = "setup") {
                     SetupCard(hasWhisper, hasLlm) { tab -> vm.navigate(Screen.Models(tab)) }
@@ -223,6 +225,11 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         onTick = { l -> store.setTick(l.recording.id, l.item.key, true) },
                     )
                 }
+            }
+
+            if (isHome && !query.narrowed && toListen.isNotEmpty()) {
+                item(key = "listen-head") { SectionHead("To listen") }
+                items(toListen, key = { "r-" + it.id }) { r -> ReadRow(r) { vm.navigate(Screen.Reading(r.id)) } }
             }
 
             val showFolders = isHome && !query.narrowed
@@ -407,6 +414,30 @@ private fun SectionHead(text: String, action: String? = null, onAction: () -> Un
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
         if (action != null) TextButton(onClick = onAction) { Text(action) }
+    }
+}
+
+@Composable
+private fun ReadRow(r: com.emilioeh.voicenotes.listen.Read, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconRes(R.drawable.ic_headphones, null)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(r.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val left = if (r.sentences > 0 && r.position > 0) " · ${(100 * r.position / r.sentences).coerceIn(1, 99)}% heard" else ""
+                Text(
+                    listOf(r.site, "${r.minutes} min").filter { it.isNotBlank() }.joinToString(" · ") + left,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

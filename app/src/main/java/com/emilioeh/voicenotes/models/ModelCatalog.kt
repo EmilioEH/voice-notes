@@ -2,7 +2,7 @@ package com.emilioeh.voicenotes.models
 
 import org.json.JSONObject
 
-enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker") }
+enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice") }
 
 /** Which engine runs a speech model. */
 enum class SpeechEngine(val label: String) {
@@ -101,6 +101,17 @@ object ModelCatalog {
             extraFiles = listOf(SPEAKER_EMBEDDING),
             subdir = "speaker-labels",
             fileRepos = mapOf(SPEAKER_EMBEDDING to "csukuangfj/speaker-embedding-models"),
+        ),
+
+        // The read-aloud voice, run by llama.cpp's libmtmd (a backbone plus an mmproj with the
+        // voices and audio decoder). Downloaded inside the app when Listen first needs it.
+        ModelInfo(
+            "kokoro-82m", ModelKind.VOICE, "Kokoro",
+            "Small, fast and clear read-aloud voice. Many voices; speed control.",
+            "ggml-org/Kokoro-82M-GGUF", "Kokoro-82M-F32.gguf",
+            61_774_240L + 208_456_512L,
+            extraFiles = listOf("mmproj-Kokoro-82M-F16.gguf"),
+            subdir = "kokoro-82m",
         ),
 
         ModelInfo(

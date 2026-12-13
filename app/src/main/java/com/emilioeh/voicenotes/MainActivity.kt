@@ -134,10 +134,22 @@ class MainActivity : ComponentActivity() {
                 intent.getStringExtra(EXTRA_RECORDING_ID)?.let { vm.openRecording(it) }
                 return
             }
+            ACTION_OPEN_LISTEN -> {
+                vm.openListening()
+                return
+            }
             ACTION_NOTRA_IMPORT, UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                 vm.importFromNotra(pluggedIn = true)
                 return
             }
+        }
+        // A web page shared from a browser comes as text (a link), not a file.
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true &&
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) == null
+        ) {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (!text.isNullOrBlank()) vm.importShared(text, intent.getStringExtra(Intent.EXTRA_SUBJECT))
+            return
         }
         val uris: List<Uri> = when (intent.action) {
             Intent.ACTION_SEND ->
@@ -158,5 +170,6 @@ class MainActivity : ComponentActivity() {
         const val ACTION_SEARCH = "com.emilioeh.voicenotes.action.SEARCH"
         const val ACTION_OPEN_RECORDING = "com.emilioeh.voicenotes.action.OPEN_RECORDING"
         const val ACTION_NOTRA_IMPORT = "com.emilioeh.voicenotes.action.NOTRA_IMPORT"
+        const val ACTION_OPEN_LISTEN = "com.emilioeh.voicenotes.action.OPEN_LISTEN"
     }
 }

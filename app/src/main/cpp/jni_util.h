@@ -1,6 +1,7 @@
 #pragma once
 
 #include <jni.h>
+#include "ggml.h"
 #include <string>
 
 #ifdef __ANDROID__
@@ -28,3 +29,6 @@ size_t utf8_complete_prefix(const std::string & s);
 void install_native_logging();
 void set_native_log_file(const std::string & path);
 void native_note(const char * text);
+
+// Forwards ggml/llama/mtmd log lines to logcat and the native log file (warnings and errors).
+void native_log(enum ggml_log_level level, const char * text, void * user_data);

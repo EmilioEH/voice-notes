@@ -32,6 +32,12 @@ class VoiceNotesApp : Application() {
     lateinit var mirror: com.emilioeh.voicenotes.storage.StorageMirror
         private set
 
+    /** Web pages saved to listen to. */
+    val reads by lazy { com.emilioeh.voicenotes.listen.ReadStore(this) }
+
+    /** Reads a saved page aloud with Kokoro. */
+    val listener by lazy { com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads) }
+
     /** The Notra was plugged in while the app is open: the screen brings in new recordings. */
     val notraConnected = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

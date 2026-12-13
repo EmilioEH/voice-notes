@@ -46,6 +46,9 @@ set(LLAMA_BUILD_SERVER    OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_APP       OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL         OFF CACHE BOOL "" FORCE)
 set(LLAMA_ALL_WARNINGS    OFF CACHE BOOL "" FORCE)
+# libmtmd runs the read-aloud voice (Kokoro).
+set(LLAMA_BUILD_MTMD      ON  CACHE BOOL "" FORCE)
+set(MTMD_VIDEO            OFF CACHE BOOL "" FORCE)
 
 set(WHISPER_BUILD_TESTS    OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -63,9 +66,10 @@ FetchContent_MakeAvailable(whisper)
 add_library(voicenotes SHARED
     jni_util.cpp
     whisper_jni.cpp
-    llama_jni.cpp)
+    llama_jni.cpp
+    tts_jni.cpp)
 
-target_link_libraries(voicenotes PRIVATE whisper llama llama-common)
+target_link_libraries(voicenotes PRIVATE whisper llama llama-common mtmd)
 
 if (ANDROID)
     find_library(log-lib log)

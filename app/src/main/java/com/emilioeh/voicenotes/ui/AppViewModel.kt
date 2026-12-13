@@ -31,6 +31,10 @@ sealed class Screen {
     data object Runs : Screen()
     data class FolderView(val id: String) : Screen()
     data object Storage : Screen()
+    /** A web page saved to listen to, as a clean reading page. */
+    data class Reading(val id: String) : Screen()
+    /** Focus mode: listening to a saved page with big controls. */
+    data class Focus(val id: String) : Screen()
 }
 
 /** What the screen hands to the activity: things that need Android's own pickers or permissions. */
@@ -72,6 +76,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openSearch() {
         _stack.value = listOf(Screen.Home)
         focusSearch.value = true
+    }
+
+    // ---- listening ----
+
+    private val _fetching = MutableStateFlow(false)
+    /** A shared link is being fetched and cleaned. */
+    val fetching: StateFlow<Boolean> = _fetching.asStateFlow()
+
+    /** A link or text shared from another app (for example Chrome): save it as a page to listen to. */
+    fun importShared(text: String, subject: String?) {
+        viewModelScope.launch {
+            _fetching.value = true
+            message("Getting the page ready to listen…")
+            val r = runCatching { withContext(Dispatchers.IO) { core.reads.addFromShare(text, subject) } }
+            _fetching.value = false
+            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
+                .onFailure { message(it.message ?: "Couldn't open that page.") }
+        }
+    }
+
+    fun deleteRead(id: String) {
+        if (core.listener.state.value.readId == id) core.listener.close()
+        core.reads.delete(id)
+        _stack.value = _stack.value.filterNot { (it is Screen.Reading && it.id == id) || (it is Screen.Focus && it.id == id) }
+            .ifEmpty { listOf(Screen.Home) }
+    }
+
+    /** Opens what's being listened to now (from the notification). */
+    fun openListening() {
+        val id = core.listener.state.value.readId ?: return
+        if (_stack.value.lastOrNull() == Screen.Focus(id)) return
+        _stack.value = listOf(Screen.Home, Screen.Reading(id), Screen.Focus(id))
     }
 
     fun openRecording(id: String) {
