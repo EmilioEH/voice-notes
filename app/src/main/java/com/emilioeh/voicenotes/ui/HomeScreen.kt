@@ -3,7 +3,6 @@ package com.emilioeh.voicenotes.ui
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
