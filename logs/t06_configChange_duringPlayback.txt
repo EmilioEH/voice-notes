@@ -1,0 +1,24 @@
+
+com.emilioeh.voicenotes.e2e.MainFlowsTest:s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+
+Error in t06_configChange_duringPlayback(com.emilioeh.voicenotes.e2e.MainFlowsTest):
+java.lang.AssertionError: Problems: [rotating stopped playback, rotating moved playback back to 0ms (was 1000ms)]
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.emilioeh.voicenotes.e2e.MainFlowsTest.t06_configChange_duringPlayback(MainFlowsTest.kt:345)
+
+
+Time: 22.554
+There was 1 failure:
+1) t06_configChange_duringPlayback(com.emilioeh.voicenotes.e2e.MainFlowsTest)
+java.lang.AssertionError: Problems: [rotating stopped playback, rotating moved playback back to 0ms (was 1000ms)]
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.emilioeh.voicenotes.e2e.MainFlowsTest.t06_configChange_duringPlayback(MainFlowsTest.kt:345)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
