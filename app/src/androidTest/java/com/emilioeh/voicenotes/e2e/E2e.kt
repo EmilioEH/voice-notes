@@ -79,6 +79,7 @@ object E2e {
         val store = app.store
         store.recordings.value.forEach { store.delete(it.id) }
         app.folders.folders.value.forEach { app.folders.delete(it.id) }
+        app.reads.reads.value.forEach { app.reads.delete(it.id) }
         app.settings.update { copy(autoProcess = true) }
     }
 
