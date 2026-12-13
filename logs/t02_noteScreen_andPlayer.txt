@@ -1,0 +1,24 @@
+
+com.emilioeh.voicenotes.e2e.MainFlowsTest:s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+
+Error in t02_noteScreen_andPlayer(com.emilioeh.voicenotes.e2e.MainFlowsTest):
+java.lang.AssertionError: Problems: [tapping the 0:12 mark jumps there (at 1000 ms)]
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.emilioeh.voicenotes.e2e.MainFlowsTest.t02_noteScreen_andPlayer(MainFlowsTest.kt:188)
+
+
+Time: 23.661
+There was 1 failure:
+1) t02_noteScreen_andPlayer(com.emilioeh.voicenotes.e2e.MainFlowsTest)
+java.lang.AssertionError: Problems: [tapping the 0:12 mark jumps there (at 1000 ms)]
+	at org.junit.Assert.fail(Assert.java:89)
+	at org.junit.Assert.assertTrue(Assert.java:42)
+	at com.emilioeh.voicenotes.e2e.MainFlowsTest.t02_noteScreen_andPlayer(MainFlowsTest.kt:188)
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
