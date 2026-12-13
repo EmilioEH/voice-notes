@@ -39,9 +39,15 @@ for t in $TESTS; do
     done
   fi
   start=$(date +%s)
-  timeout 2400 adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
+  timeout "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
   secs=$(( $(date +%s) - start ))
   adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
+  # A test that ran out of time: note where the app's main thread was.
+  if [ "$secs" -ge "${E2E_TEST_TIMEOUT:-2400}" ]; then
+    pid=$(adb shell pidof $PKG | tr -d '\r')
+    [ -n "$pid" ] && adb shell "kill -3 $pid" && sleep 5 && adb shell "cat /data/anr/traces.txt 2>/dev/null || ls /data/anr" > "$OUT/logcat/$name-threads.txt" 2>&1
+    adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
+  fi
   cat "$OUT/logs/$name.txt"
   if grep -q "^OK (1 test)" "$OUT/logs/$name.txt"; then
     result="pass"; why=""

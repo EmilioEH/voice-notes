@@ -11,6 +11,10 @@ on:
         description: "Tests to run, space separated (e.g. MainFlowsTest#t02_noteScreen_andPlayer). Empty runs all."
         required: false
         default: ""
+      timeout:
+        description: "Seconds each test may run before it's stopped (default 2400)."
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -72,6 +76,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           E2E_TESTS: ${{ github.event.inputs.tests }}
+          E2E_TEST_TIMEOUT: ${{ github.event.inputs.timeout }}
         with:
           api-level: 34
           target: google_apis
