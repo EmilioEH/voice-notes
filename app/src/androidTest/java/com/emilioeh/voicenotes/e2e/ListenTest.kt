@@ -68,7 +68,7 @@ class ListenTest {
 
     /** What the reading threads are doing, and the end of the engine log, for when something hangs. */
     private fun diagnose() {
-        Thread.getAllStackTraces().filterKeys { it.name.startsWith("listen") }.forEach { (t, st) ->
+        Thread.getAllStackTraces().filterKeys { it.name.startsWith("listen") || it.name == "main" }.forEach { (t, st) ->
             log("thread ${t.name} ${t.state}: " + st.take(12).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         }
         val diag = java.io.File(app.filesDir, "diag")

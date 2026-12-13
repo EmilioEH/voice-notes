@@ -233,6 +233,7 @@ private fun Controls(vm: AppViewModel, s: ListenState) {
 
     val status = when {
         s.error != null -> s.error
+        s.preparing -> "Getting the page ready to read…"
         s.loadingVoice -> "Getting the voice ready…"
         s.playing && s.waiting -> "Making the next sentence…"
         else -> null

@@ -20,12 +20,15 @@ object VoiceScript {
         val summary: String get() = "${tone.label} · ${pace.label} · ${pause.label} pause"
     }
 
+    private val paragraphRx = Regex("""\n\s*\n|\n""")
+    private val sentenceRx = Regex("""(?<=[.!?…]["”’)]?)\s+(?=["“‘(]?[A-Z0-9])""")
+
     /** Sentences of the passage, with a paragraph break kept as a longer pause. */
     fun sentences(text: String): List<Pair<String, Boolean>> {
         val out = mutableListOf<Pair<String, Boolean>>()
-        val paragraphs = text.trim().split(Regex("""\n\s*\n|\n""")).map { it.trim() }.filter { it.isNotEmpty() }
+        val paragraphs = text.trim().split(paragraphRx).map { it.trim() }.filter { it.isNotEmpty() }
         for (p in paragraphs) {
-            val ss = Regex("""(?<=[.!?…]["”’)]?)\s+(?=["“‘(]?[A-Z0-9])""").split(p).map { it.trim() }.filter { it.isNotEmpty() }
+            val ss = sentenceRx.split(p).map { it.trim() }.filter { it.isNotEmpty() }
             ss.forEachIndexed { i, s -> out += s to (i == ss.lastIndex) }
         }
         return out

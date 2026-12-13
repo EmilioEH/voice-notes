@@ -13,6 +13,7 @@ import com.emilioeh.voicenotes.diag.CrashReporter
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.models.ModelManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -49,6 +51,8 @@ data class ListenState(
     /** Download progress of Kokoro, 0 to 1, while it downloads. */
     val downloading: Float? = null,
     val loadingVoice: Boolean = false,
+    /** The page's text is being turned into sentences to say. */
+    val preparing: Boolean = false,
     val voices: List<String> = emptyList(),
     val voice: String = DEFAULT_VOICE,
     val speed: Float = 1f,
@@ -116,25 +120,38 @@ class Listener(
     // ---------------- opening a page ----------------
 
     /** Opens [readId] for listening (does nothing if it's already open). */
-    fun open(readId: String) {
+    @Volatile private var opening: String? = null
+    @Volatile private var loadedVoices: List<String> = emptyList()
+
+    /** Opens a saved page for listening. The text is prepared off the main thread: a long page takes a while. */
+    suspend fun open(readId: String) {
         if (_state.value.readId == readId) return
-        val r = reads.get(readId) ?: return
+        val r = reads.get(readId) ?: run { note("open: no saved page $readId"); return }
         close()
-        cacheRoot.deleteRecursively()
-        val ps = mutableListOf<Pair<String, Boolean>>()
-        for (b in r.blocks) {
-            val spoken = Speakable.speak(b.text)
-            if (spoken.isBlank()) continue
-            if (b.heading) ps += (spoken.trimEnd('.', ':') + ".") to true
-            else ps += VoiceScript.sentences(spoken)
+        opening = readId
+        _state.value = ListenState(title = r.title, preparing = true, voices = loadedVoices)
+        val t0 = System.currentTimeMillis()
+        val ps = withContext(Dispatchers.Default) {
+            cacheRoot.deleteRecursively()
+            val out = mutableListOf<Pair<String, Boolean>>()
+            for (b in r.blocks) {
+                val spoken = Speakable.speak(b.text)
+                if (spoken.isBlank()) continue
+                if (b.heading) out += (spoken.trimEnd('.', ':') + ".") to true
+                else out += VoiceScript.sentences(spoken)
+            }
+            out
         }
+        if (opening != readId) return
+        opening = null
+        note("prepared ${r.blocks.size} blocks into ${ps.size} sentences in ${System.currentTimeMillis() - t0} ms")
         pairs = ps
         cursor = r.position.coerceIn(0, maxOf(0, ps.size - 1))
         val installed = kokoro?.let { it.id in models.installed.value } == true
         _state.value = ListenState(
             readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
             needsVoice = !installed, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
-            speed = prefs.getFloat(PREF_SPEED, 1f),
+            speed = prefs.getFloat(PREF_SPEED, 1f), voices = loadedVoices,
         )
         reads.setPosition(r.id, cursor, ps.size)
         if (installed) loadVoice()
@@ -177,6 +194,7 @@ class Listener(
             voiceHandle = h
             sampleRate = TtsNative.nativeSampleRate(h)
             val voices = TtsNative.nativeVoices(h).toList()
+            loadedVoices = voices
             _state.update { s ->
                 s.copy(
                     loadingVoice = false, voices = voices,
@@ -250,6 +268,7 @@ class Listener(
 
     /** Stops listening and frees the models (the page stays saved). */
     fun close() {
+        opening = null
         player?.stop()
         player = null
         genJob?.cancel(); genJob = null

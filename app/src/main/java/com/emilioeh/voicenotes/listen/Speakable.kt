@@ -94,19 +94,46 @@ object Speakable {
 
     private const val NUM = "\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?"
 
+    // Patterns are built once: compiling them for every paragraph is slow on a phone.
+    private val abbreviationRules = abbreviations.map { (a, b) ->
+        Triple(
+            if (a in sentenceEnders) Regex("(?<![\\w.])" + Regex.escape(a) + "(?=\\s*$|\\s+[A-Z])") else null,
+            Regex("(?<![\\w.])" + Regex.escape(a) + "(?=\\W)"),
+            b,
+        )
+    }
+    private val moneyRx = Regex("([$€£])\\s?($NUM)(\\s+(?:thousand|million|billion|trillion)|(?:k|K|m|M|bn|b|B|tn)\\b)?")
+    private val percentRangeRx = Regex("($NUM)\\s?[–-]\\s?($NUM)\\s?%")
+    private val percentRx = Regex("($NUM)\\s?%")
+    private val ordinalRx = Regex("\\b(\\d+)(st|nd|rd|th)\\b")
+    private val decadeRx = Regex("\\b(1[5-9]\\d0|20[0-9]0)s\\b")
+    private val yearRangeRx = Regex("\\b(1[5-9]\\d\\d|20\\d\\d)\\s?[–-]\\s?(1[5-9]\\d\\d|20\\d\\d)\\b")
+    private val yearRx = Regex("(?<![\\d.,])(1[5-9]\\d\\d|20\\d\\d)(?![\\d.,]\\d)")
+    private val timeRx = Regex("\\b(\\d{1,2}):(\\d{2})\\b")
+    private val rangeRx = Regex("(?<![\\w.])($NUM)\\s?[–—-]\\s?($NUM)(?![\\w.]\\d)")
+    private val unitRx = Regex("($NUM)\\s?(${units.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }})(?![\\w°])")
+    private val plainNumberRx = Regex("(?<![\\w.])($NUM)(?![\\w])")
+    private val dashRx = Regex("\\s*[–—]\\s*")
+    private val symbolRx = Regex("[*#_~^|<>{}\\[\\]\"“”]")
+    private val parenRx = Regex("\\(([^)]*)\\)")
+    private val doubleCommaRx = Regex(",\\s*,")
+    private val commaStopRx = Regex(",\\s*([.!?])")
+    private val spacesRx = Regex("\\s+")
+    private val spaceBeforeRx = Regex(" ([,.;:!?])")
+
     fun speak(input: String): String {
         var s = " " + input + " "
-        for ((a, b) in abbreviations) {
+        for ((end, any, b) in abbreviationRules) {
             // At the end of a sentence the abbreviation's dot is also the full stop: keep one.
-            if (a in sentenceEnders) s = s.replace(Regex("(?<![\\w.])" + Regex.escape(a) + "(?=\\s*$|\\s+[A-Z])"), "$b.")
-            s = s.replace(Regex("(?<![\\w.])" + Regex.escape(a) + "(?=\\W)"), b)
+            if (end != null) s = s.replace(end, "$b.")
+            s = s.replace(any, b)
         }
         s = s.replace("&", " and ").replace("…", "...")
 
         // Money: $12, $3.50, $1.2 million, €40, £5
         val currencies = mapOf('$' to ("dollar" to "cent"), '€' to ("euro" to "cent"), '£' to ("pound" to "penny"))
         val short = mapOf("k" to "thousand", "K" to "thousand", "m" to "million", "M" to "million", "bn" to "billion", "b" to "billion", "B" to "billion", "tn" to "trillion")
-        s = Regex("([$€£])\\s?($NUM)(\\s+(?:thousand|million|billion|trillion)|(?:k|K|m|M|bn|b|B|tn)\\b)?").replace(s) { m ->
+        s = moneyRx.replace(s) { m ->
             val (unit, sub) = currencies.getValue(m.groupValues[1][0])
             val amount = m.groupValues[2].replace(",", "")
             val scale = m.groupValues[3].let { short[it]?.let { w -> " $w" } ?: it }
@@ -122,47 +149,46 @@ object Speakable {
             }
         }
         // Percentages and ranges of them: 25%, 10-20%
-        s = Regex("($NUM)\\s?[–-]\\s?($NUM)\\s?%").replace(s) { "${decimal(it.groupValues[1])} to ${decimal(it.groupValues[2])} percent" }
-        s = Regex("($NUM)\\s?%").replace(s) { "${decimal(it.groupValues[1])} percent" }
+        s = percentRangeRx.replace(s) { "${decimal(it.groupValues[1])} to ${decimal(it.groupValues[2])} percent" }
+        s = percentRx.replace(s) { "${decimal(it.groupValues[1])} percent" }
         // Ordinals: 1st, 22nd, 103rd, 4th
-        s = Regex("\\b(\\d+)(st|nd|rd|th)\\b").replace(s) { ordinal(it.groupValues[1].toLong()) }
+        s = ordinalRx.replace(s) { ordinal(it.groupValues[1].toLong()) }
         // Decades: 1990s, '90s
-        s = Regex("\\b(1[5-9]\\d0|20[0-9]0)s\\b").replace(s) { m ->
+        s = decadeRx.replace(s) { m ->
             val w = year(m.groupValues[1].toInt())
             if (w.endsWith("y")) w.dropLast(1) + "ies" else w + "s"
         }
         // Year ranges and years: 1990-1995, in 2026
-        s = Regex("\\b(1[5-9]\\d\\d|20\\d\\d)\\s?[–-]\\s?(1[5-9]\\d\\d|20\\d\\d)\\b").replace(s) { "${year(it.groupValues[1].toInt())} to ${year(it.groupValues[2].toInt())}" }
-        s = Regex("(?<![\\d.,])(1[5-9]\\d\\d|20\\d\\d)(?![\\d.,]\\d)").replace(s) { year(it.groupValues[1].toInt()) }
+        s = yearRangeRx.replace(s) { "${year(it.groupValues[1].toInt())} to ${year(it.groupValues[2].toInt())}" }
+        s = yearRx.replace(s) { year(it.groupValues[1].toInt()) }
         // Times: 9:30, 14:05
-        s = Regex("\\b(\\d{1,2}):(\\d{2})\\b").replace(s) { m ->
+        s = timeRx.replace(s) { m ->
             val h = m.groupValues[1].toLong(); val mm = m.groupValues[2].toLong()
             number(h) + when { mm == 0L -> " o'clock"; mm < 10 -> " oh " + number(mm); else -> " " + number(mm) }
         }
         // Number ranges: 10-20 -> ten to twenty
-        s = Regex("(?<![\\w.])($NUM)\\s?[–—-]\\s?($NUM)(?![\\w.]\\d)").replace(s) { "${decimal(it.groupValues[1])} to ${decimal(it.groupValues[2])}" }
+        s = rangeRx.replace(s) { "${decimal(it.groupValues[1])} to ${decimal(it.groupValues[2])}" }
         // Numbers with units: 5 km, 3.2kg, 40°C, 2x
-        val unitAlt = units.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
-        s = Regex("($NUM)\\s?($unitAlt)(?![\\w°])").replace(s) { m ->
+        s = unitRx.replace(s) { m ->
             val n = m.groupValues[1]
             val u = units.getValue(m.groupValues[2])
             val one = n == "1"
             "${decimal(n)} " + if (one && u.endsWith("s") && !u.endsWith("ss")) singular(u) else u
         }
         // Remaining plain numbers
-        s = Regex("(?<![\\w.])($NUM)(?![\\w])").replace(s) { decimal(it.groupValues[1]) }
+        s = plainNumberRx.replace(s) { decimal(it.groupValues[1]) }
 
         // Symbols a voice reads badly.
-        s = s.replace(Regex("\\s*[–—]\\s*"), ", ")
+        s = s.replace(dashRx, ", ")
             .replace("/", " or ")
             .replace("+", " plus ")
             .replace("=", " equals ")
-            .replace(Regex("[*#_~^|<>{}\\[\\]\"“”]"), " ")
-            .replace(Regex("\\(([^)]*)\\)"), ", $1,")
-            .replace(Regex(",\\s*,"), ",")
-            .replace(Regex(",\\s*([.!?])"), "$1")
-            .replace(Regex("\\s+"), " ")
-            .replace(Regex(" ([,.;:!?])"), "$1")
+            .replace(symbolRx, " ")
+            .replace(parenRx, ", $1,")
+            .replace(doubleCommaRx, ",")
+            .replace(commaStopRx, "$1")
+            .replace(spacesRx, " ")
+            .replace(spaceBeforeRx, "$1")
         return s.trim()
     }
 
