@@ -57,6 +57,7 @@ data class Read(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("url", url).put("title", title).put("site", site).put("createdAt", createdAt)
         .put("position", position).put("sentences", sentences)
+        .apply { if (moments.isNotEmpty()) put("moments", JSONArray().apply { moments.forEach { put(it.toJson()) } }) }
         .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
     companion object {
