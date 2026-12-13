@@ -31,7 +31,20 @@ class MainActivity : ComponentActivity() {
     private var pendingAction: String? = null
 
     private val pickAudio = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        vm.importUris(uris, pendingFolderId)
+        importFiles(uris, pendingFolderId)
+    }
+
+    /** PDF and EPUB files go to To listen; audio and video become recordings. */
+    private fun importFiles(uris: List<Uri>, folderId: String?) {
+        val (docs, media) = uris.partition { uri ->
+            val type = runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty()
+            val name = uri.lastPathSegment.orEmpty()
+            type == "application/pdf" || type == "application/epub+zip" ||
+                (!type.startsWith("audio/") && !type.startsWith("video/") &&
+                    (name.endsWith(".pdf", true) || name.endsWith(".epub", true)))
+        }
+        docs.forEach { vm.importDocument(it) }
+        if (media.isNotEmpty()) vm.importUris(media, folderId)
     }
 
     private val pickStorageFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -69,7 +82,7 @@ class MainActivity : ComponentActivity() {
                     onRecord = ::requestRecord,
                     onImport = { folderId ->
                         pendingFolderId = folderId
-                        pickAudio.launch(arrayOf("audio/*", "video/*"))
+                        pickAudio.launch(IMPORT_TYPES)
                     },
                     pickStorageFolder = { pickStorageFolder.launch(null) },
                     pickNotraFolder = { pickNotraFolder.launch(null) },
@@ -86,7 +99,7 @@ class MainActivity : ComponentActivity() {
             ACTION_RECORD -> requestRecord(null)
             ACTION_IMPORT -> {
                 pendingFolderId = null
-                pickAudio.launch(arrayOf("audio/*", "video/*"))
+                pickAudio.launch(IMPORT_TYPES)
             }
         }
     }
@@ -159,10 +172,13 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             else -> emptyList()
         }
-        if (uris.isNotEmpty()) vm.importUris(uris, null)
+        if (uris.isNotEmpty()) importFiles(uris, null)
     }
 
     companion object {
+        /** What the import picker offers: recordings, and PDF or EPUB files to listen to. */
+        val IMPORT_TYPES = arrayOf("audio/*", "video/*", "application/pdf", "application/epub+zip")
+
         const val EXTRA_OPEN_RECORDER = "open_recorder"
         const val EXTRA_RECORDING_ID = "recording_id"
         const val ACTION_RECORD = "com.emilioeh.voicenotes.action.RECORD"

@@ -1,6 +1,8 @@
 package com.emilioeh.voicenotes.listen
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +14,29 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A page saved for listening. */
+/** A passage marked while listening, maybe with a voice note recorded about it. */
+data class Moment(
+    val id: String,
+    /** Sentence the listener was on. */
+    val sentence: Int,
+    /** The paragraph it belongs to, as read. */
+    val text: String,
+    val at: Long,
+    /** The recording made about this passage, if any. */
+    val noteId: String? = null,
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("s", sentence).put("t", text).put("at", at)
+        .apply { if (noteId != null) put("note", noteId) }
+
+    companion object {
+        fun fromJson(o: JSONObject) = Moment(
+            o.getString("id"), o.optInt("s"), o.optString("t"), o.optLong("at"),
+            o.optString("note").ifBlank { null },
+        )
+    }
+}
+
+/** A page, PDF or book saved for listening. */
 data class Read(
     val id: String,
     val url: String,
@@ -24,6 +48,7 @@ data class Read(
     val position: Int = 0,
     /** Sentences in total, once it has been opened for listening. */
     val sentences: Int = 0,
+    val moments: List<Moment> = emptyList(),
 ) {
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }
     /** About how long it reads, at a narrator's 150 words a minute. */
@@ -42,6 +67,7 @@ data class Read(
                 site = o.optString("site"), createdAt = o.getLong("createdAt"),
                 blocks = (0 until arr.length()).map { arr.getJSONObject(it).let { b -> Block(b.getString("t"), b.optBoolean("h")) } },
                 position = o.optInt("position"), sentences = o.optInt("sentences"),
+                moments = o.optJSONArray("moments")?.let { m -> (0 until m.length()).map { Moment.fromJson(m.getJSONObject(it)) } }.orEmpty(),
             )
         }
     }
@@ -49,6 +75,10 @@ data class Read(
 
 /** Pages saved for listening, one JSON file each, kept on the phone. */
 class ReadStore(context: Context) {
+    private companion object {
+        const val MAX_FILE = 150L * 1024 * 1024
+    }
+    private val appContext = context.applicationContext
     private val dir = File(context.filesDir, "reads").apply { mkdirs() }
     private val _reads = MutableStateFlow<List<Read>>(emptyList())
     val reads: StateFlow<List<Read>> = _reads.asStateFlow()
@@ -82,30 +112,94 @@ class ReadStore(context: Context) {
         _reads.value = _reads.value.filter { it.id != id }
     }
 
+    @Synchronized
+    fun addMoment(readId: String, m: Moment) {
+        val r = get(readId) ?: return
+        save(r.copy(moments = r.moments + m))
+    }
+
+    @Synchronized
+    fun setMomentNote(readId: String, momentId: String, noteId: String) {
+        val r = get(readId) ?: return
+        save(r.copy(moments = r.moments.map { if (it.id == momentId) it.copy(noteId = noteId) else it }))
+    }
+
+    @Synchronized
+    fun deleteMoment(readId: String, momentId: String) {
+        val r = get(readId) ?: return
+        save(r.copy(moments = r.moments.filter { it.id != momentId }))
+    }
+
+    /** Saves a PDF or EPUB file the user picked or shared. */
+    suspend fun addDocument(uri: Uri): Read = withContext(Dispatchers.IO) {
+        val cr = appContext.contentResolver
+        val name = runCatching {
+            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull() ?: uri.lastPathSegment
+        val bytes = (cr.openInputStream(uri) ?: throw IllegalStateException("That file couldn't be opened.")).use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                if (out.size() > MAX_FILE) throw IllegalStateException("That file is too big to read (over 150 MB).")
+            }
+            out.toByteArray()
+        }
+        saveArticle("", document(bytes, cr.getType(uri), name))
+    }
+
+    private fun document(bytes: ByteArray, mime: String?, name: String?): Article =
+        when (Documents.kindOf(bytes.copyOf(minOf(bytes.size, 8)), mime, name)) {
+            Documents.Kind.PDF -> {
+                val (pages, info) = PdfText.read(appContext, bytes)
+                Documents.pdf(pages, info, Documents.titleFromName(name))
+            }
+            Documents.Kind.EPUB -> Documents.epub(bytes, Documents.titleFromName(name))
+            null -> throw IllegalStateException("Only web pages, PDF and EPUB files can be read aloud.")
+        }
+
+    private fun saveArticle(url: String, article: Article): Read {
+        if (article.blocks.isEmpty()) throw IllegalStateException("No text was found to read.")
+        val r = Read(
+            id = "r" + System.currentTimeMillis().toString(36),
+            url = url, title = article.title, site = article.site,
+            createdAt = System.currentTimeMillis(), blocks = article.blocks,
+        )
+        save(r)
+        return r
+    }
+
     /**
      * Fetches the page at [url] and saves its cleaned article. [shared] is the text that came with
      * the link (a page title, or the text itself when no link was shared). Returns the saved read.
      */
     suspend fun addFromShare(shared: String, subject: String?): Read = withContext(Dispatchers.IO) {
         val url = Regex("https?://\\S+").find(shared)?.value?.trimEnd(')', ']', '.', ',', '"', '\'')
-        val article = if (url != null) {
-            val html = fetch(url)
-            ArticleText.extract(html.first, html.second)
-        } else {
-            ArticleText.fromPlainText(shared, subject?.takeIf { it.isNotBlank() })
+        if (url == null) return@withContext saveArticle("", ArticleText.fromPlainText(shared, subject?.takeIf { it.isNotBlank() }))
+        val page = fetch(url)
+        val name = page.url.substringBefore('?').substringAfterLast('/')
+        val article = when {
+            Documents.kindOf(page.bytes.copyOf(minOf(page.bytes.size, 8)), page.type, name) != null &&
+                !page.type.contains("html") -> document(page.bytes, page.type.substringBefore(';').trim(), name)
+            else -> {
+                val charset = Regex("charset=([\\w-]+)").find(page.type)?.groupValues?.get(1) ?: "UTF-8"
+                val html = String(page.bytes, runCatching { charset(charset) }.getOrDefault(Charsets.UTF_8))
+                ArticleText.extract(html, page.url).also {
+                    if (it.blocks.isEmpty()) throw IllegalStateException("No article text was found on that page.")
+                }
+            }
         }
-        if (article.blocks.isEmpty()) throw IllegalStateException("No article text was found on that page.")
-        val r = Read(
-            id = "r" + System.currentTimeMillis().toString(36),
-            url = url ?: "", title = article.title, site = article.site,
-            createdAt = System.currentTimeMillis(), blocks = article.blocks,
-        )
-        save(r)
-        r
+        saveArticle(page.url, article)
     }
 
-    /** The page's HTML and its final address after redirects. */
-    private fun fetch(start: String): Pair<String, String> {
+    private class Fetched(val bytes: ByteArray, val type: String, val url: String)
+
+    /** The page or file at [start], its content type and its final address after redirects. */
+    private fun fetch(start: String): Fetched {
         var url = URL(start)
         repeat(8) {
             val c = (url.openConnection() as HttpURLConnection).apply {
@@ -113,7 +207,7 @@ class ReadStore(context: Context) {
                 readTimeout = 30_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
-                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/pdf,application/epub+zip;q=0.9,*/*;q=0.5")
                 setRequestProperty("Accept-Language", "en")
             }
             try {
@@ -130,12 +224,16 @@ class ReadStore(context: Context) {
                     },
                 )
                 val type = c.contentType.orEmpty()
-                if (type.isNotEmpty() && !type.contains("html") && !type.contains("text")) {
-                    throw IllegalStateException("That link isn't a web page (it's $type). PDF and EPUB come in the next round.")
+                val name = url.path.substringAfterLast('/')
+                val isDocument = type.contains("pdf") || type.contains("epub") ||
+                    name.endsWith(".pdf", true) || name.endsWith(".epub", true)
+                if (type.isNotEmpty() && !isDocument && !type.contains("html") && !type.contains("text") && !type.contains("octet-stream")) {
+                    throw IllegalStateException("That link isn't a web page, PDF or EPUB (it's $type).")
                 }
-                val charset = Regex("charset=([\\w-]+)").find(type)?.groupValues?.get(1) ?: "UTF-8"
+                val length = c.contentLengthLong
+                if (length > MAX_FILE) throw IllegalStateException("That file is too big to read (over 150 MB).")
                 val bytes = c.inputStream.use { it.readBytes() }
-                return String(bytes, runCatching { charset(charset) }.getOrDefault(Charsets.UTF_8)) to url.toString()
+                return Fetched(bytes, type, url.toString())
             } finally {
                 c.disconnect()
             }

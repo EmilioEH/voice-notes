@@ -104,6 +104,8 @@ class Listener(
     @Volatile private var voiceHandle = 0L
     private var sampleRate = 24_000
     private var pairs: List<Pair<String, Boolean>> = emptyList()
+    /** The page's paragraph each sentence comes from. */
+    private var blockOf = IntArray(0)
     private val made = ConcurrentHashMap<Int, Made>()
     private val lines = ConcurrentHashMap<Int, VoiceScript.Line>()
     @Volatile private var epoch = 0
@@ -134,14 +136,16 @@ class Listener(
         val ps = withContext(Dispatchers.Default) {
             cacheRoot.deleteRecursively()
             val out = mutableListOf<Pair<String, Boolean>>()
-            for (b in r.blocks) {
+            val from = mutableListOf<Int>()
+            for ((bi, b) in r.blocks.withIndex()) {
                 val spoken = Speakable.speak(b.text)
                 if (spoken.isBlank()) continue
                 if (b.heading) out += (spoken.trimEnd('.', ':') + ".") to true
                 else out += VoiceScript.sentences(spoken)
+                while (from.size < out.size) from += bi
             }
-            out
-        }
+            out to from.toIntArray()
+        }.let { (sentences, from) -> blockOf = from; sentences }
         if (opening != readId) return
         opening = null
         note("prepared ${r.blocks.size} blocks into ${ps.size} sentences in ${System.currentTimeMillis() - t0} ms")
@@ -265,6 +269,26 @@ class Listener(
     }
 
     fun clearError() = _state.update { it.copy(error = null) }
+
+    /**
+     * Saves the paragraph being read as a moment. Just after a sentence starts, the one before is
+     * what the listener reacted to, so that one counts.
+     */
+    fun markMoment(): Moment? {
+        val s = _state.value
+        val id = s.readId ?: return null
+        val r = reads.get(id) ?: return null
+        if (pairs.isEmpty()) return null
+        val sentence = (if (s.word < 3 && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
+        val text = r.blocks.getOrNull(blockOf.getOrElse(sentence) { -1 })?.text ?: pairs[sentence].first
+        val m = Moment(
+            id = "m" + System.currentTimeMillis().toString(36), sentence = sentence,
+            text = text.take(1500), at = System.currentTimeMillis(),
+        )
+        reads.addMoment(id, m)
+        note("moment saved at sentence $sentence")
+        return m
+    }
 
     /** Stops listening and frees the models (the page stays saved). */
     fun close() {

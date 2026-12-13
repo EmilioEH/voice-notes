@@ -103,6 +103,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .ifEmpty { listOf(Screen.Home) }
     }
 
+    /** A PDF or EPUB file picked or shared: save it to listen to. */
+    fun importDocument(uri: Uri) {
+        viewModelScope.launch {
+            _fetching.value = true
+            message("Getting the file ready to listen…")
+            val r = runCatching { core.reads.addDocument(uri) }
+            _fetching.value = false
+            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
+                .onFailure { message(it.message ?: "Couldn't open that file.") }
+        }
+    }
+
+    /** Opens focus mode at a marked passage. */
+    fun listenFrom(readId: String, sentence: Int) {
+        val listener = core.listener
+        if (listener.state.value.readId == readId) listener.seek(sentence)
+        else core.reads.get(readId)?.let { core.reads.setPosition(readId, sentence, it.sentences) }
+        navigate(Screen.Focus(readId))
+    }
+
+    /** Saves the passage being listened to as a moment. */
+    fun markMoment() {
+        if (core.listener.markMoment() != null) message("Moment saved") else message("Nothing to mark yet")
+    }
+
+    /** The moment waiting for the voice note that's starting, and the recording that holds it. */
+    private var noteFor: Pair<String, String>? = null
+    private var noteRecording: String? = null
+
+    /** Pauses listening, saves the passage as a moment and records a voice note about it. */
+    fun recordNote() {
+        val listener = core.listener
+        val readId = listener.state.value.readId ?: return
+        if (RecordingService.state.value.active) { message("A recording is already running"); return }
+        listener.pause()
+        val m = listener.markMoment() ?: run { message("Nothing to note yet"); return }
+        noteFor = readId to m.id
+        startRecording()
+    }
+
     /** Opens what's being listened to now (from the notification). */
     fun openListening() {
         val id = core.listener.state.value.readId ?: return
@@ -271,13 +311,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             RecordingService.state.collect { s ->
                 val finished = s.lastFinishedId
+                val pending = noteFor
+                if (pending != null && s.recordingId != null) {
+                    // The voice note for a passage has started: link it to the moment.
+                    core.reads.setMomentNote(pending.first, pending.second, s.recordingId)
+                    noteFor = null
+                    noteRecording = s.recordingId
+                }
                 if (finished != null) {
                     RecordingService.consumeFinished()
                     if (s.error != null) _snack.emit("Recording problem: ${s.error}")
-                    // Replace the recorder screen with the new recording.
-                    _stack.value = _stack.value.filterNot { it is Screen.Recorder } + Screen.Detail(finished)
+                    if (finished == noteRecording) {
+                        // A note about a passage: go back to listening.
+                        noteRecording = null
+                        _stack.value = _stack.value.filterNot { it is Screen.Recorder }.ifEmpty { listOf(Screen.Home) }
+                        _snack.emit("Your note is saved with this passage")
+                    } else {
+                        // Replace the recorder screen with the new recording.
+                        _stack.value = _stack.value.filterNot { it is Screen.Recorder } + Screen.Detail(finished)
+                    }
                 } else if (s.error != null && !s.active) {
                     RecordingService.consumeFinished()
+                    noteFor = null
                     _snack.emit(s.error)
                     _stack.value = _stack.value.filterNot { it is Screen.Recorder }
                 }
