@@ -92,7 +92,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val r = runCatching { withContext(Dispatchers.IO) { core.reads.addFromShare(text, subject) } }
             _fetching.value = false
             r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
-                .onFailure { message(it.message ?: "Couldn't open that page.") }
+                .onFailure {
+                    android.util.Log.w("VoiceNotesListen", "shared link failed", it)
+                    message(it.message ?: "Couldn't open that page.")
+                }
         }
     }
 
@@ -111,7 +114,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val r = runCatching { core.reads.addDocument(uri) }
             _fetching.value = false
             r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
-                .onFailure { message(it.message ?: "Couldn't open that file.") }
+                .onFailure {
+                    android.util.Log.w("VoiceNotesListen", "file failed", it)
+                    message(it.message ?: "Couldn't open that file.")
+                }
         }
     }
 

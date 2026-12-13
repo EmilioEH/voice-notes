@@ -207,7 +207,7 @@ class ReadStore(context: Context) {
                 readTimeout = 30_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
-                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/pdf,application/epub+zip;q=0.9,*/*;q=0.5")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en")
             }
             try {
