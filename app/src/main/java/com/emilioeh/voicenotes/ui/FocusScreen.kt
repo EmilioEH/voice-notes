@@ -742,15 +742,15 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            FocusButton(focus, f, lerpDp(56.dp, 72.dp, f), onFocus, onFocusCenter)
-            SkipButton(back = true, seconds = 15, size = lerpDp(60.dp, 84.dp, f), enabled = ready, tag = "back") { listener.skip(-15f) }
+            FocusButton(focus, f, lerpDp(56.dp, 62.dp, f), onFocus, onFocusCenter)
+            SkipButton(back = true, seconds = 15, size = lerpDp(60.dp, 70.dp, f), enabled = ready, tag = "back") { listener.skip(-15f) }
             RoundButton(
                 if (s.playing) R.drawable.ic_pause else R.drawable.ic_play,
                 if (s.playing) "Pause" else "Play",
-                lerpDp(84.dp, 116.dp, f), look.action, look.onAction, enabled = !s.needsVoice, tag = "play",
+                lerpDp(84.dp, 108.dp, f), look.action, look.onAction, enabled = !s.needsVoice, tag = "play",
             ) { listener.toggle() }
-            SkipButton(back = false, seconds = 30, size = lerpDp(60.dp, 84.dp, f), enabled = ready, tag = "forward") { listener.skip(30f) }
-            SpeedButton(s.speed, lerpDp(56.dp, 72.dp, f)) {
+            SkipButton(back = false, seconds = 30, size = lerpDp(60.dp, 70.dp, f), enabled = ready, tag = "forward") { listener.skip(30f) }
+            SpeedButton(s.speed, lerpDp(56.dp, 62.dp, f)) {
                 val speeds = listOf(0.9f, 1f, 1.2f, 1.5f)
                 listener.setSpeed(speeds[(speeds.indexOfFirst { abs(it - s.speed) < 0.01f } + 1) % speeds.size])
             }
@@ -920,7 +920,7 @@ private fun SpeedButton(speed: Float, size: Dp, onClick: () -> Unit) {
         modifier = Modifier.squish(source).size(size).testTag("speed").semantics { contentDescription = "Speed $label" },
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = (size.value * 0.3f).sp))
+            Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontSize = (size.value * 0.3f).sp), maxLines = 1, softWrap = false)
         }
     }
 }

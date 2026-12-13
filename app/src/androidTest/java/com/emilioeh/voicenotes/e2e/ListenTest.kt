@@ -285,12 +285,23 @@ class ListenTest {
                 Thread.sleep(2_000)
                 scenario = ActivityScenario.launch(E2e.openIntent(null))
                 E2e.dismissSystemNotResponding()
+                compose.waitUntil(20_000) { seen("Voice Notes") }
+                // With big text the To listen section can start below the screen: scroll to it.
+                repeat(5) {
+                    if (seen(read.title)) return@repeat
+                    val d0 = E2e.device
+                    d0.swipe(d0.displayWidth / 2, (d0.displayHeight * 0.7).toInt(), d0.displayWidth / 2, (d0.displayHeight * 0.3).toInt(), 20)
+                    Thread.sleep(800); compose.waitForIdle()
+                }
                 waitText("To listen")
                 snap("22-${v.name}-a-home")
                 // On a short screen with big text the row can sit under the Record pill: scroll it up first.
                 val d = E2e.device
-                d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 20)
-                Thread.sleep(800); compose.waitForIdle()
+                val low = runCatching { compose.onNodeWithText(read.title).fetchSemanticsNode().boundsInRoot.bottom > d.displayHeight * 0.7f }.getOrDefault(true)
+                if (low) {
+                    d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 20)
+                    Thread.sleep(800); compose.waitForIdle()
+                }
                 compose.onNodeWithText(read.title).performClick()
                 waitText("Light and noise")
                 snap("22-${v.name}-b-reading")

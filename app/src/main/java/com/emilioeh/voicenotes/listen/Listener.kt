@@ -167,7 +167,7 @@ class Listener(
         val installed = kokoro?.let { it.id in models.installed.value } == true
         _state.value = ListenState(
             readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
-            paragraphs = blockOf.toList(), headings = ps.map { it.second },
+            paragraphs = blockOf.toList(), headings = blockOf.map { r.blocks.getOrNull(it)?.heading == true },
             needsVoice = !installed, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
             speed = prefs.getFloat(PREF_SPEED, 1f), voices = loadedVoices,
         )
