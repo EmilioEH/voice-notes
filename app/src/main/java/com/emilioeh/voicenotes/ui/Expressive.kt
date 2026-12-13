@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -29,9 +32,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -71,8 +77,12 @@ fun RecordPill(recording: Boolean, elapsedMs: Long, onClick: () -> Unit, modifie
         shape = RoundedCornerShape(corner),
         color = bg,
         contentColor = fg,
-        shadowElevation = if (look.dark) 0.dp else 6.dp,
-        modifier = modifier.squish(source).heightIn(min = 72.dp).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
+        // The shadow sits outside the size animation, which clips; drawn by the Surface it showed
+        // as a grey box behind the pill in the light look.
+        modifier = modifier.squish(source)
+            .shadow(if (look.dark) 0.dp else 6.dp, RoundedCornerShape(corner))
+            .heightIn(min = 72.dp)
+            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
     ) {
         Row(
             Modifier.padding(horizontal = if (recording) 24.dp else 32.dp, vertical = 20.dp),
@@ -87,6 +97,26 @@ fun RecordPill(recording: Boolean, elapsedMs: Long, onClick: () -> Unit, modifie
                 Spacer(Modifier.width(12.dp))
                 Text("Record", style = MaterialTheme.typography.titleLarge)
             }
+        }
+    }
+}
+
+/** The round + next to the record pill: brings in an audio file. Same height as the pill. */
+@Composable
+fun AddPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val look = LocalLook.current
+    val source = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = source,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = if (look.dark) 0.dp else 6.dp,
+        modifier = modifier.squish(source).size(72.dp).semantics { contentDescription = "Import audio" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(32.dp))
         }
     }
 }

@@ -34,7 +34,6 @@ import com.emilioeh.voicenotes.data.Loop
 import com.emilioeh.voicenotes.data.NoteItems
 import com.emilioeh.voicenotes.data.Person
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -157,22 +156,19 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     if (!isHome) BackButton { vm.back() }
                 },
                 actions = {
-                    IconButton(onClick = { actions.onImport(folderId) }) { IconRes(R.drawable.ic_upload, "Import audio") }
-                    if (isHome) {
-                        IconButton(onClick = { vm.navigate(Screen.Models()) }) { IconRes(R.drawable.ic_models, "Models and settings") }
-                    }
                     Box {
                         OverflowButton { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (isHome) {
                                 DropdownMenuItem(text = { Text("New folder") }, onClick = { menu = false; newFolder = true })
-                                DropdownMenuItem(text = { Text("Storage and BOYA Notra") }, onClick = { menu = false; vm.navigate(Screen.Storage) })
                                 if (vm.core.settings.current.notraUri != null) {
                                     DropdownMenuItem(text = { Text("Bring in Notra recordings") }, onClick = {
                                         menu = false
                                         vm.importFromNotra(pluggedIn = false)
                                     })
                                 }
+                                // Storage and BOYA Notra live in Settings, so there's one way in to each.
+                                DropdownMenuItem(text = { Text("Models and settings") }, onClick = { menu = false; vm.navigate(Screen.Models()) })
                             } else {
                                 DropdownMenuItem(text = { Text("Rename folder") }, onClick = { menu = false; renameFolder = true })
                                 DropdownMenuItem(text = { Text("Delete folder") }, onClick = { menu = false; deleteFolder = true })
@@ -183,18 +179,24 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             )
         },
         floatingActionButton = {
-            RecordPill(
-                recording = recorder.active,
-                elapsedMs = recorder.elapsedMs,
-                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
-            )
+            // The two ways in: record, or bring in an audio file.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                RecordPill(
+                    recording = recorder.active,
+                    elapsedMs = recorder.elapsedMs,
+                    onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
+                )
+                AddPill(onClick = { actions.onImport(folderId) })
+            }
         },
         floatingActionButtonPosition = FabPosition.Center,
         snackbarHost = host,
     ) { pad ->
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+        val side = readableSide(maxWidth)
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 128.dp),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (importing || notraBusy) item(key = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
@@ -288,6 +290,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     }
                 }
             }
+        }
         }
     }
 

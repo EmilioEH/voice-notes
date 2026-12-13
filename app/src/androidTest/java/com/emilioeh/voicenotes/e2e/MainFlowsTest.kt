@@ -396,28 +396,31 @@ class MainFlowsTest {
             "seeded", "en",
         )
         launch(rec.id)
-        waitText("Find what was agreed", 15_000)
+        val makeAll = "Make the summary, agreements and to-dos"
+        waitText(makeAll, 15_000)
         shot("08a-before")
         val timings = mutableMapOf<String, Long>()
-        fun run(button: String, type: OutputType) {
-            val t0 = System.currentTimeMillis()
-            compose.onNodeWithText(button).performScrollTo().performClick()
+        // One button queues all three; each is timed from the press until its output is saved.
+        val t0 = System.currentTimeMillis()
+        compose.onNodeWithText(makeAll).performScrollTo().performClick()
+        fun run(type: OutputType) {
             var lastLog = 0L
             E2e.waitFor(25 * 60_000L, "$type from the summary model") {
                 if (System.currentTimeMillis() - lastLog > 60_000) {
                     lastLog = System.currentTimeMillis()
                     log("$type: ${(lastLog - t0) / 1000}s, now ${app.jobs.current.value}")
                 }
-                store.output(rec.id, type) != null && app.jobs.current.value == null && app.jobs.queue.value.isEmpty()
+                store.output(rec.id, type) != null
             }
             timings[type.key] = (System.currentTimeMillis() - t0) / 1000
             log("$type took ${timings[type.key]}s:\n${store.output(rec.id, type)}")
             assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
         }
-        run("Find what was agreed", OutputType.AGREEMENTS)
+        run(OutputType.SUMMARY)
+        run(OutputType.AGREEMENTS)
         shot("08b-agreements")
-        run("List the to-dos", OutputType.TODOS)
-        run("Write a summary", OutputType.SUMMARY)
+        run(OutputType.TODOS)
+        E2e.waitFor(5 * 60_000L, "the summary model to finish") { app.jobs.current.value == null && app.jobs.queue.value.isEmpty() }
         compose.waitForIdle()
         shot("08c-summary-and-todos")
         val after = store.get(rec.id)!!

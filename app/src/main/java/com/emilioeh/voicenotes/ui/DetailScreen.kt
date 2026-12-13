@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -50,10 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
@@ -73,6 +71,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -143,6 +142,8 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var advanced by rememberSaveable(id) { mutableStateOf(false) }
+    var copyShare by rememberSaveable(id) { mutableStateOf(false) }
     val seekTo = remember { mutableStateOf<Long?>(null) }
     val playPos = remember(id) { mutableLongStateOf(0L) }
     val playing = remember(id) { mutableStateOf(false) }
@@ -168,6 +169,9 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                             DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
+                            if (transcript != null) {
+                                DropdownMenuItem(text = { Text("Copy or share text") }, onClick = { menu = false; copyShare = true })
+                            }
                             DropdownMenuItem(text = { Text("Share audio file") }, onClick = {
                                 menu = false
                                 shareFile(ctx, store.audioFile(rec), rec.title)
@@ -178,6 +182,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     shareTextFile(ctx, rec.title, fullExport(vm, rec, transcript))
                                 })
                             }
+                            DropdownMenuItem(text = { Text("Advanced") }, onClick = { menu = false; advanced = true })
                             DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = true })
                         }
                     }
@@ -189,8 +194,13 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             ) {
-                Box(Modifier.navigationBarsPadding().padding(vertical = 4.dp)) {
-                    Player(store.audioFile(rec), rec.durationMs, seekTo, playPos, playing)
+                Box(
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 4.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(Modifier.widthIn(max = ReadableWidth)) {
+                        Player(store.audioFile(rec), rec.durationMs, seekTo, playPos, playing)
+                    }
                 }
             }
         },
@@ -198,6 +208,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     ) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())
+                .readableWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -221,6 +232,13 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     GetStarted(vm, rec, hasSpeech, hasLlm)
                 }
             } else {
+                // One button for whatever the summary model hasn't written yet, in place of one per section.
+                val made = remember(id, version) { MADE_BY_LLM.filter { store.output(id, it) != null } }
+                val liveType = (progress?.job as? Job.Generate)?.type
+                val missing = if (hasLlm) MADE_BY_LLM.filter { it !in made && it != liveType && !making(it) } else emptyList()
+                if (missing.isNotEmpty()) {
+                    Button(onClick = { missing.forEach { vm.core.jobs.generate(id, it) } }) { Text(makeLabel(missing)) }
+                }
                 OutputSection(vm, rec, OutputType.SUMMARY, version, progress, making(OutputType.SUMMARY), hasLlm)
                 ItemsSection(vm, rec, OutputType.AGREEMENTS, version, progress, making(OutputType.AGREEMENTS), hasLlm, people)
                 ItemsSection(vm, rec, OutputType.TODOS, version, progress, making(OutputType.TODOS), hasLlm, people)
@@ -230,9 +248,26 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     transcribing = transcribing, makingClean = making(OutputType.CLEAN), hasLlm = hasLlm, onSeek = seek,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            AdvancedSection(vm, rec, transcript, version, busy = jobsHere.isNotEmpty(), hasLlm = hasLlm)
             Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (advanced) {
+        ModalBottomSheet(onDismissRequest = { advanced = false }) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Advanced", style = MaterialTheme.typography.titleLarge)
+                AdvancedSection(vm, rec, transcript, version, busy = jobsHere.isNotEmpty(), hasLlm = hasLlm)
+            }
+        }
+    }
+
+    if (copyShare && transcript != null) {
+        ModalBottomSheet(onDismissRequest = { copyShare = false }) {
+            CopyShareSheet(vm, rec, transcript, version)
         }
     }
 
@@ -309,12 +344,55 @@ private fun SectionHeader(title: String, actions: @Composable () -> Unit = {}) {
     }
 }
 
-/** Copy and Share as small icons, for a section's header. */
+/** What the summary model writes for every note, in the order it writes them. */
+private val MADE_BY_LLM = listOf(OutputType.SUMMARY, OutputType.AGREEMENTS, OutputType.TODOS)
+
+private fun makeLabel(types: List<OutputType>): String {
+    val names = types.map {
+        when (it) {
+            OutputType.SUMMARY -> "summary"
+            OutputType.AGREEMENTS -> "agreements"
+            else -> "to-dos"
+        }
+    }
+    val list = if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + " and " + names.last()
+    return "Make the $list"
+}
+
+/**
+ * Copy or share one part of the note. Kept in the note's menu, so the page itself has no row of
+ * copy and share icons on every section.
+ */
 @Composable
-private fun CopyShare(title: String, text: String, vm: AppViewModel) {
+private fun CopyShareSheet(vm: AppViewModel, rec: Recording, transcript: List<Segment>, version: Long) {
     val ctx = LocalContext.current
-    IconButton(onClick = { copyToClipboard(ctx, title, text); vm.message("Copied") }) { IconRes(R.drawable.ic_copy, "Copy") }
-    IconButton(onClick = { shareText(ctx, title, text) }) { Icon(Icons.Filled.Share, contentDescription = "Share") }
+    val store = vm.core.store
+    val parts = remember(rec.id, version) {
+        fun out(t: OutputType) = store.output(rec.id, t)?.let { Notifier.stripMadeWith(it) }?.takeIf { it.isNotBlank() }
+        val names = store.speakerNames(rec.id)
+        val question = store.askQuestion(rec.id)
+        listOfNotNull(
+            out(OutputType.SUMMARY)?.let { "Summary" to it },
+            out(OutputType.AGREEMENTS)?.let { "Agreements" to it },
+            out(OutputType.TODOS)?.let { "To-dos" to it },
+            out(OutputType.ASK)?.let { a -> "Answer" to (if (question != null) "$question\n\n$a" else a) },
+            "Transcript" to Speakers.text(transcript, names),
+            out(OutputType.CLEAN)?.let { "Clean transcript" to it },
+        )
+    }
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(start = 24.dp, end = 12.dp, bottom = 24.dp),
+    ) {
+        Text("Copy or share text", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 8.dp))
+        parts.forEach { (label, text) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = { copyToClipboard(ctx, "${rec.title}: $label", text); vm.message("Copied") }) { Text("Copy") }
+                TextButton(onClick = { shareText(ctx, "${rec.title}: $label", text) }) { Text("Share") }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -393,18 +471,13 @@ private fun OutputSection(
 ) {
     val output = remember(rec.id, type, version) { vm.core.store.output(rec.id, type)?.let { Notifier.stripMadeWith(it) } }
     val live = progress?.takeIf { (it.job as? Job.Generate)?.type == type }
-    // Without a summary model and without a saved output, the section would only be an ad. Leave it out.
-    if (output == null && live == null && !making && !hasLlm) return
-    SectionHeader(type.label) {
-        if (output != null && live == null) CopyShare("${rec.title}: ${type.label}", output, vm)
-    }
+    // Nothing written yet: the one Make button above the sections covers it.
+    if (output == null && live == null && !making) return
+    SectionHeader(type.label)
     when {
         live != null -> if (live.liveText.isNotBlank()) MarkdownText(live.liveText) else Hint("Writing…")
         output != null -> Panel(Modifier.fillMaxWidth()) { MarkdownText(output, Modifier.padding(16.dp)) }
         making -> Hint("Waiting its turn…")
-        else -> OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, type) }) {
-            Text(if (type == OutputType.TODOS) "List the to-dos" else "Write a summary")
-        }
     }
 }
 
@@ -427,14 +500,12 @@ private fun ItemsSection(
     val store = vm.core.store
     val output = remember(rec.id, type, version) { store.output(rec.id, type)?.let { Notifier.stripMadeWith(it) } }
     val live = progress?.takeIf { (it.job as? Job.Generate)?.type == type }
-    if (output == null && live == null && !making && !hasLlm) return
+    if (output == null && live == null && !making) return
     val todo = type == OutputType.TODOS
     val items = remember(output, type) { if (todo) NoteItems.todos(output) else NoteItems.agreements(output) }
     val ticks = remember(rec.id, version) { store.ticks(rec.id) }
     val none = output?.trim()?.trimEnd('.')?.let { it.equals("No action items", true) || it.equals("No agreements", true) } == true
-    SectionHeader(type.label) {
-        if (output != null && live == null && !none) CopyShare("${rec.title}: ${type.label}", output, vm)
-    }
+    SectionHeader(type.label)
     when {
         live != null -> if (live.liveText.isNotBlank()) MarkdownText(live.liveText) else Hint("Writing…")
         output != null && none -> Hint(if (todo) "Nothing to do from this one." else "Nobody agreed to anything in this one.")
@@ -451,9 +522,6 @@ private fun ItemsSection(
             }
         }
         making -> Hint("Waiting its turn…")
-        else -> OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, type) }) {
-            Text(if (todo) "List the to-dos" else "Find what was agreed")
-        }
     }
 }
 
@@ -516,10 +584,7 @@ private fun AskSection(vm: AppViewModel, rec: Recording, version: Long, progress
     if (shownQuestion != null && (live != null || shownAnswer != null)) {
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(shownQuestion, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                    if (live == null && shownAnswer != null) CopyShare("${rec.title}: $shownQuestion", shownAnswer, vm)
-                }
+                Text(shownQuestion, style = MaterialTheme.typography.titleSmall)
                 if (!shownAnswer.isNullOrBlank()) MarkdownText(shownAnswer) else Hint("Thinking…")
             }
         }
@@ -555,7 +620,6 @@ private fun TranscriptSection(
     var editing by rememberSaveable(rec.id) { mutableStateOf(false) }
     var follow by rememberSaveable { mutableStateOf(true) }
     var renamingSpeaker by remember { mutableStateOf<Int?>(null) }
-    val plain = Speakers.text(transcript, names)
 
     if (editing && !transcribing) {
         TranscriptEditor(
@@ -570,10 +634,7 @@ private fun TranscriptSection(
         return
     }
 
-    SectionHeader("Transcript") {
-        val shown = if (clean) cleanText else plain
-        if (shown != null) CopyShare(rec.title, shown, vm)
-    }
+    SectionHeader("Transcript")
     Row(
         Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -645,7 +706,7 @@ private fun SpeakerChips(transcript: List<Segment>, names: Map<Int, String>, onR
 
 // ---------------------------------------------------------------- advanced
 
-/** Model details, rating and redo controls, kept out of the way until asked for. */
+/** Model details, rating and redo controls. Opened from the note's three-dot menu. */
 @Composable
 private fun AdvancedSection(
     vm: AppViewModel,
@@ -656,16 +717,7 @@ private fun AdvancedSection(
     hasLlm: Boolean,
 ) {
     val ctx = LocalContext.current
-    var open by rememberSaveable(rec.id) { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = !open }) {
-        Text(if (open) "Hide advanced" else "Advanced")
-        Icon(
-            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            contentDescription = null,
-        )
-    }
-    if (!open) return
     if (transcript != null) {
         val edited = remember(rec.id, version) { vm.core.store.isEdited(rec.id) }
         Text(
@@ -720,7 +772,7 @@ private fun AdvancedSection(
     }
 }
 
-/** Find speakers again, or for the first time, in the Advanced section. */
+/** Find speakers again, or for the first time, in the Advanced sheet. */
 @Composable
 private fun SpeakerTools(
     vm: AppViewModel,

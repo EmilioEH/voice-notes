@@ -4,15 +4,19 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -29,6 +33,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
@@ -75,64 +80,85 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
         },
         snackbarHost = host,
     ) { pad ->
-        Column(
-            Modifier.fillMaxSize().padding(pad).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box(Modifier.size(180.dp), contentAlignment = Alignment.Center) {
-                // The note's shape breathes with the voice.
-                NoteGlyph(
-                    NoteKind.SOLO,
-                    (if (look.dark) NightGlow.Lavender else Confetti.Violet).copy(alpha = if (s.paused) 0.35f else 1f),
-                    size = 140.dp,
-                    grow = breath(voice),
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(formatDuration(s.elapsedMs), style = MaterialTheme.typography.displayLarge)
-            Spacer(Modifier.height(24.dp))
-            Waveform(levels, Modifier.fillMaxWidth().height(96.dp))
-            Spacer(Modifier.height(24.dp))
-
-            ActionPill(
-                "Mark this moment",
-                onClick = { RecordingService.send(ctx, RecordingService.ACTION_BOOKMARK) },
-                main = false,
-                enabled = s.active,
-            )
-            if (s.bookmarks.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    s.bookmarks.forEach { at -> FactChip("★ " + formatDuration(at)) }
+        // The middle scrolls when the screen is short (folded, big text); the controls stay
+        // pinned above the gesture bar so they are never squeezed or hidden.
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val short = maxHeight < 440.dp
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(Modifier.size(if (short) 120.dp else 180.dp), contentAlignment = Alignment.Center) {
+                        // The note's shape breathes with the voice.
+                        NoteGlyph(
+                            NoteKind.SOLO,
+                            (if (look.dark) NightGlow.Lavender else Confetti.Violet).copy(alpha = if (s.paused) 0.35f else 1f),
+                            size = if (short) 92.dp else 140.dp,
+                            grow = breath(voice),
+                        )
+                    }
+                    Spacer(Modifier.height(if (short) 8.dp else 16.dp))
+                    Text(formatDuration(s.elapsedMs), style = MaterialTheme.typography.displayLarge)
+                    Spacer(Modifier.height(if (short) 12.dp else 24.dp))
+                    Waveform(levels, Modifier.widthIn(max = 640.dp).fillMaxWidth().height(if (short) 64.dp else 96.dp))
+                    if (s.bookmarks.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            s.bookmarks.forEach { at -> FactChip("★ " + formatDuration(at)) }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        if (s.bookmarks.isEmpty()) "Keeps recording with the screen off. Marks show up in the transcript."
+                        else "Keeps recording with the screen off. You can leave this screen.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 560.dp),
+                    )
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                if (s.bookmarks.isEmpty()) "Keeps recording with the screen off. Marks show up in the transcript."
-                else "Keeps recording with the screen off. You can leave this screen.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(32.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(
+                Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .align(Alignment.CenterHorizontally)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 ActionPill(
-                    if (s.paused) "Resume" else "Pause",
-                    onClick = {
-                        RecordingService.send(ctx, if (s.paused) RecordingService.ACTION_RESUME else RecordingService.ACTION_PAUSE)
-                    },
-                    icon = if (s.paused) R.drawable.ic_play else R.drawable.ic_pause,
+                    "Mark this moment",
+                    onClick = { RecordingService.send(ctx, RecordingService.ACTION_BOOKMARK) },
                     main = false,
                     enabled = s.active,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                ActionPill(
-                    "Stop and save",
-                    onClick = { RecordingService.send(ctx, RecordingService.ACTION_STOP) },
-                    icon = R.drawable.ic_stop,
-                    enabled = s.active,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    ActionPill(
+                        if (s.paused) "Resume" else "Pause",
+                        onClick = {
+                            RecordingService.send(ctx, if (s.paused) RecordingService.ACTION_RESUME else RecordingService.ACTION_PAUSE)
+                        },
+                        icon = if (s.paused) R.drawable.ic_play else R.drawable.ic_pause,
+                        main = false,
+                        enabled = s.active,
+                        modifier = Modifier.weight(1f),
+                    )
+                    ActionPill(
+                        "Stop and save",
+                        onClick = { RecordingService.send(ctx, RecordingService.ACTION_STOP) },
+                        icon = R.drawable.ic_stop,
+                        enabled = s.active,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

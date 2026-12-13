@@ -69,7 +69,7 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
         snackbarHost = host,
     ) { pad ->
         Column(
-            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).readableWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Card {
