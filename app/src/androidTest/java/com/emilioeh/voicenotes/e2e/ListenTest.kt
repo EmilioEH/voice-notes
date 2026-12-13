@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.emilioeh.voicenotes.MainActivity
@@ -426,7 +427,8 @@ class ListenTest {
         Thread.sleep(4_000)
         compose.waitForIdle()
         snap("24-b-recording-note")
-        compose.onNodeWithText("Stop and save").performClick()
+        // The "Moment saved" note can sit over the button, so press it by its click action.
+        compose.onNodeWithText("Stop and save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitForIdle()
         E2e.waitFor(30_000, "the note to be linked") {
             app.reads.get(read.id)?.moments?.any { it.noteId != null } == true &&
