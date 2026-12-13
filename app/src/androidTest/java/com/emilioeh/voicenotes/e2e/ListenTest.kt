@@ -61,6 +61,24 @@ class ListenTest {
         compose.onAllNodesWithText(text, useUnmergedTree = true, substring = true).fetchSemanticsNodes().isNotEmpty()
     }.getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
 
+    /**
+     * Waits on the app's own state. Uses the compose clock, so the screen keeps drawing and its
+     * effects keep running while we wait (a plain sleep loop freezes the screen in a compose test).
+     */
+    private fun waitFor(timeoutMs: Long, what: String, cond: () -> Boolean) {
+        try {
+            compose.waitUntil(timeoutMs) { cond() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Timed out after ${timeoutMs / 1000}s waiting for $what")
+        }
+    }
+
+    /** Lets the screen catch up, then takes the picture. */
+    private fun snap(name: String) {
+        runCatching { compose.waitForIdle() }
+        shot(name)
+    }
+
     private fun waitText(text: String, timeoutMs: Long = 30_000) {
         log("step: wait for '$text'")
         compose.waitUntil(timeoutMs) { seen(text) }
@@ -94,7 +112,7 @@ class ListenTest {
 
     /** Waits until what's heard moves past [from] (a sentence and word), or fails. */
     private fun waitHeardPast(from: Pair<Int, Int>, timeoutMs: Long, what: String) {
-        E2e.waitFor(timeoutMs, what) {
+        waitFor(timeoutMs, what) {
             val s = app.listener.state.value
             s.error?.let { throw AssertionError("Listener error: $it") }
             (s.sentence to s.word).let { it.first > from.first || (it.first == from.first && it.second > from.second) }
@@ -119,25 +137,26 @@ class ListenTest {
         assertTrue("Too little text: ${read.words} words", read.words > 300)
         assertTrue("Footnote marks left in: ${Regex("\\[\\d+]").find(all)?.value}", !Regex("\\[\\d+]").containsMatchIn(all))
         assertTrue("Wikipedia menu left in", !all.contains("Jump to content"))
-        shot("20-a-reading-page")
+        snap("20-a-reading-page")
 
         compose.onNodeWithTag("listen").performClick()
+        compose.waitForIdle()
         // Kokoro on the 2-core emulator is several times slower than real time: give it room.
-        E2e.waitFor(180_000, "the voice to load") { app.listener.state.value.voices.isNotEmpty() || app.listener.state.value.error != null }
+        waitFor(180_000, "the voice to load") { app.listener.state.value.voices.isNotEmpty() || app.listener.state.value.error != null }
         app.listener.state.value.error?.let { throw AssertionError("Listener error: $it") }
         val s0 = app.listener.state.value
         log("voices: ${s0.voices.size}, voice ${s0.voice}, ${s0.sentences.size} sentences; first: ${s0.sentences.take(3)}")
         assertTrue("Not playing after Listen", s0.playing)
         waitHeardPast(0 to 0, 240_000, "the first words to be heard")
         Thread.sleep(1_500)
-        shot("20-b-focus-playing")
+        snap("20-b-focus-playing")
         val heard = app.listener.state.value
         log("heard: sentence ${heard.sentence} word ${heard.word} '${heard.words.getOrNull(heard.word)}', level ${heard.level}, ahead ${heard.ahead}")
 
         // Forward a sentence.
         val before = app.listener.state.value.sentence
         compose.onNodeWithTag("forward").performClick()
-        E2e.waitFor(10_000, "forward to move on a sentence") { app.listener.state.value.sentence == before + 1 }
+        waitFor(10_000, "forward to move on a sentence") { app.listener.state.value.sentence == before + 1 }
         waitHeardPast(before + 1 to 0, 240_000, "the next sentence to be heard after forward")
         log("after forward: sentence ${app.listener.state.value.sentence}")
 
@@ -149,19 +168,19 @@ class ListenTest {
 
         // Pause, and nothing moves.
         compose.onNodeWithTag("play").performClick()
-        E2e.waitFor(5_000, "pause") { !app.listener.state.value.playing }
+        waitFor(5_000, "pause") { !app.listener.state.value.playing }
         Thread.sleep(1_000)
         val paused = app.listener.state.value.let { it.sentence to it.word }
         Thread.sleep(3_000)
         val still = app.listener.state.value.let { it.sentence to it.word }
         assertTrue("Kept moving while paused: $paused -> $still", paused == still)
-        shot("20-c-focus-paused")
+        snap("20-c-focus-paused")
 
         // The page shows on home with how far it got.
         E2e.device.pressBack(); Thread.sleep(800)
         E2e.device.pressBack(); Thread.sleep(800)
         waitText("To listen")
-        shot("20-d-home-to-listen")
+        snap("20-d-home-to-listen")
     }
 
     /** With the summary model on the phone, the script step marks tone and pauses ahead of the voice. */
@@ -176,7 +195,7 @@ class ListenTest {
         scenario = ActivityScenario.launch(share(text, "Script test"))
         waitText("Listen", 30_000)
         compose.onNodeWithTag("listen").performClick()
-        E2e.waitFor(600_000, "the script step to mark sentences") {
+        waitFor(600_000, "the script step to mark sentences") {
             val s = app.listener.state.value
             s.error?.let { throw AssertionError("Listener error: $it") }
             if (s.scriptNote != null) throw AssertionError("Script step off: ${s.scriptNote}")
@@ -185,7 +204,7 @@ class ListenTest {
         val s = app.listener.state.value
         log("script step on: ${s.scriptOn}, marked ${s.marked} of ${s.sentences.size}")
         waitHeardPast(0 to 0, 300_000, "the first words with the script step")
-        shot("21-focus-script")
+        snap("21-focus-script")
     }
 
     /** Reading page and focus mode in each look and size. */
@@ -221,23 +240,23 @@ class ListenTest {
                 scenario = ActivityScenario.launch(E2e.openIntent(null))
                 E2e.dismissSystemNotResponding()
                 waitText("To listen")
-                shot("22-${v.name}-a-home")
+                snap("22-${v.name}-a-home")
                 // On a short screen with big text the row can sit under the Record pill: scroll it up first.
                 val d = E2e.device
                 d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 20)
                 Thread.sleep(800); compose.waitForIdle()
                 compose.onNodeWithText(read.title).performClick()
                 waitText("Light and noise")
-                shot("22-${v.name}-b-reading")
+                snap("22-${v.name}-b-reading")
                 compose.onNodeWithTag("listen").performClick()
                 waitText("Mark moment")
-                E2e.waitFor(240_000, "words in focus mode") {
+                waitFor(240_000, "words in focus mode") {
                     val s = app.listener.state.value
                     s.error?.let { throw AssertionError("Listener error: $it") }
                     s.playing && !s.waiting && (s.word > 0 || s.sentence > 0)
                 }
                 Thread.sleep(1_200)
-                shot("22-${v.name}-c-focus")
+                snap("22-${v.name}-c-focus")
                 app.listener.pause()
                 // Every big button on screen.
                 for (tag in listOf("back", "play", "forward")) {
@@ -249,7 +268,7 @@ class ListenTest {
                 }
             }.onFailure {
                 problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}"
-                runCatching { shot("zz-failed-t22-${v.name}") }
+                runCatching { snap("zz-failed-t22-${v.name}") }
             }
             runCatching { app.listener.close() }
             runCatching { scenario?.close() }
