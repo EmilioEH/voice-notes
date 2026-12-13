@@ -65,8 +65,17 @@ data class ListenState(
     /** Sentences the script step has marked so far. */
     val marked: Int = 0,
     val error: String? = null,
+    /** The page paragraph each sentence comes from, so the reading view can lay sentences out as paragraphs. */
+    val paragraphs: List<Int> = emptyList(),
+    /** Which sentences are headings (chapters and sections). */
+    val headings: List<Boolean> = emptyList(),
+    /** Seconds of speech per word, measured from what the voice has made (0 until it has made some). */
+    val measuredSecPerWord: Float = 0f,
 ) {
     val words: List<String> get() = sentences.getOrNull(sentence)?.let { splitWords(it) }.orEmpty()
+
+    /** Seconds of speech per word: measured once the voice has spoken a little, otherwise 150 words a minute. */
+    val secPerWord: Float get() = if (measuredSecPerWord > 0f) measuredSecPerWord else 0.4f / speed.coerceAtLeast(0.25f)
 
     companion object {
         const val DEFAULT_VOICE = "af_heart"
@@ -110,6 +119,9 @@ class Listener(
     private val lines = ConcurrentHashMap<Int, VoiceScript.Line>()
     @Volatile private var epoch = 0
     @Volatile private var cursor = 0
+    /** Speech made so far at this voice and speed, to tell how long the rest will take. */
+    private var spokenSec = 0.0
+    private var spokenWords = 0
     private var genJob: Job? = null
     private var scriptJob: Job? = null
     private val director = LlamaEngine()
@@ -150,10 +162,12 @@ class Listener(
         opening = null
         note("prepared ${r.blocks.size} blocks into ${ps.size} sentences in ${System.currentTimeMillis() - t0} ms")
         pairs = ps
+        spokenSec = 0.0; spokenWords = 0
         cursor = r.position.coerceIn(0, maxOf(0, ps.size - 1))
         val installed = kokoro?.let { it.id in models.installed.value } == true
         _state.value = ListenState(
             readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
+            paragraphs = blockOf.toList(), headings = ps.map { it.second },
             needsVoice = !installed, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
             speed = prefs.getFloat(PREF_SPEED, 1f), voices = loadedVoices,
         )
@@ -248,6 +262,28 @@ class Listener(
         _state.value.readId?.let { reads.setPosition(it, cursor, pairs.size) }
     }
 
+    /**
+     * Skips about [seconds] of listening (negative goes back). Reading moves a sentence at a time, so
+     * it lands on the start of the sentence nearest that point.
+     */
+    fun skip(seconds: Float) {
+        val s = _state.value
+        if (pairs.isEmpty()) return
+        val words = IntArray(pairs.size) { ListenState.splitWords(pairs[it].first).size }
+        var budget = kotlin.math.abs(seconds) / s.secPerWord
+        var i = s.sentence
+        if (seconds < 0) {
+            budget -= s.word
+            while (budget > 0 && i > 0) { i--; budget -= words[i] }
+        } else {
+            budget -= (words[i] - s.word).coerceAtLeast(0)
+            i++
+            while (budget > 0 && i < pairs.size - 1) { budget -= words[i]; i++ }
+            i = i.coerceAtMost(pairs.size - 1)
+        }
+        seek(i)
+    }
+
     fun setVoice(v: String) {
         prefs.edit().putString(PREF_VOICE, v).apply()
         _state.update { it.copy(voice = v) }
@@ -263,6 +299,8 @@ class Listener(
     /** The voice or speed changed: what was made ahead no longer fits. */
     private fun remake() {
         epoch++
+        spokenSec = 0.0; spokenWords = 0
+        _state.update { it.copy(measuredSecPerWord = 0f) }
         made.clear()
         cacheRoot.listFiles()?.forEach { it.deleteRecursively() }
         if (player != null) player?.seek(cursor)
@@ -358,6 +396,9 @@ class Listener(
             if (e != epoch) continue // voice or speed changed while making it
             val gap = sampleRate * line.pause.ms / 1000
             made[i] = write(dir, e, i, pcm, gap)
+            spokenSec += pcm.size.toDouble() / sampleRate
+            spokenWords += ListenState.splitWords(pairs[i].first).size
+            if (spokenWords >= 8) _state.update { it.copy(measuredSecPerWord = (spokenSec / spokenWords).toFloat()) }
             if (i < cur + 3) note("sentence $i: ${pcm.size * 1000L / sampleRate} ms of speech in ${System.currentTimeMillis() - t0} ms${if (lines.containsKey(i)) " (scripted)" else ""}")
         }
     }

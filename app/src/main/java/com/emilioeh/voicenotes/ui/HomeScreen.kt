@@ -4,6 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -127,6 +130,10 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val hasLlm = remember(installed) { vm.core.models.installedOf(ModelKind.LLM).isNotEmpty() }
 
     var menu by remember { mutableStateOf(false) }
+    var addOpen by remember { mutableStateOf(false) }
+    var pasteLink by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = addOpen) { addOpen = false }
     var newFolder by remember { mutableStateOf(false) }
     var renameFolder by remember { mutableStateOf(false) }
     var deleteFolder by remember { mutableStateOf(false) }
@@ -181,14 +188,24 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             )
         },
         floatingActionButton = {
-            // The two ways in: record, or bring in an audio file.
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                RecordPill(
-                    recording = recorder.active,
-                    elapsedMs = recorder.elapsedMs,
-                    onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
+            // Everything comes in through the +: record, paste a link or text, or upload a file.
+            // While a recording runs, its pill shows the time beside the + and opens the recorder.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
+                if (recorder.active) {
+                    RecordPill(recording = true, elapsedMs = recorder.elapsedMs, onClick = { vm.navigate(Screen.Recorder) })
+                }
+                AddMenu(
+                    open = addOpen,
+                    onOpenChange = { addOpen = it },
+                    choices = listOf(
+                        AddChoice("Paste text", R.drawable.ic_paste, "add-text") { pasteText = true },
+                        AddChoice("Paste link", R.drawable.ic_link, "add-link") { pasteLink = true },
+                        AddChoice("Upload file", R.drawable.ic_upload, "add-file") { actions.onImport(folderId) },
+                        AddChoice(if (recorder.active) "Open the recorder" else "Record", R.drawable.ic_mic, "add-record") {
+                            if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId)
+                        },
+                    ),
                 )
-                AddPill(onClick = { actions.onImport(folderId) })
             }
         },
         floatingActionButtonPosition = FabPosition.Center,
@@ -298,9 +315,28 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
             }
         }
+        // While the + menu is open, the list dims and a tap anywhere on it closes the menu.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = addOpen,
+            enter = androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.fadeOut(),
+        ) {
+            Box(
+                Modifier.fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { addOpen = false }
+                    .testTag("add-scrim"),
+            )
+        }
         }
     }
 
+    if (pasteLink) {
+        PasteLinkDialog(onDismiss = { pasteLink = false }) { link -> pasteLink = false; vm.importLink(link) }
+    }
+    if (pasteText) {
+        PasteTextDialog(onDismiss = { pasteText = false }) { text, title -> pasteText = false; vm.importText(text, title) }
+    }
     if (newFolder) {
         NameDialog(title = "New folder", initial = "", confirm = "Create", onDismiss = { newFolder = false }) { name ->
             newFolder = false

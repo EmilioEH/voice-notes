@@ -196,6 +196,12 @@ class ReadStore(context: Context) {
         saveArticle(page.url, article)
     }
 
+    /** Saves pasted text to listen to. [title] is optional: without one the first words name it. */
+    suspend fun addText(text: String, title: String?): Read = withContext(Dispatchers.IO) {
+        if (text.isBlank()) throw IllegalStateException("There's no text to read.")
+        saveArticle("", ArticleText.fromPlainText(text, title?.takeIf { it.isNotBlank() }))
+    }
+
     private class Fetched(val bytes: ByteArray, val type: String, val url: String)
 
     /** The page or file at [start], its content type and its final address after redirects. */

@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -82,7 +83,7 @@ class LayoutTest {
         val row = hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)
         // Big text pushes the row below the screen, and it can sit under the Record pill: scroll until it's clear.
         repeat(6) {
-            val pill = runCatching { bounds("Record") }.getOrNull()
+            val pill = runCatching { addBounds() }.getOrNull()
             val r = compose.onAllNodes(row).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
             if (r != null && (pill == null || r.bottom < pill.top)) {
                 compose.onNode(row).performClick()
@@ -96,15 +97,22 @@ class LayoutTest {
     /** Back out to home, one step at a time: a back press while a sheet is still closing gets lost. */
     private fun backToHome() {
         repeat(4) {
-            if (seen("Record") && seen("Voice Notes")) return
+            if (seenAdd() && seen("Voice Notes")) return
             E2e.device.pressBack()
             Thread.sleep(1_500)
             compose.waitForIdle()
         }
-        waitText("Record")
+        compose.waitUntil(20_000) { seenAdd() }
     }
 
     private fun bounds(text: String): Rect = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+
+    /** The + button at the bottom of home, which opens Paste text, Paste link, Upload file and Record. */
+    private fun addBounds(): Rect = compose.onNodeWithContentDescription("Add").fetchSemanticsNode().boundsInRoot
+
+    private fun seenAdd() = runCatching {
+        compose.onAllNodesWithContentDescription("Add").fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
 
     @Test fun t10_markedUpScreens() {
         val tag = "t10"
@@ -242,17 +250,26 @@ class LayoutTest {
         compose.waitForIdle()
         waitText("Voice Notes")
 
-        // Home: one Import audio, the + down by the Record pill, nothing in the top bar.
+        // Home: one + at the bottom, and its menu opens with all four choices on screen.
         val rootH = compose.onRoot().fetchSemanticsNode().size.height
-        val imports = compose.onAllNodesWithContentDescription("Import audio").fetchSemanticsNodes()
-        if (imports.size != 1) problems += "${v.name}: ${imports.size} Import audio buttons on home"
-        imports.firstOrNull()?.let { plus ->
-            val rec = bounds("Record")
+        val rootW = compose.onRoot().fetchSemanticsNode().size.width
+        val adds = compose.onAllNodesWithContentDescription("Add").fetchSemanticsNodes()
+        if (adds.size != 1) problems += "${v.name}: ${adds.size} + buttons on home"
+        adds.firstOrNull()?.let { plus ->
             val b = plus.boundsInRoot
             if (b.top < rootH / 2f) problems += "${v.name}: + is not at the bottom (top ${b.top} of $rootH)"
-            if (kotlin.math.abs(b.center.y - rec.center.y) > 40f) problems += "${v.name}: + not level with Record"
         }
         shot("10-${v.name}-a-home")
+        compose.onNodeWithContentDescription("Add").performClick()
+        Thread.sleep(800); compose.waitForIdle()
+        for (tag in listOf("add-text", "add-link", "add-file", "add-record")) {
+            val b = runCatching { compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot }.getOrNull()
+            if (b == null) problems += "${v.name}: $tag missing from the + menu"
+            else if (b.top < 0f || b.bottom > rootH || b.right > rootW || b.height < 40f) problems += "${v.name}: $tag cut off at $b"
+        }
+        shot("10-${v.name}-a2-add-menu")
+        compose.onNodeWithContentDescription("Close").performClick()
+        Thread.sleep(600); compose.waitForIdle()
 
         // Home: Models and settings moved from the top bar into the menu, and Storage left the menu.
         if (compose.onAllNodesWithContentDescription("Models and settings").fetchSemanticsNodes().isNotEmpty())
@@ -310,8 +327,10 @@ class LayoutTest {
         backToHome()
 
         // Recorder: every control whole, tappable, above the gesture bar and not overlapping.
-        log("step: tap Record")
-        compose.onNodeWithText("Record").performClick()
+        log("step: tap + then Record")
+        compose.onNodeWithContentDescription("Add").performClick()
+        Thread.sleep(600); compose.waitForIdle()
+        compose.onNodeWithTag("add-record").performClick()
         runCatching { waitText("Stop and save", 15_000) }.onFailure {
             shot("zz-${v.name}-recorder-didnt-open")
             throw it

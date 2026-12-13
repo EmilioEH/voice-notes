@@ -99,6 +99,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A link pasted from the add menu. */
+    fun importLink(link: String) {
+        val url = Regex("https?://\\S+").find(link)?.value ?: Regex("^[\\w-]+(\\.[\\w-]+)+(/\\S*)?$").find(link.trim())?.let { "https://" + it.value }
+        if (url == null) { message("That doesn't look like a link. Try Paste text instead."); return }
+        importShared(url, null)
+    }
+
+    /** Text pasted from the add menu: save it to listen to. */
+    fun importText(text: String, title: String?) {
+        viewModelScope.launch {
+            val r = runCatching { core.reads.addText(text, title) }
+            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
+                .onFailure { message(it.message ?: "Couldn't save that text.") }
+        }
+    }
+
     fun deleteRead(id: String) {
         if (core.listener.state.value.readId == id) core.listener.close()
         core.reads.delete(id)

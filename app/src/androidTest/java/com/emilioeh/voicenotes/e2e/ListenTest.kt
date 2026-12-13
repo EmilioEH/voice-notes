@@ -5,10 +5,12 @@ import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.emilioeh.voicenotes.MainActivity
@@ -78,6 +80,13 @@ class ListenTest {
     private fun snap(name: String) {
         runCatching { compose.waitForIdle() }
         shot(name)
+    }
+
+    private fun waitTag(tag: String, timeoutMs: Long = 30_000) {
+        log("step: wait for tag '$tag'")
+        compose.waitUntil(timeoutMs) {
+            runCatching { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
     }
 
     private fun waitText(text: String, timeoutMs: Long = 30_000) {
@@ -154,18 +163,19 @@ class ListenTest {
         val heard = app.listener.state.value
         log("heard: sentence ${heard.sentence} word ${heard.word} '${heard.words.getOrNull(heard.word)}', level ${heard.level}, ahead ${heard.ahead}")
 
-        // Forward a sentence.
+        // Forward 30 seconds: on to a later sentence.
         val before = app.listener.state.value.sentence
         compose.onNodeWithTag("forward").performClick()
-        waitFor(10_000, "forward to move on a sentence") { app.listener.state.value.sentence == before + 1 }
-        waitHeardPast(before + 1 to 0, 240_000, "the next sentence to be heard after forward")
-        log("after forward: sentence ${app.listener.state.value.sentence}")
+        waitFor(10_000, "forward 30 s to move on") { app.listener.state.value.sentence > before }
+        val ahead = app.listener.state.value.sentence
+        waitHeardPast(ahead to 0, 240_000, "a later sentence to be heard after forward")
+        log("after forward 30 s: sentence $before -> $ahead")
 
-        // Back to the start of it.
+        // Back 15 seconds: never later than where we were.
         compose.onNodeWithTag("back").performClick()
         Thread.sleep(800)
-        log("after back: sentence ${app.listener.state.value.sentence} word ${app.listener.state.value.word}")
-        assertTrue("Back went past the start", app.listener.state.value.sentence <= before + 1)
+        log("after back 15 s: sentence ${app.listener.state.value.sentence} word ${app.listener.state.value.word}")
+        assertTrue("Back 15 s moved forward", app.listener.state.value.sentence <= ahead)
 
         // Pause, and nothing moves.
         compose.onNodeWithTag("play").performClick()
@@ -213,6 +223,36 @@ class ListenTest {
         snap("21-focus-script")
     }
 
+    /** The + menu: Paste text makes a reading page that plays. */
+    @Test fun t25_pasteText() {
+        clearReads()
+        E2e.installModel(kokoro())
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        compose.waitUntil(20_000) { runCatching { compose.onAllNodesWithTag("add").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
+        compose.onNodeWithTag("add").performClick()
+        compose.waitForIdle()
+        snap("25-a-add-menu")
+        compose.onNodeWithTag("add-text").performClick()
+        waitTag("paste-text-field")
+        compose.onNodeWithTag("paste-text-title").performTextInput("Pasted notes")
+        compose.onNodeWithTag("paste-text-field").performTextInput(
+            "Walk for ten minutes after lunch. It helps your blood sugar and your focus in the afternoon. Drink water first."
+        )
+        snap("25-b-paste-text")
+        compose.onNodeWithTag("paste-text-add").performClick()
+        waitText("Walk for ten minutes")
+        snap("25-c-reading")
+        compose.onNodeWithTag("listen").performClick()
+        waitTag("mark")
+        waitFor(240_000, "the pasted text to be read") {
+            val s = app.listener.state.value
+            s.error?.let { throw AssertionError("Listener error: $it") }
+            s.playing && !s.waiting && (s.word > 0 || s.sentence > 0)
+        }
+        snap("25-d-playing")
+        app.listener.pause()
+    }
+
     /** Reading page and focus mode in each look and size. */
     @Test fun t22_layouts() {
         clearReads()
@@ -255,7 +295,7 @@ class ListenTest {
                 waitText("Light and noise")
                 snap("22-${v.name}-b-reading")
                 compose.onNodeWithTag("listen").performClick()
-                waitText("Mark moment")
+                waitTag("mark")
                 waitFor(240_000, "words in focus mode") {
                     val s = app.listener.state.value
                     s.error?.let { throw AssertionError("Listener error: $it") }
@@ -272,6 +312,27 @@ class ListenTest {
                     if (b.width < 40f || b.height < 40f) problems += "${v.name}: $tag is ${b.width}x${b.height}"
                     if (root.width > 0 && b.right > E2e.device.displayWidth + 1) problems += "${v.name}: $tag off screen"
                 }
+                // Paused: the text shows how to move through it.
+                Thread.sleep(800); compose.waitForIdle()
+                snap("22-${v.name}-d-paused")
+                if (compose.onAllNodesWithTag("reading-text").fetchSemanticsNodes().isEmpty()) problems += "${v.name}: no text in the player"
+                // Focus mode: no text, no voice chip, bigger buttons, all on screen.
+                val playBefore = compose.onNodeWithTag("play").fetchSemanticsNode().boundsInRoot.width
+                compose.onNodeWithTag("focus-toggle").performClick()
+                Thread.sleep(1_800); compose.waitForIdle()
+                snap("22-${v.name}-e-focus-mode")
+                if (compose.onAllNodesWithTag("reading-text").fetchSemanticsNodes().isNotEmpty()) problems += "${v.name}: text still shows in focus mode"
+                if (compose.onAllNodesWithTag("voice-chip").fetchSemanticsNodes().isNotEmpty()) problems += "${v.name}: voice chip still shows in focus mode"
+                val playAfter = compose.onNodeWithTag("play").fetchSemanticsNode().boundsInRoot.width
+                if (playAfter <= playBefore) problems += "${v.name}: play didn't grow in focus mode ($playBefore -> $playAfter)"
+                for (tag in listOf("focus-toggle", "back", "play", "forward", "speed", "record-note", "mark")) {
+                    val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                    if (b.right > E2e.device.displayWidth + 1 || b.bottom > E2e.device.displayHeight + 1 || b.left < -1 || b.top < -1)
+                        problems += "${v.name}: $tag off screen in focus mode ($b)"
+                }
+                compose.onNodeWithTag("focus-toggle").performClick()
+                Thread.sleep(1_200); compose.waitForIdle()
+                if (compose.onAllNodesWithTag("reading-text").fetchSemanticsNodes().isEmpty()) problems += "${v.name}: text didn't come back after focus mode"
             }.onFailure {
                 problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}"
                 runCatching { snap("zz-failed-t22-${v.name}") }
@@ -402,7 +463,7 @@ class ListenTest {
         waitText("How to nap")
         compose.onNodeWithTag("listen").performClick()
         compose.waitForIdle()
-        waitText("Mark moment")
+        waitTag("mark")
         E2e.waitFor(240_000, "the first words") {
             val s = app.listener.state.value
             s.error?.let { throw AssertionError("Listener error: $it") }
@@ -439,7 +500,7 @@ class ListenTest {
         val noted = moments.first { it.noteId != null }
         log("note: ${noted.noteId} on '${noted.text.take(60)}'; recording: ${app.store.get(noted.noteId!!)?.title}")
         assertTrue("The note's recording wasn't saved", app.store.get(noted.noteId!!) != null)
-        waitText("Mark moment", 20_000) // back in focus mode
+        waitTag("mark", 20_000) // back in focus mode
         snap("24-c-back-to-listening")
 
         // The reading page lists both moments, the second with its note.
