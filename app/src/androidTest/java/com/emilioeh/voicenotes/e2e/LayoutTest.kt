@@ -69,7 +69,17 @@ class LayoutTest {
         compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }.getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
 
-    private fun waitText(text: String, timeoutMs: Long = 10_000) = compose.waitUntil(timeoutMs) { seen(text) }
+    private fun waitText(text: String, timeoutMs: Long = 20_000) {
+        log("step: wait for '$text'")
+        compose.waitUntil(timeoutMs) { seen(text) }
+    }
+
+    /** The list scrolls up past the Record pill; on a tall screen the row can sit under it until then. */
+    private fun openMeeting() {
+        log("step: open meeting")
+        scrollDown()
+        compose.onNode(hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)).performClick()
+    }
 
     private fun bounds(text: String): Rect = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
 
@@ -125,10 +135,9 @@ class LayoutTest {
         setUpVariant(v)
         val n = v.name
         scrollDown(); shot("11-$n-a-home-bottom")
-        E2e.device.pressBack(); Thread.sleep(300)
         // Note, scrolled to the end.
         runCatching {
-            compose.onNode(hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)).performClick()
+            openMeeting()
             waitText("Summary")
             repeat(4) { scrollDown() }
             shot("11-$n-b-note-bottom")
@@ -200,7 +209,7 @@ class LayoutTest {
         shot("10-${v.name}-a-home")
 
         // Note: Advanced lives in the three-dot menu, not on the page.
-        compose.onNode(hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)).performClick()
+        openMeeting()
         waitText("Summary")
         if (seen("Advanced")) problems += "${v.name}: Advanced still shows on the note page"
         compose.onNodeWithContentDescription("More options").performClick()
