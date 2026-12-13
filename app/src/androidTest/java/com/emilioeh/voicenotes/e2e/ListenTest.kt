@@ -434,7 +434,9 @@ class ListenTest {
             app.reads.get(read.id)?.moments?.any { it.noteId != null } == true &&
                 !com.emilioeh.voicenotes.work.RecordingService.state.value.active
         }
-        val noted = app.reads.get(read.id)!!.moments.first { it.noteId != null }
+        val moments = app.reads.get(read.id)!!.moments
+        log("moments after the note: ${moments.size}")
+        val noted = moments.first { it.noteId != null }
         log("note: ${noted.noteId} on '${noted.text.take(60)}'; recording: ${app.store.get(noted.noteId!!)?.title}")
         assertTrue("The note's recording wasn't saved", app.store.get(noted.noteId!!) != null)
         waitText("Mark moment", 20_000) // back in focus mode

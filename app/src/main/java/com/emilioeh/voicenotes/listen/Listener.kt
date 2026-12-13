@@ -274,12 +274,14 @@ class Listener(
      * Saves the paragraph being read as a moment. Just after a sentence starts, the one before is
      * what the listener reacted to, so that one counts.
      */
-    fun markMoment(): Moment? {
+    fun markMoment(reuse: Boolean = false): Moment? {
         val s = _state.value
         val id = s.readId ?: return null
         val r = reads.get(id) ?: return null
         if (pairs.isEmpty()) return null
         val sentence = (if (s.word < 3 && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
+        // A note on a passage just marked goes with that moment, rather than making a second one.
+        if (reuse) r.moments.lastOrNull { it.sentence == sentence && it.noteId == null }?.let { return it }
         val text = r.blocks.getOrNull(blockOf.getOrElse(sentence) { -1 })?.text ?: pairs[sentence].first
         val m = Moment(
             id = "m" + System.currentTimeMillis().toString(36), sentence = sentence,

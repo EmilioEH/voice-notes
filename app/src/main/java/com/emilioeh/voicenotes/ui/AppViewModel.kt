@@ -138,7 +138,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val readId = listener.state.value.readId ?: return
         if (RecordingService.state.value.active) { message("A recording is already running"); return }
         listener.pause()
-        val m = listener.markMoment() ?: run { message("Nothing to note yet"); return }
+        val m = listener.markMoment(reuse = true) ?: run { message("Nothing to note yet"); return }
         noteFor = readId to m.id
         startRecording()
     }
