@@ -91,6 +91,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -196,6 +203,13 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     }
 
     val f by animateFloatAsState(if (focus) 1f else 0f, tween(650, easing = FastOutSlowInEasing), label = "focus")
+    var outlineOpen by remember { mutableStateOf(false) }
+    val cum = remember(s.sentences) {
+        val n = s.sentences.size
+        IntArray(n + 1).also { c -> for (i in 0 until n) c[i + 1] = c[i] + ListenState.splitWords(s.sentences[i]).size }
+    }
+    // On a narrow screen the two pills drop their words so both always fit beside the title.
+    val roomy = LocalConfiguration.current.screenWidthDp >= 360
     val energy by animateFloatAsState(if (s.playing && !s.waiting) s.level else 0f, spring(dampingRatio = 0.6f, stiffness = 200f), label = "energy")
 
     val accent = look.speakers.first()
@@ -216,7 +230,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     title = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { BackButton { if (focus) setFocus(false) else vm.back() } },
                     actions = {
-                        AskPill(big = f) { vm.message("Asking about what you hear comes in the next round, with folders.") }
+                        if (s.sentences.isNotEmpty()) OutlinePill(s, big = f, words = roomy) { outlineOpen = true }
+                        AskPill(big = f, words = roomy) { vm.message("Asking about what you hear comes in the next round, with folders.") }
                         Box {
                             OverflowButton { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -289,6 +304,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         }
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
+    if (outlineOpen) OutlineSheet(vm, s, cum, onDismiss = { outlineOpen = false })
 }
 
 private const val PREF_FOCUS = "focus_mode"
@@ -310,32 +326,46 @@ private fun FocusWave(t: Float, from: Offset, entering: Boolean, color: Color) {
 
 // ------------------------------------------------------------------ header: voice and word
 
-/** The voice as a row of dots that stretch with the sound, and the word being said, large, under it. */
+/**
+ * The voice as a row of bars that stretch with the sound, and the word being said, large, under it.
+ * Both always fit: the word takes the room it needs and the voice gets the rest, up to a cap.
+ */
 @Composable
 private fun Header(listener: Listener, s: ListenState, f: Float, compact: Boolean, modifier: Modifier = Modifier) {
     val c by animateFloatAsState(if (compact) 1f else 0f, tween(400), label = "compact")
-    Column(
-        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Spacer(Modifier.height(8.dp))
-        DotsVoice(s, height = lerpDp(lerpDp(72.dp, 168.dp, f), 40.dp, c))
-        Spacer(Modifier.height(lerpDp(16.dp, 28.dp, f) * (1f - c)))
-        val word = (s.words.getOrNull(s.word) ?: "").trim(',', '.', ';', ':', '!', '?', '"', '“', '”', '(', ')', '‘', '’')
-        val base = MaterialTheme.typography.displayMedium
-        val size = androidx.compose.ui.unit.lerp(base.fontSize, 72.sp, f)
-        PacerWord(
-            word,
-            style = base.copy(fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.SemiBold),
-            focusColor = LocalLook.current.action,
-            modifier = Modifier.fillMaxWidth().graphicsLayer {
-                alpha = 1f - c * 0.5f; scaleX = 1f - 0.4f * c; scaleY = 1f - 0.4f * c
-            },
-        )
-        Status(s)
-        if (s.needsVoice) GetVoice(listener, s)
-        Spacer(Modifier.height(8.dp))
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+        val room = maxHeight
+        // The word shrinks on short screens so the voice still has room above it.
+        val wordMax = androidx.compose.ui.unit.lerp(MaterialTheme.typography.displayMedium.fontSize, 72.sp, f)
+        val fitted = with(LocalDensity.current) { (room * 0.26f).toSp().value }
+        val size = minOf(wordMax.value, maxOf(28f, fitted)).sp
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Spacer(Modifier.height(4.dp))
+            DotsVoice(
+                s,
+                Modifier.weight(1f)
+                    .heightIn(min = 24.dp, max = lerpDp(lerpDp(132.dp, 180.dp, f), 48.dp, c)),
+            )
+            Spacer(Modifier.height(lerpDp(10.dp, 24.dp, f) * (1f - c)))
+            val word = (s.words.getOrNull(s.word) ?: "").trim(',', '.', ';', ':', '!', '?', '"', '“', '”', '(', ')', '‘', '’')
+            val base = MaterialTheme.typography.displayMedium
+            PacerWord(
+                word,
+                style = base.copy(fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.SemiBold),
+                focusColor = LocalLook.current.action,
+                tick = lerpDp(16.dp, 24.dp, f),
+                modifier = Modifier.fillMaxWidth().graphicsLayer {
+                    alpha = 1f - c * 0.5f; scaleX = 1f - 0.4f * c; scaleY = 1f - 0.4f * c
+                },
+            )
+            Status(s)
+            if (s.needsVoice) GetVoice(listener, s)
+            Spacer(Modifier.height(4.dp))
+        }
     }
 }
 
@@ -355,15 +385,15 @@ internal fun focusLetter(word: String): Int = when (word.length) {
  * and always sits at the same place, with a small tick above and below it, so the eye never moves.
  */
 @Composable
-private fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, focusColor: Color, modifier: Modifier = Modifier) {
+private fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, focusColor: Color, tick: Dp, modifier: Modifier = Modifier) {
     val i = focusLetter(word).coerceAtMost((word.length - 1).coerceAtLeast(0))
     val left = if (word.isEmpty()) "" else word.substring(0, i)
     val mid = if (word.isEmpty()) "" else word.substring(i, i + 1)
     val right = if (word.isEmpty()) "" else word.substring(i + 1)
-    val tick = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+    val mark = focusColor.copy(alpha = 0.85f)
     Column(modifier.semantics { contentDescription = word }.testTag("word"), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.width(2.dp).height(10.dp).background(tick))
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(5.dp).height(tick).background(mark, RoundedCornerShape(3.dp)).testTag("pace-mark"))
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                 Text(left, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
             }
@@ -372,13 +402,13 @@ private fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, f
                 Text(right, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
             }
         }
-        Box(Modifier.width(2.dp).height(10.dp).background(tick))
+        Box(Modifier.width(5.dp).height(tick).background(mark, RoundedCornerShape(3.dp)))
     }
 }
 
 /** Dots that stretch into bars with the voice, colored along the look's speaker colors. */
 @Composable
-private fun DotsVoice(s: ListenState, height: Dp) {
+private fun DotsVoice(s: ListenState, modifier: Modifier) {
     val look = LocalLook.current
     val dots = remember { mutableStateListOf<Float>().apply { repeat(DOTS) { add(0f) } } }
     val state by rememberUpdatedState(s)
@@ -396,11 +426,11 @@ private fun DotsVoice(s: ListenState, height: Dp) {
     )
     val colors = look.speakers
     Canvas(
-        Modifier.fillMaxWidth().widthIn(max = 560.dp).height(height).testTag("voice").semantics { contentDescription = "Voice" },
+        modifier.fillMaxWidth().widthIn(max = 600.dp).testTag("voice").semantics { contentDescription = "Voice" },
     ) {
         val n = dots.size
         val gap = size.width / n
-        val d = (gap * 0.5f).coerceAtMost(14.dp.toPx())
+        val d = (gap * 0.62f).coerceAtMost(18.dp.toPx())
         val mid = size.height / 2
         for (i in 0 until n) {
             val v = dots[i]
@@ -495,8 +525,8 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
     val scope = rememberCoroutineScope()
     var touchedAt by remember { mutableLongStateOf(0L) }
     val current = remember(paras, s.sentence) { paras.indexOfFirst { s.sentence in it.first..it.last }.coerceAtLeast(0) }
-    // Where the sentence being read sits inside its paragraph, measured once its text is laid out.
-    var center by remember { mutableStateOf<Pair<Int, Float>?>(null) }
+    // Where the line being read sits inside its paragraph (sentence, line, y), measured once its text is laid out.
+    var center by remember { mutableStateOf<Triple<Int, Int, Float>?>(null) }
 
     /** Scroll so the sentence being read sits in the middle of the view. */
     suspend fun centerOn(animate: Boolean) {
@@ -507,11 +537,11 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
             list.scrollToItem(current)
             return
         }
-        val y = center?.takeIf { it.first == s.sentence }?.second ?: (item.size / 2f)
+        val y = center?.takeIf { it.first == s.sentence }?.third ?: (item.size / 2f)
         val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
         val by = item.offset + y - mid
         if (abs(by) < 4f) return
-        if (animate) list.animateScrollBy(by, tween(450, easing = FastOutSlowInEasing)) else list.scrollBy(by)
+        if (animate) list.animateScrollBy(by, tween(380, easing = FastOutSlowInEasing)) else list.scrollBy(by)
     }
 
     // Open at the place being read.
@@ -546,12 +576,21 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
             val room = maxHeight / 2
             LazyColumn(
                 state = list,
-                modifier = Modifier.fillMaxSize().testTag("reading-text"),
+                modifier = Modifier.fillMaxSize().testTag("reading-text")
+                    // The text fades out toward the top and bottom, so the eye stays on the middle line.
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.Transparent, 0.24f to Color.Black, 0.76f to Color.Black, 1f to Color.Transparent),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = room, bottom = room),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                    ParaText(p, s, onTap = { i -> listener.seek(i) }, onCenter = { i, y -> center = i to y })
+                    ParaText(p, s, onTap = { i -> listener.seek(i) }, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
             }
         }
@@ -578,7 +617,7 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
 }
 
 @Composable
-private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (Int, Float) -> Unit) {
+private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
     val look = LocalLook.current
     val inHere = s.sentence in p.first..p.last
     val ink = MaterialTheme.colorScheme.onSurface
@@ -597,29 +636,38 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
         inHere -> starts[s.sentence - p.first]
         else -> 0
     }
-    val annotated = remember(text, readUpTo) {
-        buildAnnotatedString {
-            append(text)
-            // What's been read already is a little quieter.
-            if (readUpTo > 0) addStyle(SpanStyle(color = past), 0, readUpTo)
-        }
-    }
     val words = remember(s.sentences, if (inHere) s.sentence else -1) {
         if (inHere) Regex("\\S+").findAll(s.sentences[s.sentence]).map { it.range }.toList() else emptyList()
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val band = MaterialTheme.colorScheme.onSurface.copy(alpha = if (look.dark) 0.14f else 0.08f)
     val sentenceBg = look.highlight
-    val wordBg = look.highlight.copy(alpha = (look.highlight.alpha * 2.2f).coerceAtMost(0.95f))
+    val wordBg = look.action
     val density = LocalDensity.current
     val sStart = if (inHere) starts[s.sentence - p.first] else -1
     val sEnd = if (inHere) sStart + s.sentences[s.sentence].length else -1
     val w = if (inHere) words.getOrNull(s.word) else null
-    // Tell the list where the sentence being read sits, so it can keep it in the middle.
-    LaunchedEffect(layout, sStart, sEnd) {
+    val wStart = if (w != null) sStart + w.first else -1
+    val wEnd = if (w != null) sStart + w.last + 1 else -1
+    val annotated = remember(text, readUpTo, wStart, wEnd) {
+        buildAnnotatedString {
+            append(text)
+            // What's been read already is a little quieter.
+            if (readUpTo > 0) addStyle(SpanStyle(color = past), 0, readUpTo)
+            // The word being said gets its own color (not bold: a wider word could push the line).
+            if (wStart in 0 until wEnd && wEnd <= text.length) addStyle(SpanStyle(color = look.onAction), wStart, wEnd)
+        }
+    }
+    // The line being read: the one holding the word being said, or the sentence's first line.
+    val line = layout?.let { l ->
+        val at = if (wStart >= 0) wStart else sStart
+        if (at in 0 until l.layoutInput.text.length) l.getLineForOffset(at) else -1
+    } ?: -1
+    // Tell the list where the line being read sits, so it can keep that line in the middle.
+    LaunchedEffect(layout, line, sStart) {
         val l = layout ?: return@LaunchedEffect
-        if (sStart < 0 || sEnd <= sStart) return@LaunchedEffect
-        val rects = lineRects(l, sStart, sEnd)
-        if (rects.isNotEmpty()) onCenter(s.sentence, (rects.first().top + rects.last().bottom) / 2f)
+        if (sStart < 0 || line < 0) return@LaunchedEffect
+        onCenter(s.sentence, line, (l.getLineTop(line) + l.getLineBottom(line)) / 2f)
     }
 
     Text(
@@ -630,18 +678,31 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
         modifier = Modifier
             .fillMaxWidth()
             .testTag(if (inHere) "para-current" else "para")
-            .drawBehind {
-                val l = layout ?: return@drawBehind
+            .drawWithContent {
+                val l = layout
+                if (l == null || line < 0) { drawContent(); return@drawWithContent }
                 val pad = with(density) { 6.dp.toPx() }
+                val edge = with(density) { 20.dp.toPx() }
+                val top = l.getLineTop(line)
+                val bottom = l.getLineBottom(line)
+                // A band right across the line being read.
+                drawRect(band, Offset(-edge, top), Size(size.width + edge * 2, bottom - top))
+                // The rest of the sentence keeps its soft highlight.
                 if (sStart >= 0 && sEnd > sStart) {
-                    lineRects(l, sStart, sEnd).forEach { r ->
+                    lineRects(l, sStart, sEnd).filter { it.top != top }.forEach { r ->
                         drawRoundRect(sentenceBg, Offset(r.left - pad, r.top), Size(r.width + pad * 2, r.height), CornerRadius(pad * 2, pad * 2))
                     }
                 }
-                if (w != null) {
-                    lineRects(l, sStart + w.first, sStart + w.last + 1).forEach { r ->
-                        drawRoundRect(wordBg, Offset(r.left - pad / 2, r.top + pad / 3), Size(r.width + pad, r.height - pad * 2 / 3), CornerRadius(pad, pad))
+                // Everything but the line being read, as it is.
+                clipRect(-edge, top, size.width + edge, bottom, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                // The line being read, a little larger, with the word being said on its own color.
+                withTransform({ scale(READ_LINE_SCALE, READ_LINE_SCALE, Offset(size.width / 2f, (top + bottom) / 2f)) }) {
+                    if (wStart >= 0) {
+                        lineRects(l, wStart, wEnd).forEach { r ->
+                            drawRoundRect(wordBg, Offset(r.left - pad / 2, r.top + pad / 3), Size(r.width + pad, r.height - pad * 2 / 3), CornerRadius(pad, pad))
+                        }
                     }
+                    clipRect(-edge, top, size.width + edge, bottom) { this@drawWithContent.drawContent() }
                 }
             }
             .pointerInput(p, s.sentences) {
@@ -654,6 +715,9 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
             },
     )
 }
+
+/** How much larger the line being read is drawn than the rest. */
+private const val READ_LINE_SCALE = 1.08f
 
 /** The box each line of [start, end) takes up in the text, for drawing a highlight behind it. */
 private fun lineRects(l: TextLayoutResult, start: Int, end: Int): List<Rect> {
@@ -698,36 +762,8 @@ private fun Controls(
     val sentence = s.sentence.coerceIn(0, maxOf(0, n - 1))
     val chStart = chapters.lastOrNull { it <= sentence } ?: 0
     val chEnd = chapters.firstOrNull { it > sentence } ?: n
-    var outlineOpen by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Where you are (chapter, page or just Outline): tap for contents, search and your marks.
-        if (n > 0) {
-            val chapter = chapters.lastOrNull { it <= sentence }?.let { s.sentences[it].trimEnd('.') }
-            val page = s.pages.getOrNull(sentence)?.takeIf { it > 0 }
-            val name = chapter ?: page?.let { "Page $it" } ?: "Outline"
-            Surface(
-                onClick = { outlineOpen = true },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
-                modifier = Modifier.padding(top = 10.dp).widthIn(max = 420.dp).testTag("outline")
-                    .semantics { contentDescription = "Outline: $name" },
-            ) {
-                Row(
-                    Modifier.padding(horizontal = lerpDp(14.dp, 20.dp, f), vertical = lerpDp(8.dp, 12.dp, f)),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconRes(R.drawable.ic_chapters, null, Modifier.size(lerpDp(20.dp, 26.dp, f)))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        name,
-                        style = if (f > 0.5f) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
         // Progress through the chapter (or the whole piece), with times.
         if (n > 0) {
             val spw = s.secPerWord
@@ -735,6 +771,7 @@ private fun Controls(
             val elapsed = (at - cum[chStart]) * spw
             val chLeft = (cum[chEnd] - at).coerceAtLeast(0) * spw
             val allLeft = (cum[n] - at).coerceAtLeast(0) * spw
+            Spacer(Modifier.height(10.dp))
             ProgressBar(
                 fraction = (at - cum[chStart]).toFloat() / (cum[chEnd] - cum[chStart]).coerceAtLeast(1),
                 thick = lerpDp(6.dp, 12.dp, f),
@@ -762,7 +799,7 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            FocusButton(focus, f, lerpDp(56.dp, 62.dp, f), onFocus, onFocusCenter)
+            Labeled("Focus", !focus) { FocusButton(focus, f, lerpDp(56.dp, 62.dp, f), onFocus, onFocusCenter) }
             SkipButton(back = true, seconds = 15, size = lerpDp(60.dp, 70.dp, f), enabled = ready, tag = "back") { listener.skip(-15f) }
             RoundButton(
                 if (s.playing) R.drawable.ic_pause else R.drawable.ic_play,
@@ -770,9 +807,11 @@ private fun Controls(
                 lerpDp(84.dp, 108.dp, f), look.action, look.onAction, enabled = !s.needsVoice, tag = "play",
             ) { listener.toggle() }
             SkipButton(back = false, seconds = 30, size = lerpDp(60.dp, 70.dp, f), enabled = ready, tag = "forward") { listener.skip(30f) }
-            SpeedButton(s.speed, lerpDp(56.dp, 62.dp, f)) {
-                val speeds = listOf(0.9f, 1f, 1.2f, 1.5f)
-                listener.setSpeed(speeds[(speeds.indexOfFirst { abs(it - s.speed) < 0.01f } + 1) % speeds.size])
+            Labeled("Speed", !focus) {
+                SpeedButton(s.speed, lerpDp(56.dp, 62.dp, f)) {
+                    val speeds = listOf(0.9f, 1f, 1.2f, 1.5f)
+                    listener.setSpeed(speeds[(speeds.indexOfFirst { abs(it - s.speed) < 0.01f } + 1) % speeds.size])
+                }
             }
         }
 
@@ -782,11 +821,11 @@ private fun Controls(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            SmallRound(R.drawable.ic_mic, "Record note", lerpDp(52.dp, 80.dp, f), ready, "record-note", showLabel = focus) { vm.recordNote() }
+            Labeled("Note", !focus) { SmallRound(R.drawable.ic_mic, "Record note", lerpDp(52.dp, 80.dp, f), ready, "record-note") { vm.recordNote() } }
             AnimatedVisibility(!focus, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                 VoiceChip(s) { listener.setVoice(it) }
             }
-            SmallRound(R.drawable.ic_bookmark, "Mark moment", lerpDp(52.dp, 80.dp, f), ready, "mark", showLabel = focus) { vm.markMoment() }
+            Labeled("Mark", !focus) { SmallRound(R.drawable.ic_bookmark, "Mark moment", lerpDp(52.dp, 80.dp, f), ready, "mark") { vm.markMoment() } }
         }
         s.scriptNote?.takeIf { !focus }?.let {
             Text(
@@ -796,9 +835,6 @@ private fun Controls(
         }
     }
 
-    if (outlineOpen) {
-        OutlineSheet(vm, s, cum, onDismiss = { outlineOpen = false })
-    }
 }
 
 /** 1:05:09 or 5:41. */
@@ -943,9 +979,9 @@ private fun RoundButton(icon: Int, label: String, size: Dp, bg: Color, fg: Color
 }
 
 @Composable
-private fun SmallRound(icon: Int, label: String, size: Dp, enabled: Boolean, tag: String, showLabel: Boolean, onClick: () -> Unit) {
+private fun SmallRound(icon: Int, label: String, size: Dp, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Box {
         Surface(
             onClick = onClick,
             enabled = enabled,
@@ -955,8 +991,19 @@ private fun SmallRound(icon: Int, label: String, size: Dp, enabled: Boolean, tag
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             modifier = Modifier.squish(source).size(size).testTag(tag).semantics { contentDescription = label },
         ) { Box(contentAlignment = Alignment.Center) { IconRes(icon, null, Modifier.size(size * 0.45f)) } }
-        AnimatedVisibility(showLabel) {
-            Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** A button with a short word under it, shown in the player and hidden in focus mode. */
+@Composable
+private fun Labeled(label: String, show: Boolean, content: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        content()
+        AnimatedVisibility(show, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            Text(
+                label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 2.dp),
+            )
         }
     }
 }
@@ -992,7 +1039,7 @@ private fun VoiceChip(s: ListenState, onPick: (String) -> Unit) {
 
 /** The Ask pill at top right. It grows in focus mode. Asking itself comes in the next round. */
 @Composable
-private fun AskPill(big: Float, onClick: () -> Unit) {
+private fun AskPill(big: Float, words: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
@@ -1000,15 +1047,46 @@ private fun AskPill(big: Float, onClick: () -> Unit) {
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.squish(source).padding(end = 8.dp).testTag("ask").semantics { contentDescription = "Ask a question" },
+        modifier = Modifier.squish(source).padding(end = 4.dp).testTag("ask").semantics { contentDescription = "Ask a question" },
     ) {
         Row(
-            Modifier.padding(horizontal = lerpDp(14.dp, 20.dp, big), vertical = lerpDp(8.dp, 12.dp, big)),
+            Modifier.padding(horizontal = if (words) lerpDp(12.dp, 16.dp, big) else lerpDp(10.dp, 12.dp, big), vertical = lerpDp(8.dp, 11.dp, big)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconRes(R.drawable.ic_question, null, Modifier.size(lerpDp(20.dp, 26.dp, big)))
-            Spacer(Modifier.width(6.dp))
-            Text("Ask", style = if (big > 0.5f) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium)
+            IconRes(R.drawable.ic_question, null, Modifier.size(lerpDp(20.dp, 24.dp, big)))
+            if (words) {
+                Spacer(Modifier.width(6.dp))
+                Text("Ask", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+/** Outline at top right, beside Ask: tap for contents, search and your marks. */
+@Composable
+private fun OutlinePill(s: ListenState, big: Float, words: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val sentence = s.sentence.coerceIn(0, maxOf(0, s.sentences.size - 1))
+    val chapter = s.headings.indices.lastOrNull { it <= sentence && s.headings[it] }?.let { s.sentences[it].trimEnd('.') }
+    val page = s.pages.getOrNull(sentence)?.takeIf { it > 0 }
+    val where = chapter ?: page?.let { "Page $it" } ?: "Outline"
+    Surface(
+        onClick = onClick,
+        interactionSource = source,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.squish(source).padding(end = 6.dp).testTag("outline").semantics { contentDescription = "Outline: $where" },
+    ) {
+        Row(
+            Modifier.padding(horizontal = if (words) lerpDp(12.dp, 16.dp, big) else lerpDp(10.dp, 12.dp, big), vertical = lerpDp(8.dp, 11.dp, big)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconRes(R.drawable.ic_chapters, null, Modifier.size(lerpDp(20.dp, 24.dp, big)))
+            if (words) {
+                Spacer(Modifier.width(6.dp))
+                Text("Outline", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
