@@ -195,7 +195,10 @@ class ListenTest {
         scenario = ActivityScenario.launch(share(text, "Script test"))
         waitText("Listen", 30_000)
         compose.onNodeWithTag("listen").performClick()
-        waitFor(600_000, "the script step to mark sentences") {
+        compose.waitForIdle()
+        // The listener works on its own threads from here: poll its state without driving the
+        // compose clock for ten minutes (that clashed with drawing while the summary model ran).
+        E2e.waitFor(600_000, "the script step to mark sentences") {
             val s = app.listener.state.value
             s.error?.let { throw AssertionError("Listener error: $it") }
             if (s.scriptNote != null) throw AssertionError("Script step off: ${s.scriptNote}")
@@ -203,7 +206,9 @@ class ListenTest {
         }
         val s = app.listener.state.value
         log("script step on: ${s.scriptOn}, marked ${s.marked} of ${s.sentences.size}")
-        waitHeardPast(0 to 0, 300_000, "the first words with the script step")
+        E2e.waitFor(300_000, "the first words with the script step") {
+            app.listener.state.value.let { it.sentence > 0 || it.word > 0 }
+        }
         snap("21-focus-script")
     }
 
