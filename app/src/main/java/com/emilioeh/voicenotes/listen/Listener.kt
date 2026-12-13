@@ -166,9 +166,11 @@ class Listener(
         _state.update { it.copy(loadingVoice = true, error = null) }
         voiceScope.launch {
             val dir = models.dir(m)
+            note("loading Kokoro from $dir")
             val h = TtsNative.nativeLoad(models.file(m).absolutePath, File(dir, m.extraFiles.first()).absolutePath, 2048, settings.current.threads)
             if (h == 0L) {
                 val why = TtsNative.nativeLoadError().ifBlank { "unknown error" }
+                note("Kokoro failed to load: $why")
                 _state.update { it.copy(loadingVoice = false, error = "Kokoro couldn't load: $why") }
                 return@launch
             }
@@ -181,7 +183,7 @@ class Listener(
                     voice = if (s.voice in voices) s.voice else voices.firstOrNull { it == ListenState.DEFAULT_VOICE } ?: voices.firstOrNull() ?: s.voice,
                 )
             }
-            CrashReporter.crumb("listen: Kokoro loaded, ${voices.size} voices, $sampleRate Hz")
+            note("Kokoro loaded, ${voices.size} voices, $sampleRate Hz")
         }
     }
 
@@ -292,6 +294,7 @@ class Listener(
                 line = VoiceScript.line(pairs[i])
             }
             val e = epoch
+            val t0 = System.currentTimeMillis()
             val s = _state.value
             val voice = if (line.tone != VoiceScript.Tone.NEUTRAL) VoiceScript.kokoroVoice(s.voice, line.tone, s.voices) else s.voice
             val text = VoiceScript.spoken(line)
@@ -302,7 +305,7 @@ class Listener(
             if (!isActive) break
             if (pcm == null) {
                 val why = TtsNative.nativeLastError(voiceHandle).ifBlank { "unknown error" }
-                CrashReporter.crumb("listen: sentence $i failed: $why")
+                note("sentence $i failed: $why")
                 // Leave a short silence so reading goes on past a sentence the voice can't say.
                 if (e == epoch) made[i] = write(dir, e, i, FloatArray(sampleRate / 4), sampleRate / 4)
                 continue
@@ -310,6 +313,7 @@ class Listener(
             if (e != epoch) continue // voice or speed changed while making it
             val gap = sampleRate * line.pause.ms / 1000
             made[i] = write(dir, e, i, pcm, gap)
+            if (i < cur + 3) note("sentence $i: ${pcm.size * 1000L / sampleRate} ms of speech in ${System.currentTimeMillis() - t0} ms${if (lines.containsKey(i)) " (scripted)" else ""}")
         }
     }
 
@@ -342,7 +346,9 @@ class Listener(
         }
         _state.update { it.copy(scriptOn = true, scriptNote = null) }
         try {
+            note("script step: loading ${llm.id}")
             director.load(models.file(llm).absolutePath, 4096, maxOf(2, settings.current.threads / 2))
+            note("script step: loaded")
             var first = true
             while (isActive) {
                 val cur = cursor
@@ -350,13 +356,15 @@ class Listener(
                 if (start == null || start - cur > SCRIPT_AHEAD) { delay(300); continue }
                 val size = if (first) 4 else 10
                 val idx = (start until minOf(pairs.size, start + size)).takeWhile { !lines.containsKey(it) }
+                val t0 = System.currentTimeMillis()
                 val marked = VoiceScript.mark(director, pairs, idx) ?: break
+                note("script step: marked ${idx.size} sentences in ${System.currentTimeMillis() - t0} ms")
                 lines.putAll(marked)
                 _state.update { it.copy(marked = lines.size) }
                 first = false
             }
         } catch (t: Throwable) {
-            CrashReporter.crumb("listen: script step stopped: ${t.message}")
+            note("script step stopped: $t")
             _state.update { it.copy(scriptOn = false, scriptNote = "The script step stopped (${t.message ?: t.javaClass.simpleName}); reading plainly.") }
         } finally {
             director.release()
@@ -504,12 +512,17 @@ class Listener(
                 }
             } catch (_: InterruptedException) {
             } catch (e: Throwable) {
-                CrashReporter.crumb("listen: playback stopped: $e")
+                note("playback stopped: $e")
                 _state.update { it.copy(playing = false, error = "Playback stopped: ${e.message ?: e.javaClass.simpleName}") }
             } finally {
                 track?.let { t -> runCatching { t.pause() }; runCatching { t.flush() }; runCatching { t.release() } }
             }
         }
+    }
+
+    private fun note(text: String) {
+        android.util.Log.i("VoiceNotesListen", text)
+        CrashReporter.crumb("listen: $text")
     }
 
     companion object {

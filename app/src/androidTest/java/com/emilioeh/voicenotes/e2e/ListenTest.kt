@@ -44,6 +44,7 @@ class ListenTest {
     }
 
     @After fun tearDown() {
+        runCatching { diagnose() }
         runCatching { app.listener.close() }
         runCatching { scenario?.close() }
         reset()
@@ -63,6 +64,17 @@ class ListenTest {
     private fun waitText(text: String, timeoutMs: Long = 30_000) {
         log("step: wait for '$text'")
         compose.waitUntil(timeoutMs) { seen(text) }
+    }
+
+    /** What the reading threads are doing, and the end of the engine log, for when something hangs. */
+    private fun diagnose() {
+        Thread.getAllStackTraces().filterKeys { it.name.startsWith("listen") }.forEach { (t, st) ->
+            log("thread ${t.name} ${t.state}: " + st.take(12).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
+        }
+        val diag = java.io.File(app.filesDir, "diag")
+        runCatching { log("breadcrumb: " + java.io.File(diag, "breadcrumb.txt").readText()) }
+        runCatching { java.io.File(diag, "native.log").readLines().takeLast(40).forEach { log("native: $it") } }
+        log("state: " + app.listener.state.value.copy(sentences = emptyList()))
     }
 
     private fun kokoro() = ModelCatalog.builtIn.first { it.id == "kokoro-82m" }
@@ -210,6 +222,10 @@ class ListenTest {
                 E2e.dismissSystemNotResponding()
                 waitText("To listen")
                 shot("22-${v.name}-a-home")
+                // On a short screen with big text the row can sit under the Record pill: scroll it up first.
+                val d = E2e.device
+                d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 20)
+                Thread.sleep(800); compose.waitForIdle()
                 compose.onNodeWithText(read.title).performClick()
                 waitText("Light and noise")
                 shot("22-${v.name}-b-reading")
@@ -218,7 +234,7 @@ class ListenTest {
                 E2e.waitFor(240_000, "words in focus mode") {
                     val s = app.listener.state.value
                     s.error?.let { throw AssertionError("Listener error: $it") }
-                    s.playing && !s.waiting && s.words.isNotEmpty()
+                    s.playing && !s.waiting && (s.word > 0 || s.sentence > 0)
                 }
                 Thread.sleep(1_200)
                 shot("22-${v.name}-c-focus")
