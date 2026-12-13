@@ -91,7 +91,8 @@ class MainFlowsTest {
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().isNotEmpty() }
 
     /** Opens the seeded meeting from its row on home (its to-dos on the Still to do card name it too). */
-    private fun openMeeting() = compose.onNode(hasText(MEETING_TITLE) and hasText("Today")).performClick()
+    // The row shows "11:41 PM · 0:30"; a to-do on the card shows only the title.
+    private fun openMeeting() = compose.onNode(hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)).performClick()
 
     /** The player's "0:07 / 0:30" text, as milliseconds played. */
     private fun playerPositionMs(): Long {
@@ -172,7 +173,8 @@ class MainFlowsTest {
         check("player moves forward (was $pos ms after 10 s)", pos >= 1_000)
         shot("02b-note-playing")
 
-        compose.onNodeWithText("0:12", useUnmergedTree = true).performClick()
+        // "Follow the audio" scrolls the note to the transcript while it plays; the mark is at the top.
+        compose.onNodeWithText("0:12", useUnmergedTree = true).performScrollTo().performClick()
         Thread.sleep(1_200)
         val jumped = playerPositionMs()
         check("tapping the 0:12 mark jumps there (at $jumped ms)", jumped in 11_000..15_000)
