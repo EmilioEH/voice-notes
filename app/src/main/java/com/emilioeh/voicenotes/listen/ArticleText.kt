@@ -113,7 +113,7 @@ object ArticleText {
         RegexOption.IGNORE_CASE,
     )
 
-    private fun isEndSection(h: String) = endSections.matches(h.trim().trimEnd(':'))
+    internal fun isEndSection(h: String) = endSections.matches(h.trim().trimEnd(':'))
 
     private val boiler = Regex(
         "^(advertisement|sponsored|share this|share on .*|follow us.*|sign up.*|subscribe.*|read more.*|related:.*|" +
@@ -122,7 +122,7 @@ object ArticleText {
         RegexOption.IGNORE_CASE,
     )
 
-    private fun isBoilerplate(t: String) = boiler.matches(t.trim())
+    internal fun isBoilerplate(t: String) = boiler.matches(t.trim())
 
     /** Very short paragraphs in a row (pull quotes, captions that slipped through) are dropped if tiny. */
     private fun mergeShortRuns(blocks: List<Block>): List<Block> = blocks.filter { it.heading || it.text.length >= 25 || it.text.endsWith('.') || it.text.endsWith('?') }

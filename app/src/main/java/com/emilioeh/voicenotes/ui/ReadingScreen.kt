@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -92,6 +93,22 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         )
                     }
                 }
+                if (read.moments.isNotEmpty()) {
+                    item(key = "moments-head") {
+                        Text("Your moments", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    items(read.moments.sortedBy { it.sentence }, key = { "m-" + it.id }) { m ->
+                        MomentCard(
+                            m,
+                            onListen = { vm.listenFrom(read.id, m.sentence) },
+                            onNote = m.noteId?.let { n -> { vm.navigate(Screen.Detail(n)) } },
+                            onRemove = { vm.core.reads.deleteMoment(read.id, m.id) },
+                        )
+                    }
+                    item(key = "text-head") {
+                        Text("The text", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
                 itemsIndexed(read.blocks, key = { i, _ -> i }) { _, b ->
                     if (b.heading) {
                         Text(b.text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
@@ -112,10 +129,35 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete this page?") },
-            text = { Text("It goes from your list to listen to. The original page on the web isn't touched.") },
+            title = { Text(if (read.url.startsWith("http")) "Delete this page?" else "Delete this from To listen?") },
+            text = {
+                Text(
+                    if (read.url.startsWith("http")) "It goes from your list to listen to, with its moments. The original page on the web isn't touched."
+                    else "It goes from your list to listen to, with its moments. The original file isn't touched. Voice notes you recorded stay in your recordings.",
+                )
+            },
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteRead(read.id) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MomentCard(m: com.emilioeh.voicenotes.listen.Moment, onListen: () -> Unit, onNote: (() -> Unit)?, onRemove: () -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = Modifier.fillMaxWidth().testTag("moment"),
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(m.text, style = MaterialTheme.typography.bodyLarge, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.AssistChip(onClick = onListen, label = { Text("Listen from here") })
+                if (onNote != null) {
+                    androidx.compose.material3.AssistChip(onClick = onNote, label = { Text("Your note") }, modifier = Modifier.testTag("moment-note"))
+                }
+                TextButton(onClick = onRemove) { Text("Remove") }
+            }
+        }
     }
 }

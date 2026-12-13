@@ -228,7 +228,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             }
 
             if (isHome && !query.narrowed && toListen.isNotEmpty()) {
-                item(key = "listen-head") { SectionHead("To listen") }
+                item(key = "listen-head") { SectionHead("To listen", action = "Add PDF or book") { actions.onImport(null) } }
                 items(toListen, key = { "r-" + it.id }) { r -> ReadRow(r) { vm.navigate(Screen.Reading(r.id)) } }
             }
 

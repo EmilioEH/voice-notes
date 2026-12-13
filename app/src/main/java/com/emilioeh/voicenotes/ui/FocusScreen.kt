@@ -261,10 +261,11 @@ private fun Controls(vm: AppViewModel, s: ListenState) {
             MaterialTheme.colorScheme.onSurface, enabled = !s.needsVoice, tag = "forward") { listener.forward() }
     }
 
-    // Coming in the next rounds.
+    // Keep what matters while listening. Asking comes in a later round.
+    val ready = s.sentences.isNotEmpty()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        LaterButton(R.drawable.ic_bookmark, "Mark moment", "Next round")
-        LaterButton(R.drawable.ic_mic, "Record note", "Next round")
+        ActionButton(R.drawable.ic_bookmark, "Mark moment", "Saves this passage", ready, "mark") { vm.markMoment() }
+        ActionButton(R.drawable.ic_mic, "Record note", "Your thought on it", ready, "record-note") { vm.recordNote() }
         LaterButton(R.drawable.ic_question, "Ask a question", "Coming later")
     }
 
@@ -305,6 +306,24 @@ private fun RoundButton(icon: Int, label: String, size: Dp, bg: Color, fg: Color
         modifier = Modifier.squish(source).size(size).testTag(tag).semantics { contentDescription = label },
     ) {
         Box(contentAlignment = Alignment.Center) { IconRes(icon, null, Modifier.size(size * 0.42f)) }
+    }
+}
+
+@Composable
+private fun ActionButton(icon: Int, label: String, note: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            interactionSource = source,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (enabled) 1f else 0.5f),
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.squish(source).size(64.dp).testTag(tag).semantics { contentDescription = label },
+        ) { Box(contentAlignment = Alignment.Center) { IconRes(icon, null, Modifier.size(28.dp)) } }
+        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        Text(note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

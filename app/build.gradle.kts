@@ -84,6 +84,10 @@ android {
             keepDebugSymbols += "**/libvoicenotes.so"
             pickFirsts += "**/libc++_shared.so"
         }
+        resources {
+            // PDF reading brings BouncyCastle, whose jars each carry this file.
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
     }
 }
 
@@ -111,6 +115,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     // Pulls the article out of a shared web page.
     implementation("org.jsoup:jsoup:1.21.1")
+    // Reads the text of PDF files for listening.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     // sherpa-onnx runs Parakeet. CI downloads the library (see .github/workflows/build.yml).
     implementation(files("libs/sherpa-onnx.aar"))

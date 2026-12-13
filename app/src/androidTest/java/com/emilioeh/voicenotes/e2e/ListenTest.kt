@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.emilioeh.voicenotes.MainActivity
@@ -282,5 +283,173 @@ class ListenTest {
         }
         log("listen layout problems: $problems")
         assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    // ------------------------------------------------------------ round 2: files, moments, notes
+
+    /** A 4-page paper drawn into a real PDF, with a running header, page numbers, footnotes and references. */
+    private fun makePdf(f: java.io.File) {
+        val pages = listOf(
+            listOf("THE JOURNAL OF SLEEP RESEARCH", "Effects of naps on alertness", "Ana Ruiz and Ben Lee", "Abstract",
+                "Short naps improve alertness in adults. We studied 120 people over 3 weeks and found that a 20-",
+                "minute nap restored performance for up to 4 hours. Longer naps caused grogginess.",
+                "1 Introduction",
+                "Sleep loss is common in modern life (Smith et al., 2019; Lee and Kim, 2020). Many workers sleep less",
+                "than 7 hours a night [1], [2-4]. This paper looks at how naps help.", "1"),
+            listOf("THE JOURNAL OF SLEEP RESEARCH",
+                "Naps were taken in a quiet room at 2 PM. Each person rested for 10, 20 or 40 minutes and then took a",
+                "reaction time test. The results were clear and consistent across all groups in the",
+                "study.", "2 Results",
+                "The 20-minute group did best overall. Reaction times improved by 15% compared with no nap.",
+                "1 Participants were paid for their time.", "2 The room was kept at 20 degrees.", "Page 2 of 4"),
+            listOf("THE JOURNAL OF SLEEP RESEARCH", "3 Discussion",
+                "These findings suggest a short nap is a simple tool for workers who feel tired in the afternoon. It is",
+                "cheap and easy to fit into a work day.", "3"),
+            listOf("THE JOURNAL OF SLEEP RESEARCH", "References",
+                "Smith, J. (2019). Sleep and work. Sleep Journal, 12, 1-10.",
+                "Lee, A., and Kim, B. (2020). Naps. Rest, 4, 5-9.", "4"),
+        )
+        val doc = android.graphics.pdf.PdfDocument()
+        val paint = android.graphics.Paint().apply { textSize = 11f; isAntiAlias = true }
+        pages.forEachIndexed { i, lines ->
+            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(612, 792, i + 1).create())
+            var y = 60f
+            lines.forEachIndexed { k, line ->
+                if (k == lines.lastIndex) y = 760f // the page number or note at the foot
+                if (line.matches(Regex("^\\d .*")) && line.length < 60 && k >= lines.size - 3) y = maxOf(y, 700f + 14f * (k - (lines.size - 3)))
+                page.canvas.drawText(line, 50f, y, paint)
+                y += 16f
+            }
+            doc.finishPage(page)
+        }
+        f.outputStream().use { doc.writeTo(it) }
+        doc.close()
+    }
+
+    /** A small EPUB book: a cover left out of reading order, two chapters with a footnote, and notes at the end. */
+    private fun makeEpub(f: java.io.File) {
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
+            fun put(n: String, s: String) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
+            put("mimetype", "application/epub+zip")
+            put("META-INF/container.xml", """<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""")
+            put("OEBPS/content.opf", """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>The Sleep Book</dc:title><dc:creator>Ana Ruiz</dc:creator></metadata><manifest><item id="c0" href="text/cover.xhtml" media-type="application/xhtml+xml"/><item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/><item id="n" href="text/notes.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c0" linear="no"/><itemref idref="c1"/><itemref idref="c2"/><itemref idref="n"/></spine></package>""")
+            put("OEBPS/text/cover.xhtml", "<html><body><p>Cover page text that should be skipped.</p></body></html>")
+            put("OEBPS/text/ch1.xhtml", """<html xmlns:epub="http://www.idpf.org/2007/ops"><body><h1>The Sleep Book</h1><h2>Chapter 1: Why we sleep</h2><p>Adults need about 7 to 9 hours of sleep each night.<a epub:type="noteref" href="notes.xhtml#n1"><sup>1</sup></a> Most get less (Smith et al., 2019).</p><span epub:type="pagebreak" id="p2">2</span><p>Sleep helps the brain clear waste [3]. It also stores memories from the day.</p></body></html>""")
+            put("OEBPS/text/ch2.xhtml", """<html xmlns:epub="http://www.idpf.org/2007/ops"><body><h2>Chapter 2: Naps</h2><p>A short nap of 20 minutes can restore alertness for a few hours.</p><aside epub:type="footnote"><p>1. This is a footnote and should vanish.</p></aside></body></html>""")
+            put("OEBPS/text/notes.xhtml", "<html><body><h2>Notes</h2><p>1. Smith, J. Sleep. Journal of things, 2019.</p></body></html>")
+        }
+    }
+
+    /** PDF and EPUB files come in clean, ready to read aloud. */
+    @Test fun t23_pdfAndEpub() {
+        clearReads()
+        val dir = java.io.File(app.cacheDir, "e2e-docs").apply { deleteRecursively(); mkdirs() }
+        val pdf = java.io.File(dir, "naps.pdf").also { makePdf(it) }
+        val epub = java.io.File(dir, "sleep-book.epub").also { makeEpub(it) }
+        log("pdf ${pdf.length()} bytes, epub ${epub.length()} bytes")
+
+        val p = kotlinx.coroutines.runBlocking { app.reads.addDocument(android.net.Uri.fromFile(pdf)) }
+        log("pdf: '${p.title}' / ${p.site}, ${p.blocks.size} blocks")
+        p.blocks.forEach { log("pdf block${if (it.heading) " (heading)" else ""}: ${it.text}") }
+        val pt = p.blocks.joinToString("\n") { it.text }
+        val problems = mutableListOf<String>()
+        if (!pt.contains("20-minute nap restored")) problems += "PDF: split word not joined"
+        if (!pt.contains("This paper looks at how naps help")) problems += "PDF: introduction missing"
+        if (!pt.contains("cheap and easy")) problems += "PDF: discussion missing"
+        for (bad in listOf("JOURNAL OF SLEEP", "Participants were paid", "Page 2", "Smith, J. (2019)", "et al", "[1]")) {
+            if (pt.contains(bad)) problems += "PDF: '$bad' left in"
+        }
+        if (p.site != "PDF") problems += "PDF: site '${p.site}'"
+
+        val e = kotlinx.coroutines.runBlocking { app.reads.addDocument(android.net.Uri.fromFile(epub)) }
+        log("epub: '${e.title}' / ${e.site}, ${e.blocks.size} blocks")
+        e.blocks.forEach { log("epub block${if (it.heading) " (heading)" else ""}: ${it.text}") }
+        val et = e.blocks.joinToString("\n") { it.text }
+        if (e.title != "The Sleep Book") problems += "EPUB: title '${e.title}'"
+        if (e.blocks.count { it.heading } != 2) problems += "EPUB: ${e.blocks.count { it.heading }} headings"
+        for (bad in listOf("Cover page", "footnote", "Journal of things", "et al", "[3]")) {
+            if (et.contains(bad)) problems += "EPUB: '$bad' left in"
+        }
+
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitText("To listen")
+        snap("23-a-home-files")
+        compose.onNodeWithText(p.title).performClick()
+        waitText("Discussion")
+        snap("23-b-pdf-reading")
+        log("document problems: $problems")
+        assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    /** Mark moment saves the passage; Record note records a thought and links it to the passage. */
+    @Test fun t24_momentAndNote() {
+        clearReads()
+        E2e.installModel(kokoro())
+        app.models.rescan()
+        val read = Read(
+            id = "rmoment", url = "https://example.com/naps", title = "A short nap helps more than coffee",
+            site = "example.com", createdAt = System.currentTimeMillis(),
+            blocks = listOf(
+                Block("A short nap of about 20 minutes lifts alertness for hours. Longer naps leave people groggy."),
+                Block("How to nap", heading = true),
+                Block("Lie down after lunch, set a timer, and keep the room dark. Even resting with closed eyes helps."),
+            ),
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitText("To listen")
+        compose.onNodeWithText(read.title).performClick()
+        waitText("How to nap")
+        compose.onNodeWithTag("listen").performClick()
+        compose.waitForIdle()
+        waitText("Mark moment")
+        E2e.waitFor(240_000, "the first words") {
+            val s = app.listener.state.value
+            s.error?.let { throw AssertionError("Listener error: $it") }
+            s.sentences.isNotEmpty() && (s.word > 1 || s.sentence > 0)
+        }
+        compose.waitForIdle()
+
+        // Mark moment.
+        compose.onNodeWithTag("mark").performClick()
+        compose.waitForIdle()
+        E2e.waitFor(10_000, "the moment to be saved") { (app.reads.get(read.id)?.moments?.size ?: 0) == 1 }
+        val m = app.reads.get(read.id)!!.moments.first()
+        log("moment: sentence ${m.sentence}, '${m.text}'")
+        assertTrue("Moment isn't a paragraph of the page: ${m.text}", read.blocks.any { it.text == m.text })
+        snap("24-a-moment-saved")
+
+        // Record note.
+        compose.onNodeWithTag("record-note").performClick()
+        compose.waitForIdle()
+        E2e.waitFor(20_000, "the note recording to start") { com.emilioeh.voicenotes.work.RecordingService.state.value.active }
+        assertTrue("Still playing while recording a note", !app.listener.state.value.playing)
+        Thread.sleep(4_000)
+        compose.waitForIdle()
+        snap("24-b-recording-note")
+        // The "Moment saved" note can sit over the button, so press it by its click action.
+        compose.onNodeWithText("Stop and save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.waitForIdle()
+        E2e.waitFor(30_000, "the note to be linked") {
+            app.reads.get(read.id)?.moments?.any { it.noteId != null } == true &&
+                !com.emilioeh.voicenotes.work.RecordingService.state.value.active
+        }
+        val moments = app.reads.get(read.id)!!.moments
+        log("moments after the note: ${moments.size}")
+        val noted = moments.first { it.noteId != null }
+        log("note: ${noted.noteId} on '${noted.text.take(60)}'; recording: ${app.store.get(noted.noteId!!)?.title}")
+        assertTrue("The note's recording wasn't saved", app.store.get(noted.noteId!!) != null)
+        waitText("Mark moment", 20_000) // back in focus mode
+        snap("24-c-back-to-listening")
+
+        // The reading page lists both moments, the second with its note.
+        app.listener.pause()
+        E2e.device.pressBack(); Thread.sleep(800); compose.waitForIdle()
+        waitText("Your moments")
+        snap("24-d-reading-moments")
+        compose.onNodeWithTag("moment-note").performClick()
+        compose.waitForIdle()
+        Thread.sleep(1_500)
+        snap("24-e-note-opened")
     }
 }
