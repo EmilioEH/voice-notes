@@ -247,7 +247,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             }
 
             val list = listItems
-            val reads = remember(toListen, folderId, query) { Library.reads(toListen, folderId, query) }
+            val reads = Library.reads(toListen, folderId, query)
             if (list != null) {
                 // Recordings and things to listen to share one list, in the chosen order.
                 val mixed: List<Any> = (list + reads).let { all ->

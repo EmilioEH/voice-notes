@@ -3,6 +3,9 @@ package com.emilioeh.voicenotes.e2e
 import android.Manifest
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -139,7 +142,8 @@ class ListenTest {
         log("summary models on the phone: $llmIds")
 
         scenario = ActivityScenario.launch(share("Worth a listen https://en.wikipedia.org/wiki/Sleep", "Sleep - Wikipedia"))
-        waitText("Listen", 90_000)
+        // A shared link opens straight in the player.
+        waitTag("play", 90_000)
         val read = app.reads.reads.value.firstOrNull() ?: throw AssertionError("No page saved")
         log("page: '${read.title}' from ${read.site}, ${read.blocks.size} blocks, ${read.words} words")
         read.blocks.take(8).forEach { log("block${if (it.heading) " (heading)" else ""}: ${it.text.take(160)}") }
@@ -147,9 +151,7 @@ class ListenTest {
         assertTrue("Too little text: ${read.words} words", read.words > 300)
         assertTrue("Footnote marks left in: ${Regex("\\[\\d+]").find(all)?.value}", !Regex("\\[\\d+]").containsMatchIn(all))
         assertTrue("Wikipedia menu left in", !all.contains("Jump to content"))
-        snap("20-a-reading-page")
-
-        compose.onNodeWithTag("listen").performClick()
+        snap("20-a-player-opened")
         compose.waitForIdle()
         // Kokoro on the 2-core emulator is several times slower than real time: give it room.
         waitFor(180_000, "the voice to load") { app.listener.state.value.voices.isNotEmpty() || app.listener.state.value.error != null }
@@ -187,11 +189,10 @@ class ListenTest {
         assertTrue("Kept moving while paused: $paused -> $still", paused == still)
         snap("20-c-focus-paused")
 
-        // The page shows on home with how far it got.
+        // The page shows on home, mixed in with recordings.
         E2e.device.pressBack(); Thread.sleep(800)
-        E2e.device.pressBack(); Thread.sleep(800)
-        waitText("To listen")
-        snap("20-d-home-to-listen")
+        waitText(read.title.take(20))
+        snap("20-d-home-mixed")
     }
 
     /** With the summary model on the phone, the script step marks tone and pauses ahead of the voice. */
@@ -204,8 +205,7 @@ class ListenTest {
             "But the team was worried. Costs rose too, and nobody knew why. " +
             "Then Maria found the answer. It was a billing mistake from March."
         scenario = ActivityScenario.launch(share(text, "Script test"))
-        waitText("Listen", 30_000)
-        compose.onNodeWithTag("listen").performClick()
+        waitTag("play", 30_000)
         compose.waitForIdle()
         // The listener works on its own threads from here: poll its state without driving the
         // compose clock for ten minutes (that clashed with drawing while the summary model ran).
@@ -241,9 +241,8 @@ class ListenTest {
         snap("25-b-paste-text")
         compose.onNodeWithTag("paste-text-add").performClick()
         waitText("Walk for ten minutes")
-        snap("25-c-reading")
-        compose.onNodeWithTag("listen").performClick()
         waitTag("mark")
+        snap("25-c-player")
         waitFor(240_000, "the pasted text to be read") {
             val s = app.listener.state.value
             s.error?.let { throw AssertionError("Listener error: $it") }
@@ -251,6 +250,81 @@ class ListenTest {
         }
         snap("25-d-playing")
         app.listener.pause()
+    }
+
+    /** The outline: contents opened where you are, search that jumps, and the sentence kept in the middle. */
+    @Test fun t26_outline() {
+        clearReads()
+        E2e.installModel(kokoro())
+        val body = (1..12).map { k -> "Paragraph $k talks about sleep and light at night. It has a second sentence for length, number $k." }
+        val read = Read(
+            id = "routline", url = "https://example.com/outline", title = "A long piece with chapters",
+            site = "example.com", createdAt = System.currentTimeMillis(),
+            blocks = listOf(Block("Morning", heading = true)) + body.take(6).map { Block(it) } +
+                listOf(Block("Evening", heading = true)) + body.drop(6).map { Block(it) } +
+                listOf(Block("The owl clock keeps the room dark and quiet.")),
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitText(read.title)
+        compose.onNodeWithText(read.title).performClick()
+        waitTag("outline")
+        waitFor(240_000, "the first words") {
+            val s = app.listener.state.value
+            s.error?.let { throw AssertionError("Listener error: $it") }
+            s.playing && !s.waiting && (s.word > 0 || s.sentence > 0)
+        }
+        app.listener.pause()
+        compose.waitForIdle()
+        val problems = mutableListOf<String>()
+
+        // Contents: the chapters, with the one you're in marked.
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("contents-list")
+        snap("26-a-contents")
+        if (!seen("Evening")) problems += "contents: no Evening chapter"
+        if (compose.onAllNodesWithTag("contents-here", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) problems += "contents: where you are isn't marked"
+        compose.onNode(hasText("Evening") and hasAnyAncestor(hasTestTag("contents-list")), useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        val evening = app.listener.state.value.sentences.indexOfFirst { it.startsWith("Evening") }
+        waitFor(5_000, "the jump to Evening") { app.listener.state.value.sentence == evening }
+
+        // Search: find the owl and go there.
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("outline-search")
+        compose.onNodeWithTag("outline-search").performClick()
+        waitTag("outline-search-field")
+        compose.onNodeWithTag("outline-search-field").performTextInput("owl clock")
+        waitTag("search-result")
+        snap("26-b-search")
+        compose.onAllNodesWithTag("search-result").fetchSemanticsNodes().size.let { if (it != 1) problems += "search: $it results for 'owl clock'" }
+        compose.onNodeWithTag("search-result").performClick()
+        compose.waitForIdle()
+        val owl = app.listener.state.value.sentences.indexOfFirst { it.contains("owl clock") }
+        waitFor(5_000, "the jump to the owl") { app.listener.state.value.sentence == owl }
+
+        // Marks: nothing yet.
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("outline-marks")
+        compose.onNodeWithTag("outline-marks").performClick()
+        waitTag("marks-empty")
+        snap("26-c-marks-empty")
+        E2e.device.pressBack(); Thread.sleep(600); compose.waitForIdle()
+
+        // Playing from the middle: the sentence being read sits near the middle of the text.
+        app.listener.seek(app.listener.state.value.sentences.indexOfFirst { it.startsWith("Paragraph 8") })
+        app.listener.play()
+        waitFor(240_000, "playing again") { app.listener.state.value.let { it.playing && !it.waiting } }
+        Thread.sleep(2_500); compose.waitForIdle()
+        snap("26-d-centered")
+        val pane = compose.onNodeWithTag("reading-text").fetchSemanticsNode().boundsInRoot
+        val cur = compose.onAllNodesWithTag("para-current", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+        log("pane $pane, current paragraph $cur")
+        if (cur == null) problems += "centering: current paragraph not on screen"
+        else if (cur.bottom < pane.top + pane.height * 0.2f || cur.top > pane.top + pane.height * 0.8f) problems += "centering: current paragraph at $cur in $pane"
+        app.listener.pause()
+        log("outline problems: $problems")
+        assertTrue("Problems: $problems", problems.isEmpty())
     }
 
     /** Reading page and focus mode in each look and size. */
@@ -293,7 +367,7 @@ class ListenTest {
                     d0.swipe(d0.displayWidth / 2, (d0.displayHeight * 0.7).toInt(), d0.displayWidth / 2, (d0.displayHeight * 0.3).toInt(), 20)
                     Thread.sleep(800); compose.waitForIdle()
                 }
-                waitText("To listen")
+                waitText(read.title)
                 snap("22-${v.name}-a-home")
                 // On a short screen with big text the row can sit under the Record pill: scroll it up first.
                 val d = E2e.device
@@ -303,10 +377,10 @@ class ListenTest {
                     Thread.sleep(800); compose.waitForIdle()
                 }
                 compose.onNodeWithText(read.title).performClick()
-                waitText("Light and noise")
-                snap("22-${v.name}-b-reading")
-                compose.onNodeWithTag("listen").performClick()
+                // Opening a piece goes straight to the player.
                 waitTag("mark")
+                if (compose.onAllNodesWithTag("listen").fetchSemanticsNodes().isNotEmpty()) problems += "${v.name}: opened the text page, not the player"
+                snap("22-${v.name}-b-player")
                 waitFor(240_000, "words in focus mode") {
                     val s = app.listener.state.value
                     s.error?.let { throw AssertionError("Listener error: $it") }
@@ -323,9 +397,11 @@ class ListenTest {
                     if (b.width < 40f || b.height < 40f) problems += "${v.name}: $tag is ${b.width}x${b.height}"
                     if (root.width > 0 && b.right > E2e.device.displayWidth + 1) problems += "${v.name}: $tag off screen"
                 }
-                // Paused: the text shows how to move through it.
+                // Paused: the outline button is there to move through the piece.
                 Thread.sleep(800); compose.waitForIdle()
                 snap("22-${v.name}-d-paused")
+                if (compose.onAllNodesWithTag("outline").fetchSemanticsNodes().isEmpty()) problems += "${v.name}: no outline button"
+                if (compose.onAllNodesWithTag("word-focus", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) problems += "${v.name}: no colored focus letter"
                 if (compose.onAllNodesWithTag("reading-text").fetchSemanticsNodes().isEmpty()) problems += "${v.name}: no text in the player"
                 // Focus mode: no text, no voice chip, bigger buttons, all on screen.
                 val playBefore = compose.onNodeWithTag("play").fetchSemanticsNode().boundsInRoot.width
@@ -336,7 +412,8 @@ class ListenTest {
                 if (compose.onAllNodesWithTag("voice-chip").fetchSemanticsNodes().isNotEmpty()) problems += "${v.name}: voice chip still shows in focus mode"
                 val playAfter = compose.onNodeWithTag("play").fetchSemanticsNode().boundsInRoot.width
                 if (playAfter <= playBefore) problems += "${v.name}: play didn't grow in focus mode ($playBefore -> $playAfter)"
-                for (tag in listOf("focus-toggle", "back", "play", "forward", "speed", "record-note", "mark")) {
+                if (compose.onAllNodesWithTag("outline").fetchSemanticsNodes().isEmpty()) problems += "${v.name}: no outline button in focus mode"
+                for (tag in listOf("focus-toggle", "back", "play", "forward", "speed", "record-note", "mark", "outline")) {
                     val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
                     if (b.right > E2e.device.displayWidth + 1 || b.bottom > E2e.device.displayHeight + 1 || b.left < -1 || b.top < -1)
                         problems += "${v.name}: $tag off screen in focus mode ($b)"
@@ -443,12 +520,24 @@ class ListenTest {
             if (et.contains(bad)) problems += "EPUB: '$bad' left in"
         }
 
+        val pages = p.blocks.map { it.page }.distinct()
+        log("pdf pages on blocks: $pages")
+        if (pages.none { it > 1 }) problems += "PDF: no page numbers kept"
+
         scenario = ActivityScenario.launch(E2e.openIntent(null))
-        waitText("To listen")
+        waitText(p.title)
         snap("23-a-home-files")
         compose.onNodeWithText(p.title).performClick()
-        waitText("Discussion")
-        snap("23-b-pdf-reading")
+        waitTag("outline")
+        app.listener.pause()
+        snap("23-b-pdf-player")
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("contents-list")
+        if (compose.onAllNodesWithTag("contents-pages").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("contents-pages").performClick()
+            compose.waitForIdle()
+        }
+        snap("23-c-pdf-outline")
         log("document problems: $problems")
         assertTrue("Problems: $problems", problems.isEmpty())
     }
@@ -469,10 +558,8 @@ class ListenTest {
         )
         app.reads.save(read)
         scenario = ActivityScenario.launch(E2e.openIntent(null))
-        waitText("To listen")
+        waitText(read.title)
         compose.onNodeWithText(read.title).performClick()
-        waitText("How to nap")
-        compose.onNodeWithTag("listen").performClick()
         compose.waitForIdle()
         waitTag("mark")
         E2e.waitFor(240_000, "the first words") {
@@ -514,11 +601,14 @@ class ListenTest {
         waitTag("mark", 20_000) // back in focus mode
         snap("24-c-back-to-listening")
 
-        // The reading page lists both moments, the second with its note.
+        // The outline's Marks tab lists both moments, the second with its note.
         app.listener.pause()
-        E2e.device.pressBack(); Thread.sleep(800); compose.waitForIdle()
-        waitText("Your moments")
-        snap("24-d-reading-moments")
+        compose.waitForIdle()
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("outline-marks")
+        compose.onNodeWithTag("outline-marks").performClick()
+        waitTag("moment-note")
+        snap("24-d-outline-marks")
         compose.onNodeWithTag("moment-note").performClick()
         compose.waitForIdle()
         Thread.sleep(1_500)

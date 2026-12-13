@@ -122,9 +122,7 @@ class MainFlowsTest {
         assertTrue("The Get set up card should show with no models", seen("Get set up"))
         shot("01a-first-launch-home")
 
-        compose.onNodeWithContentDescription("Add").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("add-record").performClick()
+        compose.onNodeWithText("Record").performClick()
         val askedMic = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         assertTrue("Android should ask for the microphone the first time", askedMic)
         waitText("Stop and save", 15_000)
