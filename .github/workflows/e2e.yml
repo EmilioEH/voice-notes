@@ -1,0 +1,112 @@
+name: End-to-end tests (emulator)
+
+# Builds the app for an x86_64 emulator and runs the end-to-end flows in androidTest/e2e.
+# Runs on branches named e2e-*, or by hand from any branch.
+on:
+  push:
+    branches: ["e2e-*"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Tests to run, space separated (e.g. MainFlowsTest#t02_noteScreen_andPlayer). Empty runs all."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Get sherpa-onnx
+        run: |
+          mkdir -p app/libs
+          curl -fsSL --retry 4 -o app/libs/sherpa-onnx.aar \
+            "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-2.0.4.aar"
+          unzip -l app/libs/sherpa-onnx.aar | grep -oE "jni/[^/]+/" | sort -u
+
+      - name: Build app and tests for the emulator (x86_64)
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest -Pe2eAbi=x86_64
+
+      - name: Free disk space for the emulator
+        # The runner has little free disk, and the emulator needs room for its data partition and the models.
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL /usr/local/lib/node_modules /usr/local/share/powershell /usr/local/julia* || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          rm -rf app/build/intermediates/cxx app/.cxx ~/.gradle/caches/transforms-* || true
+          df -h /
+
+      - name: Give the emulator a sound output
+        # Without one, the emulator's audio stalls and played audio never moves forward.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio >/dev/null || true
+          pulseaudio --start --exit-idle-time=-1 || true
+          pactl load-module module-null-sink sink_name=e2e || true
+          pactl set-default-sink e2e || true
+          pactl info | grep -i "default sink" || true
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          E2E_TESTS: ${{ github.event.inputs.tests }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash .github/e2e/run.sh
+
+      - name: Results
+        if: always()
+        run: |
+          if [ -f e2e-results/results.md ]; then
+            { echo "## End-to-end results"; cat e2e-results/device.txt; echo; cat e2e-results/results.md; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Publish results and screenshots to results/${{ github.ref_name }}
+        # So they can be read through the GitHub API (no artifact download needed).
+        if: always()
+        run: |
+          [ -d e2e-results ] || exit 0
+          dest=$(mktemp -d)
+          cp -r e2e-results/. "$dest/"
+          cd "$dest"
+          git init -q -b results && git add -A
+          git -c user.name="e2e" -c user.email="e2e@users.noreply.github.com" commit -qm "End-to-end results for ${{ github.ref_name }} at ${GITHUB_SHA::7} [skip ci]"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "results:refs/heads/results/${{ github.ref_name }}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-results
+          path: e2e-results
