@@ -58,6 +58,8 @@ data class ListenState(
     val scriptNote: String? = null,
     /** Sentences made ahead of what's heard. */
     val ahead: Int = 0,
+    /** Sentences the script step has marked so far. */
+    val marked: Int = 0,
     val error: String? = null,
 ) {
     val words: List<String> get() = sentences.getOrNull(sentence)?.let { splitWords(it) }.orEmpty()
@@ -280,8 +282,8 @@ class Listener(
         val dir = File(cacheRoot, _state.value.readId ?: "x").apply { mkdirs() }
         while (isActive) {
             val cur = cursor
-            val i = (cur until minOf(pairs.size, cur + AHEAD)).firstOrNull { it !in made }
-            _state.update { it.copy(ahead = (cur until pairs.size).takeWhile { it in made }.count()) }
+            val i = (cur until minOf(pairs.size, cur + AHEAD)).firstOrNull { !made.containsKey(it) }
+            _state.update { it.copy(ahead = (cur until pairs.size).takeWhile { made.containsKey(it) }.count()) }
             if (i == null) { delay(120); continue }
             var line = lines[i]
             if (line == null) {
@@ -344,12 +346,13 @@ class Listener(
             var first = true
             while (isActive) {
                 val cur = cursor
-                val start = (cur until pairs.size).firstOrNull { it !in lines && it !in made }
+                val start = (cur until pairs.size).firstOrNull { !lines.containsKey(it) && !made.containsKey(it) }
                 if (start == null || start - cur > SCRIPT_AHEAD) { delay(300); continue }
                 val size = if (first) 4 else 10
-                val idx = (start until minOf(pairs.size, start + size)).takeWhile { it !in lines }
+                val idx = (start until minOf(pairs.size, start + size)).takeWhile { !lines.containsKey(it) }
                 val marked = VoiceScript.mark(director, pairs, idx) ?: break
                 lines.putAll(marked)
+                _state.update { it.copy(marked = lines.size) }
                 first = false
             }
         } catch (t: Throwable) {
