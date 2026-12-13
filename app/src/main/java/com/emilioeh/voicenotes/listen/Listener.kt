@@ -69,6 +69,8 @@ data class ListenState(
     val paragraphs: List<Int> = emptyList(),
     /** Which sentences are headings (chapters and sections). */
     val headings: List<Boolean> = emptyList(),
+    /** The PDF page each sentence is on, from 1; empty when the piece has no pages. */
+    val pages: List<Int> = emptyList(),
     /** Seconds of speech per word, measured from what the voice has made (0 until it has made some). */
     val measuredSecPerWord: Float = 0f,
 ) {
@@ -168,6 +170,7 @@ class Listener(
         _state.value = ListenState(
             readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
             paragraphs = blockOf.toList(), headings = blockOf.map { r.blocks.getOrNull(it)?.heading == true },
+            pages = if (r.blocks.any { it.page > 0 }) blockOf.map { r.blocks.getOrNull(it)?.page ?: 0 } else emptyList(),
             needsVoice = !installed, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
             speed = prefs.getFloat(PREF_SPEED, 1f), voices = loadedVoices,
         )

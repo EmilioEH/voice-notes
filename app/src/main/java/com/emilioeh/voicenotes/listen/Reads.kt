@@ -57,7 +57,7 @@ data class Read(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("url", url).put("title", title).put("site", site).put("createdAt", createdAt)
         .put("position", position).put("sentences", sentences)
-        .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading)) } })
+        .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
     companion object {
         fun fromJson(o: JSONObject): Read {
@@ -65,7 +65,7 @@ data class Read(
             return Read(
                 id = o.getString("id"), url = o.optString("url"), title = o.getString("title"),
                 site = o.optString("site"), createdAt = o.getLong("createdAt"),
-                blocks = (0 until arr.length()).map { arr.getJSONObject(it).let { b -> Block(b.getString("t"), b.optBoolean("h")) } },
+                blocks = (0 until arr.length()).map { arr.getJSONObject(it).let { b -> Block(b.getString("t"), b.optBoolean("h"), b.optInt("p")) } },
                 position = o.optInt("position"), sentences = o.optInt("sentences"),
                 moments = o.optJSONArray("moments")?.let { m -> (0 until m.length()).map { Moment.fromJson(m.getJSONObject(it)) } }.orEmpty(),
             )

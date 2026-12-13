@@ -132,6 +132,53 @@ fun AddButton(open: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The + in the top bar: a filled circle in the main action color, bigger than the other top bar
+ * buttons, that opens Paste link, Paste text and Upload file.
+ */
+@Composable
+fun TopAddButton(choices: List<AddChoice>) {
+    val look = LocalLook.current
+    val source = remember { MutableInteractionSource() }
+    var open by remember { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 135f else 0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow), label = "turn")
+    Box {
+        Surface(
+            onClick = { open = !open },
+            interactionSource = source,
+            shape = CircleShape,
+            color = look.action,
+            contentColor = look.onAction,
+            modifier = Modifier.squish(source).padding(horizontal = 4.dp).size(52.dp)
+                .testTag("add").semantics { contentDescription = if (open) "Close" else "Add" },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(30.dp).rotate(turn))
+            }
+        }
+        androidx.compose.material3.DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            choices.forEachIndexed { i, c ->
+                val accent = look.speakers[(i + 1) % look.speakers.size]
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(c.label, style = MaterialTheme.typography.titleMedium) },
+                    leadingIcon = {
+                        Surface(shape = CircleShape, color = accent, contentColor = onColor(accent), modifier = Modifier.size(40.dp)) {
+                            Box(contentAlignment = Alignment.Center) { IconRes(c.icon, null, Modifier.size(22.dp)) }
+                        }
+                    },
+                    onClick = { open = false; c.onClick() },
+                    modifier = Modifier.heightIn(min = 60.dp).padding(end = 12.dp).testTag(c.tag),
+                )
+            }
+        }
+    }
+}
+
 /** What's on the clipboard now, if it's text. */
 private fun clipboardText(context: Context): String? = runCatching {
     val cm = context.getSystemService(ClipboardManager::class.java)

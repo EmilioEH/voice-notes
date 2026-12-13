@@ -34,7 +34,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -175,6 +176,25 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     }
     BackHandler(enabled = focus) { setFocus(false) }
 
+    val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
+    val url = reads.firstOrNull { it.id == id }?.url.orEmpty()
+    var menu by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    if (confirmDelete) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(if (url.startsWith("http")) "Delete this page?" else "Delete this from your list?") },
+            text = {
+                Text(
+                    if (url.startsWith("http")) "It goes from your list, with its moments. The original page on the web isn't touched."
+                    else "It goes from your list, with its moments. The original file isn't touched. Voice notes you recorded stay in your recordings.",
+                )
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false; vm.deleteRead(id) }) { Text("Delete") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+
     val f by animateFloatAsState(if (focus) 1f else 0f, tween(650, easing = FastOutSlowInEasing), label = "focus")
     val energy by animateFloatAsState(if (s.playing && !s.waiting) s.level else 0f, spring(dampingRatio = 0.6f, stiffness = 200f), label = "energy")
 
@@ -197,6 +217,18 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     navigationIcon = { BackButton { if (focus) setFocus(false) else vm.back() } },
                     actions = {
                         AskPill(big = f) { vm.message("Asking about what you hear comes in the next round, with folders.") }
+                        Box {
+                            OverflowButton { menu = true }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (url.startsWith("http")) {
+                                    DropdownMenuItem(text = { Text("Open the original page") }, onClick = {
+                                        menu = false
+                                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmDelete = true }, modifier = Modifier.testTag("delete-read"))
+                            }
+                        }
                     },
                 )
             },
@@ -224,7 +256,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                                 modifier = Modifier.width(half).fillMaxHeight(),
-                            ) { ReadingPane(listener, s, pausedNav) }
+                            ) { ReadingPane(listener, s) }
                         }
                     }
                 } else {
@@ -246,7 +278,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().height(textHeight).readableWidth()) { ReadingPane(listener, s, pausedNav) }
+                                    Box(Modifier.fillMaxWidth().height(textHeight).readableWidth()) { ReadingPane(listener, s) }
                                 }
                                 Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
                             }
@@ -293,26 +325,14 @@ private fun Header(listener: Listener, s: ListenState, f: Float, compact: Boolea
         val word = (s.words.getOrNull(s.word) ?: "").trim(',', '.', ';', ':', '!', '?', '"', '“', '”', '(', ')', '‘', '’')
         val base = MaterialTheme.typography.displayMedium
         val size = androidx.compose.ui.unit.lerp(base.fontSize, 72.sp, f)
-        AnimatedContent(
-            targetState = word,
-            transitionSpec = {
-                (fadeIn(tween(110)) + slideInVertically(tween(160)) { it / 3 }) togetherWith
-                    (fadeOut(tween(90)) + slideOutVertically(tween(120)) { -it / 3 })
-            },
-            label = "word",
+        PacerWord(
+            word,
+            style = base.copy(fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.SemiBold),
+            focusColor = LocalLook.current.action,
             modifier = Modifier.fillMaxWidth().graphicsLayer {
                 alpha = 1f - c * 0.5f; scaleX = 1f - 0.4f * c; scaleY = 1f - 0.4f * c
             },
-        ) { w ->
-            Text(
-                w,
-                style = base.copy(fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.SemiBold),
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp).testTag("word"),
-            )
-        }
+        )
         Status(s)
         if (s.needsVoice) GetVoice(listener, s)
         Spacer(Modifier.height(8.dp))
@@ -320,6 +340,41 @@ private fun Header(listener: Listener, s: ListenState, f: Float, compact: Boolea
 }
 
 private fun lerpDp(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
+
+/** Where the eye should land in a word: a little left of the middle, the way speed readers mark it. */
+internal fun focusLetter(word: String): Int = when (word.length) {
+    0, 1 -> 0
+    in 2..5 -> 1
+    in 6..9 -> 2
+    in 10..13 -> 3
+    else -> 4
+}
+
+/**
+ * The word being said, flashed in one fixed spot like a speed-reading pacer: one letter is colored
+ * and always sits at the same place, with a small tick above and below it, so the eye never moves.
+ */
+@Composable
+private fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, focusColor: Color, modifier: Modifier = Modifier) {
+    val i = focusLetter(word).coerceAtMost((word.length - 1).coerceAtLeast(0))
+    val left = if (word.isEmpty()) "" else word.substring(0, i)
+    val mid = if (word.isEmpty()) "" else word.substring(i, i + 1)
+    val right = if (word.isEmpty()) "" else word.substring(i + 1)
+    val tick = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+    Column(modifier.semantics { contentDescription = word }.testTag("word"), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.width(2.dp).height(10.dp).background(tick))
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                Text(left, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+            }
+            Text(mid, style = style, color = focusColor, maxLines = 1, softWrap = false, modifier = Modifier.testTag("word-focus"))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                Text(right, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+            }
+        }
+        Box(Modifier.width(2.dp).height(10.dp).background(tick))
+    }
+}
 
 /** Dots that stretch into bars with the voice, colored along the look's speaker colors. */
 @Composable
@@ -410,9 +465,9 @@ private fun GetVoice(listener: Listener, s: ListenState) {
 // ------------------------------------------------------------------ the text
 
 /** One paragraph of the page: which sentences it holds and whether it's a heading. */
-private data class Para(val first: Int, val last: Int, val heading: Boolean)
+internal data class Para(val first: Int, val last: Int, val heading: Boolean)
 
-private fun paragraphsOf(s: ListenState): List<Para> {
+internal fun paragraphsOf(s: ListenState): List<Para> {
     val out = mutableListOf<Para>()
     val n = s.sentences.size
     if (n == 0) return out
@@ -430,38 +485,52 @@ private fun paragraphsOf(s: ListenState): List<Para> {
 
 /**
  * The page as paragraphs, with the sentence being read lit up and its word lit brighter. While
- * playing, it follows along (after you scroll, it waits a few seconds). Tap a sentence to go
- * there. When paused there's a handle on the right edge to drag through the whole piece, and a
- * button back to where you are.
+ * playing, the sentence being read stays in the middle of the view (after you scroll, it waits a
+ * few seconds). Tap a sentence to go there; the Outline button finds chapters, pages and words.
  */
 @Composable
-private fun ReadingPane(listener: Listener, s: ListenState, paused: Boolean) {
+private fun ReadingPane(listener: Listener, s: ListenState) {
     val paras = remember(s.sentences, s.paragraphs, s.headings) { paragraphsOf(s) }
-    val chapters = remember(s.sentences, s.headings) { s.headings.indices.filter { s.headings[it] } }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var touchedAt by remember { mutableLongStateOf(0L) }
     val current = remember(paras, s.sentence) { paras.indexOfFirst { s.sentence in it.first..it.last }.coerceAtLeast(0) }
-    // The hint row sits above the paragraphs while paused.
-    val shift = if (paused) 1 else 0
+    // Where the sentence being read sits inside its paragraph, measured once its text is laid out.
+    var center by remember { mutableStateOf<Pair<Int, Float>?>(null) }
 
-    // Open at the place being read.
-    LaunchedEffect(paras) { if (paras.isNotEmpty()) list.scrollToItem((current - 1).coerceAtLeast(0)) }
-    // Follow along while playing.
-    LaunchedEffect(current, s.playing) {
-        if (!s.playing || paras.isEmpty()) return@LaunchedEffect
-        val wait = 4_000 - (System.currentTimeMillis() - touchedAt)
-        if (wait > 0) delay(wait)
+    /** Scroll so the sentence being read sits in the middle of the view. */
+    suspend fun centerOn(animate: Boolean) {
         val info = list.layoutInfo
-        val item = info.visibleItemsInfo.firstOrNull { it.index == current + shift }
-        val top = info.viewportStartOffset
-        val height = info.viewportEndOffset - top
-        val comfortable = item != null && item.offset >= top + height * 0.05f && item.offset + minOf(item.size, height / 2) <= top + height * 0.75f
-        if (!comfortable) list.animateScrollToItem((current - 1 + shift).coerceAtLeast(0))
+        val item = info.visibleItemsInfo.firstOrNull { it.index == current }
+        if (item == null) {
+            // Not laid out yet: bring it in first; the measured spot then centers it.
+            list.scrollToItem(current)
+            return
+        }
+        val y = center?.takeIf { it.first == s.sentence }?.second ?: (item.size / 2f)
+        val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+        val by = item.offset + y - mid
+        if (abs(by) < 4f) return
+        if (animate) list.animateScrollBy(by, tween(450, easing = FastOutSlowInEasing)) else list.scrollBy(by)
     }
 
-    val currentVisible by remember(current, shift) {
-        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == current + shift } }
+    // Open at the place being read.
+    LaunchedEffect(paras) { if (paras.isNotEmpty()) { list.scrollToItem(current); centerOn(false) } }
+    // Keep the sentence being read in the middle while playing; when paused, only bring it into
+    // view if it's been moved somewhere off screen (from the outline, say).
+    LaunchedEffect(current, s.sentence, s.playing, center) {
+        if (paras.isEmpty()) return@LaunchedEffect
+        if (s.playing) {
+            val wait = 4_000 - (System.currentTimeMillis() - touchedAt)
+            if (wait > 0) delay(wait)
+            centerOn(true)
+        } else if (list.layoutInfo.visibleItemsInfo.none { it.index == current }) {
+            centerOn(false)
+        }
+    }
+
+    val currentVisible by remember(current) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == current } }
     }
 
     Box(
@@ -472,24 +541,18 @@ private fun ReadingPane(listener: Listener, s: ListenState, paused: Boolean) {
             }
         },
     ) {
-        LazyColumn(
-            state = list,
-            modifier = Modifier.fillMaxSize().testTag("reading-text"),
-            contentPadding = PaddingValues(start = 20.dp, end = 36.dp, top = 16.dp, bottom = 56.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (paused) {
-                item(key = "hint") {
-                    Text(
-                        "Tap a sentence to start there, or drag the handle on the right.",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("nav-hint"),
-                    )
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Room above and below so the first and last sentences can sit in the middle too.
+            val room = maxHeight / 2
+            LazyColumn(
+                state = list,
+                modifier = Modifier.fillMaxSize().testTag("reading-text"),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = room, bottom = room),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
+                    ParaText(p, s, onTap = { i -> listener.seek(i) }, onCenter = { i, y -> center = i to y })
                 }
-            }
-            itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                ParaText(p, s, onTap = { i -> listener.seek(i) })
             }
         }
 
@@ -502,7 +565,7 @@ private fun ReadingPane(listener: Listener, s: ListenState, paused: Boolean) {
         ) {
             val look = LocalLook.current
             Surface(
-                onClick = { touchedAt = 0L; scope.launch { list.animateScrollToItem((current - 1 + shift).coerceAtLeast(0)) } },
+                onClick = { touchedAt = 0L; scope.launch { centerOn(true); centerOn(true) } },
                 shape = CircleShape,
                 color = look.action,
                 contentColor = look.onAction,
@@ -511,15 +574,11 @@ private fun ReadingPane(listener: Listener, s: ListenState, paused: Boolean) {
                 Text("Back to where you are", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
             }
         }
-
-        if (paused && paras.size > 3) {
-            FastScroller(list, paras, chapters, s, shift, Modifier.align(Alignment.CenterEnd)) { touchedAt = System.currentTimeMillis() }
-        }
     }
 }
 
 @Composable
-private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit) {
+private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (Int, Float) -> Unit) {
     val look = LocalLook.current
     val inHere = s.sentence in p.first..p.last
     val ink = MaterialTheme.colorScheme.onSurface
@@ -555,6 +614,13 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit) {
     val sStart = if (inHere) starts[s.sentence - p.first] else -1
     val sEnd = if (inHere) sStart + s.sentences[s.sentence].length else -1
     val w = if (inHere) words.getOrNull(s.word) else null
+    // Tell the list where the sentence being read sits, so it can keep it in the middle.
+    LaunchedEffect(layout, sStart, sEnd) {
+        val l = layout ?: return@LaunchedEffect
+        if (sStart < 0 || sEnd <= sStart) return@LaunchedEffect
+        val rects = lineRects(l, sStart, sEnd)
+        if (rects.isNotEmpty()) onCenter(s.sentence, (rects.first().top + rects.last().bottom) / 2f)
+    }
 
     Text(
         annotated,
@@ -607,61 +673,6 @@ private fun lineRects(l: TextLayoutResult, start: Int, end: Int): List<Rect> {
     return out
 }
 
-/** A handle on the right edge of the text: drag it to move through the whole piece; a bubble says where. */
-@Composable
-private fun FastScroller(
-    list: LazyListState,
-    paras: List<Para>,
-    chapters: List<Int>,
-    s: ListenState,
-    shift: Int,
-    modifier: Modifier,
-    onTouch: () -> Unit,
-) {
-    val look = LocalLook.current
-    val scope = rememberCoroutineScope()
-    var dragging by remember { mutableStateOf(false) }
-    var drag by remember { mutableFloatStateOf(0f) }
-    val n = paras.size
-    val shown = if (dragging) drag else ((list.firstVisibleItemIndex - shift).coerceAtLeast(0) / (n - 1f)).coerceIn(0f, 1f)
-    val thumb = 56.dp
-    BoxWithConstraints(
-        modifier.fillMaxHeight().width(44.dp).padding(vertical = 8.dp).testTag("scroller")
-            .pointerInput(n) {
-                fun go(y: Float) {
-                    drag = (y / size.height).coerceIn(0f, 1f)
-                    onTouch()
-                    scope.launch { list.scrollToItem((drag * (n - 1)).roundToInt() + shift) }
-                }
-                detectVerticalDragGestures(
-                    onDragStart = { dragging = true; go(it.y) },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, _ -> go(change.position.y) }
-            },
-    ) {
-        val travel = maxHeight - thumb
-        Box(
-            Modifier.align(Alignment.TopEnd).offset(y = travel * shown).padding(end = 6.dp)
-                .size(width = if (dragging) 10.dp else 6.dp, height = thumb)
-                .background(if (dragging) look.action else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), CircleShape),
-        )
-    }
-    if (dragging) {
-        val sentence = paras[(drag * (n - 1)).roundToInt().coerceIn(0, n - 1)].first
-        val chapter = chapters.lastOrNull { it <= sentence }?.let { s.sentences[it].trimEnd('.') }
-        val pct = (sentence * 100f / s.sentences.size.coerceAtLeast(1)).roundToInt()
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Surface(shape = RoundedCornerShape(20.dp), color = look.action, contentColor = look.onAction, modifier = Modifier.widthIn(max = 280.dp)) {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$pct%", style = MaterialTheme.typography.headlineMedium)
-                    chapter?.let { Text(it, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center) }
-                }
-            }
-        }
-    }
-}
-
 // ------------------------------------------------------------------ the controls
 
 /** Chapter, progress, the main buttons, and record note, voice and mark moment. */
@@ -687,24 +698,33 @@ private fun Controls(
     val sentence = s.sentence.coerceIn(0, maxOf(0, n - 1))
     val chStart = chapters.lastOrNull { it <= sentence } ?: 0
     val chEnd = chapters.firstOrNull { it > sentence } ?: n
-    var chaptersOpen by remember { mutableStateOf(false) }
+    var outlineOpen by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        // Chapter (when the piece has headings): tap for the list.
-        if (chapters.isNotEmpty()) {
-            val name = chapters.lastOrNull { it <= sentence }?.let { s.sentences[it].trimEnd('.') } ?: "Start"
-            Row(
-                Modifier.padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).clickable { chaptersOpen = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp).testTag("chapters"),
-                verticalAlignment = Alignment.CenterVertically,
+        // Where you are (chapter, page or just Outline): tap for contents, search and your marks.
+        if (n > 0) {
+            val chapter = chapters.lastOrNull { it <= sentence }?.let { s.sentences[it].trimEnd('.') }
+            val page = s.pages.getOrNull(sentence)?.takeIf { it > 0 }
+            val name = chapter ?: page?.let { "Page $it" } ?: "Outline"
+            Surface(
+                onClick = { outlineOpen = true },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.8f),
+                modifier = Modifier.padding(top = 10.dp).widthIn(max = 420.dp).testTag("outline")
+                    .semantics { contentDescription = "Outline: $name" },
             ) {
-                IconRes(R.drawable.ic_chapters, null, Modifier.size(lerpDp(20.dp, 26.dp, f)))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    name,
-                    style = if (f > 0.5f) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    Modifier.padding(horizontal = lerpDp(14.dp, 20.dp, f), vertical = lerpDp(8.dp, 12.dp, f)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconRes(R.drawable.ic_chapters, null, Modifier.size(lerpDp(20.dp, 26.dp, f)))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        name,
+                        style = if (f > 0.5f) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -776,27 +796,8 @@ private fun Controls(
         }
     }
 
-    if (chaptersOpen) {
-        ModalBottomSheet(onDismissRequest = { chaptersOpen = false }) {
-            LazyColumn(Modifier.fillMaxWidth().testTag("chapter-list"), contentPadding = PaddingValues(bottom = 24.dp)) {
-                itemsIndexed(chapters) { k, i ->
-                    val here = i == chStart
-                    val minutes = (cum[chapters.getOrElse(k + 1) { n }] - cum[i]) * s.secPerWord / 60f
-                    Row(
-                        Modifier.fillMaxWidth().clickable { chaptersOpen = false; listener.seek(i) }
-                            .background(if (here) look.highlight else Color.Transparent)
-                            .padding(horizontal = 24.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(s.sentences[i].trimEnd('.'), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        Text(
-                            if (minutes < 1f) "under 1 min" else "${minutes.roundToInt()} min",
-                            style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
+    if (outlineOpen) {
+        OutlineSheet(vm, s, cum, onDismiss = { outlineOpen = false })
     }
 }
 

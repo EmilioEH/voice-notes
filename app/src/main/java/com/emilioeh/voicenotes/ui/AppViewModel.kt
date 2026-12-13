@@ -91,7 +91,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message("Getting the page ready to listen…")
             val r = runCatching { withContext(Dispatchers.IO) { core.reads.addFromShare(text, subject) } }
             _fetching.value = false
-            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
+            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Focus(read.id)) }
                 .onFailure {
                     android.util.Log.w("VoiceNotesListen", "shared link failed", it)
                     message(it.message ?: "Couldn't open that page.")
@@ -110,7 +110,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importText(text: String, title: String?) {
         viewModelScope.launch {
             val r = runCatching { core.reads.addText(text, title) }
-            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
+            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Focus(read.id)) }
                 .onFailure { message(it.message ?: "Couldn't save that text.") }
         }
     }
@@ -129,7 +129,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message("Getting the file ready to listen…")
             val r = runCatching { core.reads.addDocument(uri) }
             _fetching.value = false
-            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Reading(read.id)) }
+            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Focus(read.id)) }
                 .onFailure {
                     android.util.Log.w("VoiceNotesListen", "file failed", it)
                     message(it.message ?: "Couldn't open that file.")
@@ -169,7 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openListening() {
         val id = core.listener.state.value.readId ?: return
         if (_stack.value.lastOrNull() == Screen.Focus(id)) return
-        _stack.value = listOf(Screen.Home, Screen.Reading(id), Screen.Focus(id))
+        _stack.value = listOf(Screen.Home, Screen.Focus(id))
     }
 
     fun openRecording(id: String) {

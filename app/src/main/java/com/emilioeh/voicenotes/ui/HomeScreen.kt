@@ -130,10 +130,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val hasLlm = remember(installed) { vm.core.models.installedOf(ModelKind.LLM).isNotEmpty() }
 
     var menu by remember { mutableStateOf(false) }
-    var addOpen by remember { mutableStateOf(false) }
     var pasteLink by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = addOpen) { addOpen = false }
     var newFolder by remember { mutableStateOf(false) }
     var renameFolder by remember { mutableStateOf(false) }
     var deleteFolder by remember { mutableStateOf(false) }
@@ -165,6 +163,14 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     if (!isHome) BackButton { vm.back() }
                 },
                 actions = {
+                    // The + for bringing things in to listen to: bigger and filled, so it stands out from the menu.
+                    TopAddButton(
+                        listOf(
+                            AddChoice("Paste link", R.drawable.ic_link, "add-link") { pasteLink = true },
+                            AddChoice("Paste text", R.drawable.ic_paste, "add-text") { pasteText = true },
+                            AddChoice("Upload file", R.drawable.ic_upload, "add-file") { actions.onImport(folderId) },
+                        ),
+                    )
                     Box {
                         OverflowButton { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -188,25 +194,12 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             )
         },
         floatingActionButton = {
-            // Everything comes in through the +: record, paste a link or text, or upload a file.
-            // While a recording runs, its pill shows the time beside the + and opens the recorder.
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Bottom) {
-                if (recorder.active) {
-                    RecordPill(recording = true, elapsedMs = recorder.elapsedMs, onClick = { vm.navigate(Screen.Recorder) })
-                }
-                AddMenu(
-                    open = addOpen,
-                    onOpenChange = { addOpen = it },
-                    choices = listOf(
-                        AddChoice("Paste text", R.drawable.ic_paste, "add-text") { pasteText = true },
-                        AddChoice("Paste link", R.drawable.ic_link, "add-link") { pasteLink = true },
-                        AddChoice("Upload file", R.drawable.ic_upload, "add-file") { actions.onImport(folderId) },
-                        AddChoice(if (recorder.active) "Open the recorder" else "Record", R.drawable.ic_mic, "add-record") {
-                            if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId)
-                        },
-                    ),
-                )
-            }
+            // One floating button: Record. While a recording runs, it shows the time and opens the recorder.
+            RecordPill(
+                recording = recorder.active,
+                elapsedMs = recorder.elapsedMs,
+                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
+            )
         },
         floatingActionButtonPosition = FabPosition.Center,
         snackbarHost = host,
@@ -227,7 +220,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             item(key = "search") {
                 SearchControls(
                     query = query,
-                    placeholder = if (isHome) "Search all recordings" else "Search in ${folder?.name ?: "this folder"}",
+                    placeholder = if (isHome) "Search everything" else "Search in ${folder?.name ?: "this folder"}",
                     focus = focus,
                     onChange = { vm.setQuery(key, it) },
                 )
@@ -244,10 +237,6 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
             }
 
-            if (isHome && !query.narrowed && toListen.isNotEmpty()) {
-                item(key = "listen-head") { SectionHead("To listen", action = "Add PDF or book") { actions.onImport(null) } }
-                items(toListen, key = { "r-" + it.id }) { r -> ReadRow(r) { vm.navigate(Screen.Reading(r.id)) } }
-            }
 
             val showFolders = isHome && !query.narrowed
             if (showFolders && folders.isNotEmpty()) {
@@ -258,20 +247,34 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             }
 
             val list = listItems
+            val reads = remember(toListen, folderId, query) { Library.reads(toListen, folderId, query) }
             if (list != null) {
-                if (showFolders && folders.isNotEmpty() && list.isNotEmpty()) {
+                // Recordings and things to listen to share one list, in the chosen order.
+                val mixed: List<Any> = (list + reads).let { all ->
+                    fun made(x: Any) = if (x is ListItem) x.recording.createdAt else (x as com.emilioeh.voicenotes.listen.Read).createdAt
+                    fun length(x: Any) = if (x is ListItem) x.recording.durationMs else (x as com.emilioeh.voicenotes.listen.Read).words * 400L
+                    fun name(x: Any) = (if (x is ListItem) x.recording.title else (x as com.emilioeh.voicenotes.listen.Read).title).lowercase()
+                    when (query.sort) {
+                        SortOrder.NEWEST -> all.sortedByDescending { made(it) }
+                        SortOrder.OLDEST -> all.sortedBy { made(it) }
+                        SortOrder.LONGEST -> all.sortedByDescending { length(it) }
+                        SortOrder.SHORTEST -> all.sortedBy { length(it) }
+                        SortOrder.NAME -> all.sortedBy { name(it) }
+                    }
+                }
+                if (showFolders && folders.isNotEmpty() && mixed.isNotEmpty()) {
                     item(key = "unfiled-head") { SectionHead("Not in a folder") }
                 }
                 if (query.narrowed) {
                     item(key = "count") {
                         Text(
-                            "${list.size} recording${if (list.size == 1) "" else "s"}" + if (isHome) " across all folders" else "",
+                            "${mixed.size} item${if (mixed.size == 1) "" else "s"}" + if (isHome && reads.isEmpty() && list.isNotEmpty()) " across all folders" else "",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                if (list.isEmpty()) {
+                if (mixed.isEmpty()) {
                     item(key = "empty") {
                         EmptyState(
                             narrowed = query.narrowed,
@@ -284,14 +287,21 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
                 val byDay = !query.narrowed && (query.sort == SortOrder.NEWEST || query.sort == SortOrder.OLDEST)
                 var lastDay: String? = null
-                list.forEach { entry ->
+                mixed.forEach { any ->
+                    val made = if (any is ListItem) any.recording.createdAt else (any as com.emilioeh.voicenotes.listen.Read).createdAt
+                    val rowKey = if (any is ListItem) any.recording.id else "r-" + (any as com.emilioeh.voicenotes.listen.Read).id
                     if (byDay) {
-                        val day = dayLabel(entry.recording.createdAt)
+                        val day = dayLabel(made)
                         if (day != lastDay) {
                             lastDay = day
-                            item(key = "day-$day-${entry.recording.id}") { DayHead(day) }
+                            item(key = "day-$day-$rowKey") { DayHead(day) }
                         }
                     }
+                    if (any is com.emilioeh.voicenotes.listen.Read) {
+                        item(key = rowKey) { ReadRow(any) { vm.navigate(Screen.Focus(any.id)) } }
+                        return@forEach
+                    }
+                    val entry = any as ListItem
                     item(key = entry.recording.id) {
                     val item = entry
                     val r = item.recording
@@ -314,19 +324,6 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     }
                 }
             }
-        }
-        // While the + menu is open, the list dims and a tap anywhere on it closes the menu.
-        androidx.compose.animation.AnimatedVisibility(
-            visible = addOpen,
-            enter = androidx.compose.animation.fadeIn(),
-            exit = androidx.compose.animation.fadeOut(),
-        ) {
-            Box(
-                Modifier.fillMaxSize()
-                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { addOpen = false }
-                    .testTag("add-scrim"),
-            )
         }
         }
     }
@@ -438,11 +435,13 @@ private fun SearchControls(query: ListQuery, placeholder: String, focus: FocusRe
 }
 
 private fun opposite(f: ListFilter): Set<ListFilter> = when (f) {
-    ListFilter.TRANSCRIBED -> setOf(ListFilter.NOT_TRANSCRIBED)
-    ListFilter.SUMMARIZED -> setOf(ListFilter.NOT_TRANSCRIBED)
-    ListFilter.NOT_TRANSCRIBED -> setOf(ListFilter.TRANSCRIBED, ListFilter.SUMMARIZED)
-    ListFilter.RECORDED -> setOf(ListFilter.IMPORTED)
-    ListFilter.IMPORTED -> setOf(ListFilter.RECORDED)
+    ListFilter.RECORDINGS -> setOf(ListFilter.LISTENING, ListFilter.NOT_FINISHED)
+    ListFilter.LISTENING, ListFilter.NOT_FINISHED -> Library.recordingOnly
+    ListFilter.TRANSCRIBED -> setOf(ListFilter.NOT_TRANSCRIBED, ListFilter.LISTENING, ListFilter.NOT_FINISHED)
+    ListFilter.SUMMARIZED -> setOf(ListFilter.NOT_TRANSCRIBED, ListFilter.LISTENING, ListFilter.NOT_FINISHED)
+    ListFilter.NOT_TRANSCRIBED -> setOf(ListFilter.TRANSCRIBED, ListFilter.SUMMARIZED, ListFilter.LISTENING, ListFilter.NOT_FINISHED)
+    ListFilter.RECORDED -> setOf(ListFilter.IMPORTED, ListFilter.LISTENING, ListFilter.NOT_FINISHED)
+    ListFilter.IMPORTED -> setOf(ListFilter.RECORDED, ListFilter.LISTENING, ListFilter.NOT_FINISHED)
 }
 
 @Composable

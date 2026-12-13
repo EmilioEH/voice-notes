@@ -5,7 +5,8 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /** One block of an article: a heading or a paragraph (list items count as paragraphs). */
-data class Block(val text: String, val heading: Boolean = false)
+/** [page]: the PDF page the block starts on, from 1; 0 when the source has no pages. */
+data class Block(val text: String, val heading: Boolean = false, val page: Int = 0)
 
 data class Article(val title: String, val site: String, val blocks: List<Block>) {
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }

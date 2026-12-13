@@ -9,6 +9,9 @@ enum class SortOrder(val label: String) {
 }
 
 enum class ListFilter(val label: String) {
+    RECORDINGS("Recordings"),
+    LISTENING("Listening"),
+    NOT_FINISHED("Not finished"),
     TRANSCRIBED("Transcribed"),
     NOT_TRANSCRIBED("No transcript"),
     SUMMARIZED("Summarized"),
@@ -84,11 +87,41 @@ object Library {
 
     private fun passes(r: Recording, s: RecordingStatus, filters: Set<ListFilter>): Boolean = filters.all { f ->
         when (f) {
+            ListFilter.RECORDINGS -> true
+            ListFilter.LISTENING, ListFilter.NOT_FINISHED -> false
             ListFilter.TRANSCRIBED -> s.hasTranscript
             ListFilter.NOT_TRANSCRIBED -> !s.hasTranscript
             ListFilter.SUMMARIZED -> OutputType.SUMMARY in s.outputs
             ListFilter.RECORDED -> r.source == "recorded"
             ListFilter.IMPORTED -> r.source != "recorded"
+        }
+    }
+
+    /** Filters that only recordings can pass. */
+    val recordingOnly = setOf(
+        ListFilter.RECORDINGS, ListFilter.TRANSCRIBED, ListFilter.NOT_TRANSCRIBED,
+        ListFilter.SUMMARIZED, ListFilter.RECORDED, ListFilter.IMPORTED,
+    )
+
+    /** Pages, PDFs and books for the home list, with the same search, filters and order as recordings. */
+    fun reads(reads: List<com.emilioeh.voicenotes.listen.Read>, folderId: String?, query: ListQuery): List<com.emilioeh.voicenotes.listen.Read> {
+        if (folderId != null || query.filters.any { it in recordingOnly }) return emptyList()
+        val terms = query.text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val out = reads.filter { r ->
+            if (ListFilter.NOT_FINISHED in query.filters && r.sentences > 0 && r.position >= r.sentences - 1) return@filter false
+            if (terms.isEmpty()) return@filter true
+            val head = (r.title + " " + r.site).lowercase()
+            terms.all { t -> t in head } || run {
+                val body = r.blocks.joinToString(" ") { it.text }.lowercase()
+                terms.all { t -> t in head || t in body }
+            }
+        }
+        return when (query.sort) {
+            SortOrder.NEWEST -> out.sortedByDescending { it.createdAt }
+            SortOrder.OLDEST -> out.sortedBy { it.createdAt }
+            SortOrder.LONGEST -> out.sortedByDescending { it.words }
+            SortOrder.SHORTEST -> out.sortedBy { it.words }
+            SortOrder.NAME -> out.sortedBy { it.title.lowercase() }
         }
     }
 

@@ -189,10 +189,12 @@ object Documents {
 
         val blocks = mutableListOf<Block>()
         val para = StringBuilder()
+        var page = 1 // the page the line being read is on
+        var paraPage = 1 // the page the paragraph being built started on
         fun flush() {
             val t = clean(para.toString())
             para.clear()
-            if (t.isNotBlank()) blocks += Block(t)
+            if (t.isNotBlank()) blocks += Block(t, page = paraPage)
         }
         var i = 0
         val total = stream.count { it.isNotEmpty() && it != "\u0000" }
@@ -203,6 +205,7 @@ object Documents {
             if (line.isEmpty()) { flush(); i++; continue }
             if (line == "\u0000") {
                 if (para.isNotEmpty() && isEnd(para.toString())) flush() // a page that ends a sentence ends the paragraph
+                page++
                 i++; continue
             }
             seen++
@@ -213,9 +216,10 @@ object Documents {
                 // References and the like close the reading, once past the opening pages.
                 if (ArticleText.isEndSection(h.replace(Regex("^\\d+(\\.\\d+)*\\.?\\s*"), "")) && seen > total / 4) break
                 if (firstHeading == null && seen <= 6 && h.split(' ').size >= 2 && !isBackMatter(h)) firstHeading = h
-                blocks += Block(h, heading = true)
+                blocks += Block(h, heading = true, page = page)
                 i++; continue
             }
+            if (para.isEmpty()) paraPage = page
             if (para.isNotEmpty()) {
                 val hyphen = para.endsWith("-") && line.first().isLowerCase()
                 when {
