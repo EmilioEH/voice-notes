@@ -369,7 +369,7 @@ class MainFlowsTest {
         grantAll(); E2e.clearAll()
         val llm = ModelCatalog.builtIn.first { it.id == "qwen35-2b" }
         E2e.installModel(llm)
-        app.settings.update { copy(threads = 4, contextSize = 4096) }
+        app.settings.update { copy(threads = 2, contextSize = 4096) } // the CI emulator has 2 cores; more threads only fight
         val store = app.store
         val rec = store.create("Recording 12/12", "recorded", "wav", titleBy = Recording.TITLE_APP)
         E2e.writeWav(store.audioFile(rec), 30)
@@ -392,7 +392,12 @@ class MainFlowsTest {
         fun run(button: String, type: OutputType) {
             val t0 = System.currentTimeMillis()
             compose.onNodeWithText(button).performScrollTo().performClick()
-            E2e.waitFor(20 * 60_000L, "$type from the summary model") {
+            var lastLog = 0L
+            E2e.waitFor(25 * 60_000L, "$type from the summary model") {
+                if (System.currentTimeMillis() - lastLog > 60_000) {
+                    lastLog = System.currentTimeMillis()
+                    log("$type: ${(lastLog - t0) / 1000}s, now ${app.jobs.current.value}")
+                }
                 store.output(rec.id, type) != null && app.jobs.current.value == null && app.jobs.queue.value.isEmpty()
             }
             timings[type.key] = (System.currentTimeMillis() - t0) / 1000
@@ -401,8 +406,8 @@ class MainFlowsTest {
         }
         run("Find what was agreed", OutputType.AGREEMENTS)
         shot("08b-agreements")
-        run("Write a summary", OutputType.SUMMARY)
         run("List the to-dos", OutputType.TODOS)
+        run("Write a summary", OutputType.SUMMARY)
         compose.waitForIdle()
         shot("08c-summary-and-todos")
         val after = store.get(rec.id)!!
