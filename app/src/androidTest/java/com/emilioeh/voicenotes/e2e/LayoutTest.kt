@@ -93,15 +93,27 @@ class LayoutTest {
         compose.onNode(row).performClick()
     }
 
+    /** Back out to home, one step at a time: a back press while a sheet is still closing gets lost. */
+    private fun backToHome() {
+        repeat(4) {
+            if (seen("Record") && seen("Voice Notes")) return
+            E2e.device.pressBack()
+            Thread.sleep(1_500)
+            compose.waitForIdle()
+        }
+        waitText("Record")
+    }
+
     private fun bounds(text: String): Rect = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
 
     @Test fun t10_markedUpScreens() {
+        val tag = "t10"
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         val problems = mutableListOf<String>()
         for (v in variants) {
             runCatching { check(v, problems) }.onFailure {
                 problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}"
-                runCatching { shot("zz-failed-${v.name}") }
+                runCatching { shot("zz-failed-$tag-${v.name}") }
             }
             runCatching { scenario?.close() }
             reset()
@@ -113,12 +125,13 @@ class LayoutTest {
 
     /** Screenshots of the other screens, scrolled top and bottom, to look for the same kinds of problems. */
     @Test fun t11_otherScreens() {
+        val tag = "t11"
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         val problems = mutableListOf<String>()
         for (v in variants.filter { it.name != "dark-folded" }) {
             runCatching { tour(v) }.onFailure {
                 problems += "${v.name}: ${it.javaClass.simpleName}: ${it.message?.take(200)}"
-                runCatching { shot("zz-failed-${v.name}") }
+                runCatching { shot("zz-failed-$tag-${v.name}") }
             }
             runCatching { scenario?.close() }
             reset()
@@ -130,7 +143,8 @@ class LayoutTest {
 
     private fun scrollDown() {
         val d = E2e.device
-        d.swipe(d.displayWidth / 2, (d.displayHeight * 0.8).toInt(), d.displayWidth / 2, (d.displayHeight * 0.2).toInt(), 20)
+        // Start above the Record pill: on a wide screen held sideways it covers the lower part.
+        d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.15).toInt(), 20)
         Thread.sleep(800)
         compose.waitForIdle()
     }
@@ -179,9 +193,7 @@ class LayoutTest {
             compose.onNodeWithText("Copy or share text").performClick()
             Thread.sleep(1_000); compose.waitForIdle()
             shot("11-$n-b2-copy-share")
-            E2e.device.pressBack(); Thread.sleep(800)
-            E2e.device.pressBack()
-            waitText("Voice Notes")
+            backToHome()
         }
         // Models and settings, from the home menu: each tab, top and bottom.
         compose.onNodeWithContentDescription("More options").performClick()
@@ -295,12 +307,15 @@ class LayoutTest {
         Thread.sleep(1_000)
         compose.waitForIdle()
         if (!seen("Summary")) problems += "${v.name}: closing the sheet left the note"
-        E2e.device.pressBack()
-        waitText("Voice Notes")
+        backToHome()
 
         // Recorder: every control whole, tappable, above the gesture bar and not overlapping.
+        log("step: tap Record")
         compose.onNodeWithText("Record").performClick()
-        waitText("Stop and save", 15_000)
+        runCatching { waitText("Stop and save", 15_000) }.onFailure {
+            shot("zz-${v.name}-recorder-didnt-open")
+            throw it
+        }
         Thread.sleep(1_500)
         compose.waitForIdle()
         var navBottom = 0
