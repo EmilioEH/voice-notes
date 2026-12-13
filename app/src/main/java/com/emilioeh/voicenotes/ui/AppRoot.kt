@@ -49,6 +49,8 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             is Screen.Models -> ModelsScreen(vm, screen.tab, host)
             is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
             Screen.Runs -> RunsScreen(vm, host)
+            is Screen.Reading -> ReadingScreen(vm, screen.id, host)
+            is Screen.Focus -> FocusScreen(vm, screen.id, host)
         }
         }
         val report by vm.crashReport.collectAsStateWithLifecycle()
