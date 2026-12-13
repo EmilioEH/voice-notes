@@ -54,11 +54,18 @@ class VoiceNotesApp : Application() {
         runs = com.emilioeh.voicenotes.diag.RunLog(this)
         jobs = JobManager(this)
         mirror = com.emilioeh.voicenotes.storage.StorageMirror(this)
+        com.emilioeh.voicenotes.usability.TestMode.init(this)
         store.listener = { id, deleted -> if (deleted) mirror.removed(id) else mirror.changed(id) }
         runs.onChange = { mirror.runsChanged() }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: android.app.Activity) { startedActivities++ }
-            override fun onActivityStopped(a: android.app.Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0) }
+            override fun onActivityStarted(a: android.app.Activity) {
+                if (startedActivities == 0) com.emilioeh.voicenotes.usability.TestMode.log("app", "came to the front")
+                startedActivities++
+            }
+            override fun onActivityStopped(a: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (startedActivities == 0) com.emilioeh.voicenotes.usability.TestMode.log("app", "left the screen")
+            }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityResumed(a: android.app.Activity) {}
             override fun onActivityPaused(a: android.app.Activity) {}

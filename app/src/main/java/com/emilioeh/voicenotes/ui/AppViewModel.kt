@@ -31,6 +31,23 @@ sealed class Screen {
     data object Runs : Screen()
     data class FolderView(val id: String) : Screen()
     data object Storage : Screen()
+    data object UsabilityTest : Screen()
+    data object FeatureMap : Screen()
+}
+
+/** A short name for a screen in the usability test log. */
+fun Screen.logName(): String = when (this) {
+    Screen.Home -> "Home"
+    Screen.Loops -> "Still to do"
+    Screen.Recorder -> "Recorder"
+    is Screen.Detail -> "Note"
+    is Screen.Models -> "Models and settings (tab $tab)"
+    is Screen.HfBrowser -> "Hugging Face browser"
+    Screen.Runs -> "Transcript runs"
+    is Screen.FolderView -> "Folder"
+    Screen.Storage -> "Storage and Notra"
+    Screen.UsabilityTest -> "Test mode"
+    Screen.FeatureMap -> "Features and flows"
 }
 
 /** What the screen hands to the activity: things that need Android's own pickers or permissions. */
@@ -230,6 +247,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        // While a usability test runs: which screen is showing, and every message the app shows.
+        viewModelScope.launch {
+            _stack.collect { s -> com.emilioeh.voicenotes.usability.TestMode.log("screen", s.last().logName()) }
+        }
+        viewModelScope.launch { _snack.collect { com.emilioeh.voicenotes.usability.TestMode.log("message", it) } }
         viewModelScope.launch { core.jobs.messages.collect { _snack.emit(it) } }
         viewModelScope.launch { core.notraConnected.collect { importFromNotra(pluggedIn = true) } }
         viewModelScope.launch {
@@ -263,7 +285,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _stack.value = _stack.value + s
     }
 
+    /** Back to the home screen, as the start of a usability test task. */
+    fun goHome() {
+        _stack.value = listOf(Screen.Home)
+    }
+
     fun back(): Boolean {
+        com.emilioeh.voicenotes.usability.TestMode.log("back", _stack.value.last().logName())
         if (_stack.value.size <= 1) return false
         _stack.value = _stack.value.dropLast(1)
         return true
