@@ -252,7 +252,7 @@ class LayoutTest {
 
         // Home: one + at the bottom, and its menu opens with all four choices on screen.
         val rootH = compose.onRoot().fetchSemanticsNode().size.height
-        val rootW = compose.onRoot().fetchSemanticsNode().size.width
+        val homeW = compose.onRoot().fetchSemanticsNode().size.width
         val adds = compose.onAllNodesWithContentDescription("Add").fetchSemanticsNodes()
         if (adds.size != 1) problems += "${v.name}: ${adds.size} + buttons on home"
         adds.firstOrNull()?.let { plus ->
@@ -265,7 +265,7 @@ class LayoutTest {
         for (tag in listOf("add-text", "add-link", "add-file", "add-record")) {
             val b = runCatching { compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot }.getOrNull()
             if (b == null) problems += "${v.name}: $tag missing from the + menu"
-            else if (b.top < 0f || b.bottom > rootH || b.right > rootW || b.height < 40f) problems += "${v.name}: $tag cut off at $b"
+            else if (b.top < 0f || b.bottom > rootH || b.right > homeW || b.height < 40f) problems += "${v.name}: $tag cut off at $b"
         }
         shot("10-${v.name}-a2-add-menu")
         compose.onNodeWithContentDescription("Close").performClick()
