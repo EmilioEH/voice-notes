@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,6 +35,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,6 +92,26 @@ fun RecordPill(recording: Boolean, elapsedMs: Long, onClick: () -> Unit, modifie
                 Spacer(Modifier.width(12.dp))
                 Text("Record", style = MaterialTheme.typography.titleLarge)
             }
+        }
+    }
+}
+
+/** The round + next to the record pill: brings in an audio file. Same height as the pill. */
+@Composable
+fun AddPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val look = LocalLook.current
+    val source = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = source,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = if (look.dark) 0.dp else 6.dp,
+        modifier = modifier.squish(source).size(72.dp).semantics { contentDescription = "Import audio" },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(32.dp))
         }
     }
 }

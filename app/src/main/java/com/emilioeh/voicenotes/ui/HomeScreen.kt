@@ -157,7 +157,6 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     if (!isHome) BackButton { vm.back() }
                 },
                 actions = {
-                    IconButton(onClick = { actions.onImport(folderId) }) { IconRes(R.drawable.ic_upload, "Import audio") }
                     if (isHome) {
                         IconButton(onClick = { vm.navigate(Screen.Models()) }) { IconRes(R.drawable.ic_models, "Models and settings") }
                     }
@@ -183,11 +182,15 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             )
         },
         floatingActionButton = {
-            RecordPill(
-                recording = recorder.active,
-                elapsedMs = recorder.elapsedMs,
-                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
-            )
+            // The two ways in: record, or bring in an audio file.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                RecordPill(
+                    recording = recorder.active,
+                    elapsedMs = recorder.elapsedMs,
+                    onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(folderId) },
+                )
+                AddPill(onClick = { actions.onImport(folderId) })
+            }
         },
         floatingActionButtonPosition = FabPosition.Center,
         snackbarHost = host,

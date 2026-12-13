@@ -50,8 +50,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -73,6 +71,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -143,6 +142,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var advanced by rememberSaveable(id) { mutableStateOf(false) }
     val seekTo = remember { mutableStateOf<Long?>(null) }
     val playPos = remember(id) { mutableLongStateOf(0L) }
     val playing = remember(id) { mutableStateOf(false) }
@@ -178,6 +178,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     shareTextFile(ctx, rec.title, fullExport(vm, rec, transcript))
                                 })
                             }
+                            DropdownMenuItem(text = { Text("Advanced") }, onClick = { menu = false; advanced = true })
                             DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; deleting = true })
                         }
                     }
@@ -230,9 +231,20 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     transcribing = transcribing, makingClean = making(OutputType.CLEAN), hasLlm = hasLlm, onSeek = seek,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            AdvancedSection(vm, rec, transcript, version, busy = jobsHere.isNotEmpty(), hasLlm = hasLlm)
             Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (advanced) {
+        ModalBottomSheet(onDismissRequest = { advanced = false }) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text("Advanced", style = MaterialTheme.typography.titleLarge)
+                AdvancedSection(vm, rec, transcript, version, busy = jobsHere.isNotEmpty(), hasLlm = hasLlm)
+            }
         }
     }
 
@@ -645,7 +657,7 @@ private fun SpeakerChips(transcript: List<Segment>, names: Map<Int, String>, onR
 
 // ---------------------------------------------------------------- advanced
 
-/** Model details, rating and redo controls, kept out of the way until asked for. */
+/** Model details, rating and redo controls. Opened from the note's three-dot menu. */
 @Composable
 private fun AdvancedSection(
     vm: AppViewModel,
@@ -656,16 +668,7 @@ private fun AdvancedSection(
     hasLlm: Boolean,
 ) {
     val ctx = LocalContext.current
-    var open by rememberSaveable(rec.id) { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = !open }) {
-        Text(if (open) "Hide advanced" else "Advanced")
-        Icon(
-            if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-            contentDescription = null,
-        )
-    }
-    if (!open) return
     if (transcript != null) {
         val edited = remember(rec.id, version) { vm.core.store.isEdited(rec.id) }
         Text(
@@ -720,7 +723,7 @@ private fun AdvancedSection(
     }
 }
 
-/** Find speakers again, or for the first time, in the Advanced section. */
+/** Find speakers again, or for the first time, in the Advanced sheet. */
 @Composable
 private fun SpeakerTools(
     vm: AppViewModel,
