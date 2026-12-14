@@ -57,8 +57,8 @@ object ModelCatalog {
     const val MULTILINGUAL_SPEECH_ID = "parakeet-tdt-v3"
     const val SPEAKER_ID = "speaker-labels"
     /** English voice model for speaker labels, picked by the AMI meeting benchmark (.github/bench). */
-    const val SPEAKER_EMBEDDING = "EMBEDDING_TBD"
-    const val SPEAKER_EMBEDDING_SIZE = 0L
+    const val SPEAKER_EMBEDDING = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
+    const val SPEAKER_EMBEDDING_SIZE = 29_596_979L
     /** The Mandarin model speaker labels used before; deleted once the English one is in place. */
     const val OLD_SPEAKER_EMBEDDING = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 
@@ -110,7 +110,7 @@ object ModelCatalog {
 
         ModelInfo(
             SPEAKER_ID, ModelKind.SPEAKER, "Speaker labels",
-            "Tells the people in a recording apart and labels who said what. Two small models: pyannote for when someone talks, and 3D-Speaker for whose voice it is.",
+            "Tells the people in a recording apart and labels who said what. Two small models: pyannote for when someone talks, and CAM++ (trained on English voices) for whose voice it is.",
             "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "model.onnx",
             5_992_913 + SPEAKER_EMBEDDING_SIZE,
             recommended = true,

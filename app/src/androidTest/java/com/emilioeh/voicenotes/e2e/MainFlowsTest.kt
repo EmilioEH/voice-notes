@@ -431,4 +431,48 @@ class MainFlowsTest {
         assertTrue("To-dos should list something", NoteItems.todos(store.output(rec.id, OutputType.TODOS)).isNotEmpty())
         assertTrue("The placeholder title should be replaced (still '${after.title}')", after.titleBy != Recording.TITLE_APP)
     }
+
+    /**
+     * Speaker labels with the English voice model on real two-person English speech, then a re-run
+     * of the transcript that keeps the user's fixed line and the name they gave.
+     */
+    @Test fun t09_speakerLabels_english_andRerunKeepsWork() {
+        grantAll(); E2e.clearAll()
+        app.settings.update { copy(llmModelId = null, speakerLabels = true, speakerCount = 0, threads = 2) }
+        val tiny = ModelCatalog.builtIn.first { it.id == "whisper-tiny-q5" }
+        E2e.installModel(tiny)
+        val speaker = ModelCatalog.builtIn.first { it.id == ModelCatalog.SPEAKER_ID }
+        E2e.installModel(speaker)
+        app.models.installedOf(com.emilioeh.voicenotes.models.ModelKind.LLM).forEach { app.models.delete(it) }
+        assertEquals(speaker.id, app.models.selected(com.emilioeh.voicenotes.models.ModelKind.SPEAKER)?.id)
+
+        val clip = File(app.cacheDir, "two-speakers-en.wav")
+        E2e.download("https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/2-two-speakers-en.wav", clip)
+        val rec = Importer.import(app, app.store, Uri.fromFile(clip))
+        fun idle() = app.jobs.current.value == null && app.jobs.queue.value.isEmpty()
+        app.jobs.transcribe(rec.id)
+        E2e.waitFor(10 * 60_000L, "the transcript with speakers") { app.store.transcript(rec.id) != null && idle() }
+        assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
+        val first = app.store.transcript(rec.id)!!
+        val ids = com.emilioeh.voicenotes.data.Speakers.ids(first)
+        log("speakers ${ids.size}: " + first.joinToString(" | ") { "${it.speaker}: ${it.text.trim()}" })
+        assertTrue("Expected 2 or 3 speakers, found ${ids.size}", ids.size in 2..3)
+
+        // Name the first voice and fix a line, then make the transcript again.
+        app.store.saveSpeakerNames(rec.id, mapOf(first[0].speaker to "Ana"))
+        val fixed = first.mapIndexed { i, s -> if (i == 1) s.copy(text = "A line I fixed by hand.") else s }
+        app.store.editTranscript(rec.id, fixed)
+        app.jobs.transcribe(rec.id)
+        Thread.sleep(1_000)
+        E2e.waitFor(10 * 60_000L, "the second transcript") { idle() }
+        assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
+        val second = app.store.transcript(rec.id)!!
+        log("after re-run: " + second.joinToString(" | ") { "${it.speaker}: ${it.text.trim()}" } + " names=" + app.store.speakerNames(rec.id))
+        assertTrue("The fixed line should stay", second.any { it.text == "A line I fixed by hand." })
+        assertTrue("The name should stay", app.store.speakerNames(rec.id).containsValue("Ana"))
+        assertTrue("Undo should still be offered", app.store.isEdited(rec.id))
+        launch(rec.id)
+        waitText("Ana", 15_000)
+        shot("09-speakers-after-rerun")
+    }
 }

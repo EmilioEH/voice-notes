@@ -86,7 +86,11 @@ class SpeakerDiarizer {
             val free = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
             return minOf(16000L * 60 * 180, (free * 0.5 / 4).toLong())
         }
-        /** Higher means fewer speakers when the count is left to the model. */
-        const val THRESHOLD = 0.5f
+        /**
+         * Higher means fewer speakers when the count is left to the model. 1.1 was best for the
+         * English CAM++ model on AMI meetings recorded by one distant microphone (.github/bench):
+         * about 17 to 20% of talk time wrong, against 73% at the old 0.5, which split 4 people into ~100.
+         */
+        const val THRESHOLD = 1.1f
     }
 }
