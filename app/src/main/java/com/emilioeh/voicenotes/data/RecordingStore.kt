@@ -202,7 +202,6 @@ class RecordingStore(context: Context) {
         }.getOrNull()
     }
 
-    @Synchronized
     /** What a re-run kept of the user's work: lines they fixed or removed, and speaker names. */
     data class Kept(val edits: Boolean, val names: Int)
 
