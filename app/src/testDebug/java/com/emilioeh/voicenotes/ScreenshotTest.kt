@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -153,6 +154,8 @@ class ScreenshotTest {
             Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_RECORDING)
                 .putExtra(MainActivity.EXTRA_RECORDING_ID, rec.id),
         ) {
+            val shown = runCatching { compose.onRoot(useUnmergedTree = true).printToString() }.getOrDefault("?")
+            if (!shown.contains("Overview")) throw AssertionError("No Overview on the note. Shown: " + shown.lines().filter { "Text" in it }.joinToString(" | ").take(1500))
             compose.onNodeWithText("Overview").assertExists()
             compose.onNodeWithText("Key points").assertExists()
             compose.onNodeWithText("Decisions").assertExists()
