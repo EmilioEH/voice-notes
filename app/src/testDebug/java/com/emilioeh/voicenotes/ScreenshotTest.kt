@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.RemoteViews
@@ -127,7 +128,7 @@ class ScreenshotTest {
             compose.onRoot().captureRoboImage("$OUT/$name.png")
             if (inside) {
                 compose.onNodeWithText("Northwind pricing notes").assertExists()
-                compose.onNodeWithText("Clients").assertExists()
+                compose.onNodeWithTag("crumb-Clients").assertExists()
             } else {
                 compose.onNodeWithText("Work").assertExists()
             }
