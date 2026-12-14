@@ -118,7 +118,7 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeBy(1_500)
             s.onActivity { a ->
                 val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
-                println("FOLDERS-DEBUG app=${System.identityHashCode(app)} vmcore=${System.identityHashCode(vm.core)} folders=${vm.core.folders.folders.value.map { it.name }} reads=${vm.core.reads.reads.value.map { it.title + "@" + it.folderId }}")
+                error("FOLDERS-DEBUG same=${app === vm.core} app=${System.identityHashCode(app)} vmcore=${System.identityHashCode(vm.core)} folders=${vm.core.folders.folders.value.map { it.name }} reads=${vm.core.reads.reads.value.map { it.title + "@" + it.folderId }} stack=${vm.stack.value}")
             }
             compose.onRoot().captureRoboImage("$OUT/folders-home-cover-light.png")
             compose.onNodeWithText("Work").assertExists()
