@@ -60,7 +60,7 @@ for t in $TESTS; do
     timeout -k 5 120 adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
   fi
   cat "$OUT/logs/$name.txt"
-  if grep -q "^OK (1 test)" "$OUT/logs/$name.txt"; then
+  if grep -qE "^OK \([0-9]+ tests?\)" "$OUT/logs/$name.txt"; then
     result="pass"; why=""
   else
     result="FAIL"; fails=$((fails + 1))
