@@ -96,9 +96,17 @@ object NotesFormat {
         if (colon in 1..40 && line.substring(0, colon).trim().split(' ').size <= 4) {
             val who = line.substring(0, colon).trim()
             val what = line.substring(colon + 1).trim()
-            if (what.isEmpty()) null else Decision(who.takeUnless { blankWho(it) }, what)
-        } else Decision(null, line)
+            if (what.isEmpty() || nameOnly(what)) null else Decision(who.takeUnless { blankWho(it) }, what)
+        } else if (nameOnly(line)) null else Decision(null, line)
     }.distinctBy { NoteItems.key(it.what) }
+
+    /** A line that only names someone, like "Maria (Speaker 1)" or "Speaker 2", and says nothing that was decided. */
+    private fun nameOnly(s: String): Boolean {
+        val t = s.trim().trimEnd('.')
+        if (Regex("""(?i)^speaker \d+$""").matches(t)) return true
+        val m = Regex("""(?i)^([^()]{1,40})\((speaker \d+|[^()]*speaker[^()]*)\)$""").find(t) ?: return false
+        return m.groupValues[1].trim().split(Regex("\\s+")).size <= 3
+    }
 
     /** "- Who | what | when | line" lines. */
     fun todos(raw: String): List<Todo> = raw.lines().mapNotNull { r ->

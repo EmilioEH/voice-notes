@@ -28,6 +28,8 @@ class NotesMaker(
         /** Prompt tokens the model carried on from instead of reading again, over all questions. */
         val reused: Int,
         val asks: Int,
+        /** What the model answered for decisions and to-dos and what the check kept, for the log. */
+        val trace: String,
     )
 
     private val system = "You are a careful assistant that writes notes from transcripts of voice recordings " +
@@ -37,6 +39,7 @@ class NotesMaker(
         "the name of the person talking. Answer in the same language as the transcript."
 
     private var reused = 0
+    private val trace = StringBuilder()
     private var asks = 0
 
     fun run(segments: List<Segment>, names: Map<Int, String>): Result {
@@ -70,6 +73,7 @@ class NotesMaker(
 
             val structured = temperature.coerceAtMost(0.2f)
             val decisionsRaw = ask(2, "Writing decisions", DECISIONS, 400, structured)
+            trace.append("part ${i + 1}: decisions\n").append(decisionsRaw.trim()).append('\n')
             decisions += NotesFormat.decisions(decisionsRaw)
 
             val todosRaw = ask(3, "Finding to-dos", TODOS, 600, structured)
@@ -77,18 +81,24 @@ class NotesMaker(
             val kept = if (candidates.isEmpty()) emptyList() else {
                 val verdictRaw = ask(4, "Checking to-dos", checkAsk(candidates, part), 30 + candidates.size * 8, 0f)
                 val verdicts = NotesFormat.verdicts(verdictRaw)
+                trace.append("check: ").append(verdictRaw.trim().replace('\n', ' ')).append('\n')
                 // If the check gave nothing readable, keep what the model listed rather than lose it.
                 if (verdicts.isEmpty()) candidates
                 else candidates.filterIndexed { k, _ -> verdicts[k + 1] != false }
             }
+            trace.append("part ${i + 1}: to-do candidates\n").append(todosRaw.trim()).append('\n')
             for (t in kept) {
                 val line = NotesFormat.lineFor(t, part)
+                // A time counts when it was said in that line, or in a question just before it.
                 val nearby = if (line == null) "" else
-                    part.filter { it.n in (line.n - 1)..(line.n + 1) }.joinToString(" ") { it.text }
+                    part.filter { it.n == line.n || (it.n == line.n - 1 && it.text.contains('?')) }.joinToString(" ") { it.text }
                 val by = NotesFormat.whenSaid(t.by, nearby)
-                val who = t.who ?: line?.who
+                // Whoever said the line made the promise, unless the model says the whole group did.
+                val group = t.who?.lowercase()?.let { it == "everyone" || it == "we" || it.contains("team") || it == "both" } == true
+                val who = if (line?.who != null && !group) line.who else t.who ?: line?.who
                 todos += t.copy(who = who, by = by, line = line?.n) to line?.let { NotesFormat.source(t, it) }
             }
+            trace.append("kept ${kept.size} of ${candidates.size}\n")
         }
 
         var overview = overviews.first()
@@ -121,6 +131,7 @@ class NotesMaker(
             todos = todos.distinctBy { NoteItems.key(it.first.what) },
             reused = reused,
             asks = asks,
+            trace = trace.toString(),
         )
     }
 

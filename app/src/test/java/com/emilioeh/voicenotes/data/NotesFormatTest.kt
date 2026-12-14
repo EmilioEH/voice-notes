@@ -65,6 +65,11 @@ class NotesFormatTest {
         assertEquals("next week", NotesFormat.cleanWhen("next week"))
     }
 
+    @Test fun dropsDecisionsThatOnlyNameSomeone() {
+        val d = NotesFormat.decisions("- Maria (Speaker 1)\n- Speaker 2\n- Use Kokoro\n- Ana: Move the call to Tuesday")
+        assertEquals(listOf("Use Kokoro", "Move the call to Tuesday"), d.map { it.what })
+    }
+
     @Test fun readsDecisionsAndCheckAnswers() {
         val d = NotesFormat.decisions("- Ana: Go with the Austin venue\n- Everyone: Meet again in May")
         assertEquals(2, d.size)

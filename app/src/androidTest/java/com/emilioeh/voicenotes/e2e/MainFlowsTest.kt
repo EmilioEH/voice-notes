@@ -92,9 +92,24 @@ class MainFlowsTest {
     private fun waitDesc(desc: String, timeoutMs: Long = 10_000) =
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().isNotEmpty() }
 
-    /** Opens the seeded meeting from its row on home (its to-dos on the Still to do card name it too). */
-    // The row shows "11:41 PM · 0:30"; a to-do on the card shows only the title.
-    private fun openMeeting() = compose.onNode(hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)).performClick()
+    // The row shows "11:41 PM · 0:30"; a to-do on the Still to do card shows only the title.
+    /** Opens the seeded note from the home list once its row is clear of the floating Record button, which would take the tap. */
+    private fun openMeeting() {
+        val row = hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)
+        repeat(6) {
+            val pill = runCatching { compose.onNodeWithText("Record").fetchSemanticsNode().boundsInRoot }.getOrNull()
+            val r = compose.onAllNodes(row).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+            if (r != null && (pill == null || r.bottom < pill.top)) {
+                compose.onNode(row).performClick()
+                return
+            }
+            val d = E2e.device
+            d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.15).toInt(), 20)
+            Thread.sleep(800)
+            compose.waitForIdle()
+        }
+        compose.onNode(row).performClick()
+    }
 
     /** The player's "0:07 / 0:30" text, as milliseconds played. */
     private fun playerPositionMs(): Long {

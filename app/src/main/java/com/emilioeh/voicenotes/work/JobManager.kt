@@ -586,6 +586,7 @@ class JobManager(private val context: Context) {
         )
         val notes = maker.run(segments, names)
         lastNotesStats = notes.asks to notes.reused
+        android.util.Log.i("VoiceNotes", "notes trace:\n" + notes.trace)
         com.emilioeh.voicenotes.diag.CrashReporter.crumb(
             "notes: ${notes.asks} questions, ${notes.reused} tokens carried over, " +
                 "${notes.decisions.size} decisions, ${notes.todos.size} to-dos, ${(System.currentTimeMillis() - startedAt) / 1000}s",
