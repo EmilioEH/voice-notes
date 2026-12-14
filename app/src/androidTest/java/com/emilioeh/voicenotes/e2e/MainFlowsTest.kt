@@ -25,6 +25,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.emilioeh.voicenotes.MainActivity
 import com.emilioeh.voicenotes.audio.Importer
 import com.emilioeh.voicenotes.data.NoteItems
+import com.emilioeh.voicenotes.data.NotesFormat
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Recording
 import com.emilioeh.voicenotes.data.Segment
@@ -157,9 +158,12 @@ class MainFlowsTest {
         check("marked moment 0:05", seen("0:05"))
         check("marked moment 0:12", seen("0:12"))
         check("summary text", seen("The beta ships on Friday", substring = true))
-        check("Summary section", seen("Summary"))
-        check("Agreements section", seen("Agreements"))
+        check("Overview section", seen("Overview"))
+        check("Key points section", seen("Key points"))
+        check("Decisions section", seen("Decisions"))
         check("To-dos section", seen("To-dos"))
+        check("to-do source line", seen("▶ 0:09", substring = true))
+        check("no old Agreements section", !seen("Agreements"))
         check("Transcript section", seen("Transcript"))
         check("transcript line", seen("we can ship the beta", substring = true))
         shot("02a-note-top")
@@ -236,7 +240,7 @@ class MainFlowsTest {
         waitText("2 things are still open from your notes.")
     }
 
-    /** Agreements with who and by when, and naming a speaker once updates agreements and to-dos. */
+    /** Decisions with who, to-dos with by when, and naming a speaker once updates both. */
     @Test fun t04_agreements_andSpeakerNames() {
         grantAll(); E2e.clearAll()
         val rec = E2e.seedMeeting()
@@ -244,7 +248,7 @@ class MainFlowsTest {
         waitText(MEETING_TITLE)
         compose.onNodeWithText(AGREEMENT_1, useUnmergedTree = true).performScrollTo()
         assertTrue(seen(AGREEMENT_2))
-        assertTrue("by-when chip", seen("by Friday"))
+        assertTrue("by-when chip", seen("by tomorrow"))
         assertTrue("Everyone chip", seen("Everyone"))
         shot("04a-agreements")
 
@@ -255,7 +259,7 @@ class MainFlowsTest {
         compose.waitUntil(5_000) { app.store.speakerNames(rec.id)[1] == "Ben" }
         compose.waitUntil(5_000) { !seen("Speaker 2") }
         compose.onNodeWithText(AGREEMENT_1, useUnmergedTree = true).performScrollTo()
-        assertTrue("The agreement now shows Ben", seen("Ben"))
+        assertTrue("The decision now shows Ben", seen("Ben"))
         shot("04b-agreements-ben")
     }
 
@@ -269,7 +273,7 @@ class MainFlowsTest {
         waitText(MEETING_TITLE)
         val light = E2e.brightnessOf(shot("05a-home-light"), 0.45f)
         openMeeting()
-        waitText("Summary")
+        waitText("Overview")
         shot("05b-note-light")
         scenario?.close()
 
@@ -279,14 +283,14 @@ class MainFlowsTest {
         waitText(MEETING_TITLE)
         val dark = E2e.brightnessOf(shot("05c-home-dark"), 0.45f)
         openMeeting()
-        waitText("Summary")
+        waitText("Overview")
         shot("05d-note-dark")
 
         // Switch back to light while the note is open.
         shell("cmd uimode night no")
         Thread.sleep(2_500)
         compose.waitForIdle()
-        if (!seen("Summary")) problems += "after switching to light while open, the note closed"
+        if (!seen("Overview")) problems += "after switching to light while open, the note closed"
         val back = E2e.brightnessOf(shot("05e-note-switched-to-light"), 0.45f)
 
         log("brightness light=$light dark=$dark switched=$back (rec ${rec.id})")
@@ -375,7 +379,7 @@ class MainFlowsTest {
         shot("07b-transcript")
     }
 
-    /** The smallest summary model (Qwen3.5 2B): Find what was agreed, a summary with a title, to-dos. */
+    /** The smallest summary model (Qwen3.5 2B): overview, key points, decisions, to-dos and a title from one read. */
     @Test fun t08_summaryModel_agreementsSummaryTodos() {
         grantAll(); E2e.clearAll()
         val llm = ModelCatalog.builtIn.first { it.id == "qwen35-2b" }
@@ -397,38 +401,43 @@ class MainFlowsTest {
             "seeded", "en",
         )
         launch(rec.id)
-        val makeAll = "Make the summary, agreements and to-dos"
+        val makeAll = "Make the notes"
         waitText(makeAll, 15_000)
         shot("08a-before")
-        val timings = mutableMapOf<String, Long>()
-        // One button queues all three; each is timed from the press until its output is saved.
+        // One button makes every section from one read of the transcript.
         val t0 = System.currentTimeMillis()
         compose.onNodeWithText(makeAll).performScrollTo().performClick()
-        fun run(type: OutputType) {
-            var lastLog = 0L
-            E2e.waitFor(25 * 60_000L, "$type from the summary model") {
-                if (System.currentTimeMillis() - lastLog > 60_000) {
-                    lastLog = System.currentTimeMillis()
-                    log("$type: ${(lastLog - t0) / 1000}s, now ${app.jobs.current.value}")
-                }
-                store.output(rec.id, type) != null
+        var lastLog = 0L
+        E2e.waitFor(30 * 60_000L, "the notes from the summary model") {
+            if (System.currentTimeMillis() - lastLog > 60_000) {
+                lastLog = System.currentTimeMillis()
+                log("notes: ${(lastLog - t0) / 1000}s, now ${app.jobs.current.value}")
             }
-            timings[type.key] = (System.currentTimeMillis() - t0) / 1000
-            log("$type took ${timings[type.key]}s:\n${store.output(rec.id, type)}")
-            assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
+            store.output(rec.id, OutputType.TODOS) != null
         }
-        run(OutputType.SUMMARY)
-        run(OutputType.AGREEMENTS)
-        shot("08b-agreements")
-        run(OutputType.TODOS)
+        val secs = (System.currentTimeMillis() - t0) / 1000
+        assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
         E2e.waitFor(5 * 60_000L, "the summary model to finish") { app.jobs.current.value == null && app.jobs.queue.value.isEmpty() }
         compose.waitForIdle()
-        shot("08c-summary-and-todos")
+        shot("08b-notes")
+        compose.onNodeWithText("To-dos").performScrollTo()
+        shot("08c-todos")
         val after = store.get(rec.id)!!
-        log("timings $timings, title now '${after.title}' (${after.titleBy})")
-        assertTrue("Agreements should not be empty", !store.output(rec.id, OutputType.AGREEMENTS).isNullOrBlank())
-        assertTrue("Summary should not be empty", !store.output(rec.id, OutputType.SUMMARY).isNullOrBlank())
-        assertTrue("To-dos should list something", NoteItems.todos(store.output(rec.id, OutputType.TODOS)).isNotEmpty())
+        val summary = store.output(rec.id, OutputType.SUMMARY)
+        log("notes took ${secs}s, stats ${app.jobs.lastNotesStats}, title now '${after.title}' (${after.titleBy})")
+        log("summary:\n$summary")
+        log("decisions:\n${store.output(rec.id, OutputType.DECISIONS)}")
+        log("to-dos:\n${store.output(rec.id, OutputType.TODOS)}")
+        val split = NotesFormat.splitSummary(summary)
+        assertTrue("The summary should have an Overview and Key points: $summary", split != null)
+        assertTrue("The overview should not be empty", split!!.first.isNotBlank())
+        assertTrue("Decisions should be saved", store.output(rec.id, OutputType.DECISIONS) != null)
+        assertNull("Agreements are replaced by Decisions", store.output(rec.id, OutputType.AGREEMENTS))
+        val (asks, reused) = app.jobs.lastNotesStats!!
+        assertTrue("Later questions should carry on from the first read ($reused tokens over $asks questions)", reused > 0)
+        val todos = NoteItems.todos(store.output(rec.id, OutputType.TODOS))
+        assertTrue("To-dos should list a promise", todos.isNotEmpty())
+        assertTrue("A to-do should point at the line it came from: $todos", todos.any { it.atMs != null })
         assertTrue("The placeholder title should be replaced (still '${after.title}')", after.titleBy != Recording.TITLE_APP)
     }
 

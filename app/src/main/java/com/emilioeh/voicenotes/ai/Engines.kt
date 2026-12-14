@@ -91,7 +91,13 @@ class LlamaEngine {
     fun countTokens(text: String): Int =
         if (handle != 0L) LlamaNative.nativeCountTokens(handle, text.toByteArray(Charsets.UTF_8)) else text.length / 4
 
-    /** Generates a reply. Returns null if cancelled. */
+    /**
+     * Generates a reply. Returns null if cancelled.
+     *
+     * [shared] is a start of [user] that the next calls will start with too, like a transcript that
+     * several questions are asked about. The model reads it once: a later call with the same start
+     * continues from it instead of reading it again.
+     */
     fun generate(
         system: String,
         user: String,
@@ -99,14 +105,18 @@ class LlamaEngine {
         temperature: Float,
         promptCb: (Int, Int) -> Unit,
         textCb: (String) -> Unit,
+        shared: String? = null,
     ): String? {
         val h = handle
         check(h != 0L) { "No language model loaded" }
         cancelled = false
+        val sharedBytes = if (shared != null && shared.isNotEmpty() && user.startsWith(shared) && user.length > shared.length)
+            shared.toByteArray(Charsets.UTF_8).size else 0
         val out = LlamaNative.nativeGenerate(
             h,
             system.toByteArray(Charsets.UTF_8),
             user.toByteArray(Charsets.UTF_8),
+            sharedBytes,
             maxTokens,
             temperature,
             object : GenerateListener {
@@ -117,6 +127,9 @@ class LlamaEngine {
         if (cancelled) return null
         return String(out, Charsets.UTF_8)
     }
+
+    /** Prompt tokens the last [generate] continued from instead of reading them again. */
+    val lastReused: Int get() = if (handle != 0L) LlamaNative.nativeLastReused(handle) else 0
 
     fun abort() {
         cancelled = true

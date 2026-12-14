@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.ai.LlamaEngine
+import com.emilioeh.voicenotes.ai.NotesMaker
 import com.emilioeh.voicenotes.ai.Summarizer
 import com.emilioeh.voicenotes.ai.SherpaEngine
 import com.emilioeh.voicenotes.ai.SpeakerDiarizer
@@ -13,6 +14,7 @@ import com.emilioeh.voicenotes.diag.RunSampler
 import com.emilioeh.voicenotes.diag.TranscriptRun
 import com.emilioeh.voicenotes.models.SpeechEngine
 import com.emilioeh.voicenotes.audio.AudioDecoder
+import com.emilioeh.voicenotes.data.NotesFormat
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Segment
 import com.emilioeh.voicenotes.models.ModelKind
@@ -59,6 +61,10 @@ data class JobProgress(
 class JobManager(private val context: Context) {
 
     private val ids = AtomicLong(1)
+
+    /** How the last notes run went: questions asked and prompt tokens carried over instead of read again. */
+    @Volatile var lastNotesStats: Pair<Int, Int>? = null
+        private set
     private val whisper = WhisperEngine()
     private val sherpa = SherpaEngine()
     private val llama = LlamaEngine()
@@ -106,9 +112,9 @@ class JobManager(private val context: Context) {
         val app = VoiceNotesApp.instance
         if (app.models.selected(ModelKind.LLM) == null) return
         val store = app.store
-        val wanted = listOf(OutputType.SUMMARY, OutputType.AGREEMENTS, OutputType.TODOS).filter { store.output(recordingId, it) == null }
-        wanted.forEachIndexed { i, t ->
-            enqueue(Job.Generate(ids.getAndIncrement(), recordingId, t, auto = true, last = i == wanted.lastIndex))
+        // One job reads the transcript once and writes every section of the notes.
+        if (store.output(recordingId, OutputType.SUMMARY) == null || store.output(recordingId, OutputType.TODOS) == null) {
+            enqueue(Job.Generate(ids.getAndIncrement(), recordingId, OutputType.SUMMARY, auto = true, last = true))
         }
     }
 
@@ -138,7 +144,7 @@ class JobManager(private val context: Context) {
         this is Job.Transcribe && other is Job.Transcribe -> recordingId == other.recordingId
         this is Job.Speakers && other is Job.Speakers -> recordingId == other.recordingId
         this is Job.Generate && other is Job.Generate ->
-            recordingId == other.recordingId && type == other.type && question == other.question
+            recordingId == other.recordingId && (type == other.type || (type.isNotes && other.type.isNotes)) && question == other.question
         else -> false
     }
 
@@ -222,7 +228,7 @@ class JobManager(private val context: Context) {
         val what = when (job) {
             is Job.Transcribe -> "Transcript with " + (app.models.selected(ModelKind.WHISPER)?.name ?: "no model")
             is Job.Speakers -> "Speaker labels"
-            is Job.Generate -> job.type.label + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
+            is Job.Generate -> (if (job.type.isNotes) "Notes" else job.type.label) + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
         return "$what ($audio)"
@@ -485,6 +491,7 @@ class JobManager(private val context: Context) {
     }
 
     private fun runGenerate(job: Job.Generate, update: (JobProgress) -> Unit) {
+        if (job.type.isNotes) return runNotes(job, update)
         val app = VoiceNotesApp.instance
         val rec = app.store.get(job.recordingId) ?: return
         val segments = app.store.transcript(rec.id)
@@ -541,6 +548,75 @@ class JobManager(private val context: Context) {
                 runCatching { Notifier.ready(context, rec.id, Notifier.KIND_NOTES) }
                 _messages.tryEmit("Notes ready: $title")
             }
+        }
+    }
+
+    /** Overview, Key points, Decisions and To-dos from one read of the transcript. */
+    private fun runNotes(job: Job.Generate, update: (JobProgress) -> Unit) {
+        val app = VoiceNotesApp.instance
+        val rec = app.store.get(job.recordingId) ?: return
+        val segments = app.store.transcript(rec.id)
+            ?: throw IllegalStateException("Transcribe the recording first")
+        val model = app.models.selected(ModelKind.LLM)
+            ?: throw IllegalStateException("Download a summary model first (Models, Summaries tab).")
+        val settings = app.settings.current
+
+        update(JobProgress(job, "Loading ${model.name}"))
+        whisper.release()
+        sherpa.release()
+        llama.load(app.models.file(model).absolutePath, settings.contextSize, settings.threads)
+        if (cancelCurrent) throw CancelledException()
+
+        var phase = "Starting"
+        var fraction: Float? = null
+        val live = StringBuilder()
+        val names = app.store.speakerNames(rec.id)
+        val startedAt = System.currentTimeMillis()
+        val maker = NotesMaker(
+            llama, settings.temperature,
+            onPhase = { p, f ->
+                if (p != phase) live.clear()
+                phase = p; fraction = f
+                update(JobProgress(job, phase, fraction, live.toString()))
+            },
+            onText = { t ->
+                live.append(t)
+                update(JobProgress(job, phase, fraction, live.toString()))
+            },
+        )
+        val notes = maker.run(segments, names)
+        lastNotesStats = notes.asks to notes.reused
+        com.emilioeh.voicenotes.diag.CrashReporter.crumb(
+            "notes: ${notes.asks} questions, ${notes.reused} tokens carried over, " +
+                "${notes.decisions.size} decisions, ${notes.todos.size} to-dos, ${(System.currentTimeMillis() - startedAt) / 1000}s",
+        )
+        val header = "_Made with ${model.name}_\n\n"
+        app.store.saveOutputs(
+            rec.id,
+            mapOf(
+                OutputType.SUMMARY to header + NotesFormat.summaryMarkdown(notes.overview, notes.keyPoints),
+                OutputType.DECISIONS to header + NotesFormat.decisionsMarkdown(notes.decisions),
+                OutputType.TODOS to header + NotesFormat.todosMarkdown(notes.todos),
+            ),
+            remove = setOf(OutputType.AGREEMENTS),
+        )
+
+        var title = rec.title
+        if (!cancelCurrent) {
+            val latest = app.store.get(rec.id)
+            if (latest != null && latest.needsTitle) {
+                update(JobProgress(job, "Writing a title"))
+                val t = runCatching { maker.title(notes.overview, notes.keyPoints) }.getOrNull()
+                if (!t.isNullOrBlank()) {
+                    app.store.save(latest.copy(title = t, titleBy = com.emilioeh.voicenotes.data.Recording.TITLE_AI))
+                    title = t
+                }
+            }
+        }
+
+        if (!job.auto || job.last) {
+            runCatching { Notifier.ready(context, rec.id, Notifier.KIND_NOTES) }
+            _messages.tryEmit("Notes ready: $title")
         }
     }
 }

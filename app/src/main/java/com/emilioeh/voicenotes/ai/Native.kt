@@ -54,10 +54,13 @@ object LlamaNative {
         handle: Long,
         system: ByteArray,
         user: ByteArray,
+        sharedBytes: Int,
         maxTokens: Int,
         temperature: Float,
         listener: GenerateListener,
     ): ByteArray?
+    /** Prompt tokens the last generate call continued from instead of reading them again. */
+    external fun nativeLastReused(handle: Long): Int
     external fun nativeLastError(handle: Long): String
     external fun nativeDescription(handle: Long): String
     external fun nativeAbort(handle: Long)

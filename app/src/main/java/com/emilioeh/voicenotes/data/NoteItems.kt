@@ -12,6 +12,9 @@ data class NoteItem(
     val who: String?,
     val by: String?,
     val key: String,
+    /** Where in the recording it was said, and the words, for to-dos made with their source line. */
+    val atMs: Long? = null,
+    val said: String? = null,
 )
 
 /** A to-do that's still owed (or was ticked off), with the note it came from. */
@@ -26,18 +29,28 @@ object NoteItems {
     private val bullet = Regex("""^\s*(?:[-*•]|\d+[.)])\s+""")
     private val trailingParen = Regex("""\s*\(([^()]*)\)\s*\.?\s*$""")
 
-    /** The to-dos in a note's To-dos text. */
+    /** The to-dos in a note's To-dos text, each with the line it came from when the note has one. */
     fun todos(markdown: String?): List<NoteItem> {
         if (markdown.isNullOrBlank()) return emptyList()
-        return lines(markdown).mapNotNull { raw ->
+        val out = mutableListOf<NoteItem>()
+        for (raw in lines(markdown)) {
+            val src = NotesFormat.readSource(raw)
+            if (src != null) {
+                if (out.isNotEmpty() && out.last().atMs == null) out[out.size - 1] = out.last().copy(atMs = src.first, said = src.second)
+                continue
+            }
             val line = when {
                 checkbox.containsMatchIn(raw) -> raw.replace(checkbox, "")
                 bullet.containsMatchIn(raw) -> raw.replace(bullet, "")
-                else -> return@mapNotNull null
+                else -> continue
             }
-            item(clean(line), personFirst = false)
+            item(clean(line), personFirst = false)?.let { out += it }
         }
+        return out
     }
+
+    /** The decisions in a note's Decisions text: "- Name: what was decided". */
+    fun decisions(markdown: String?): List<NoteItem> = agreements(markdown)
 
     /** The agreements in a note's Agreements text: "- Name: what was agreed (by: when)". */
     fun agreements(markdown: String?): List<NoteItem> {
@@ -52,7 +65,10 @@ object NoteItems {
         .replace(Regex("^_Made with [^\n]*_\\s*"), "")
         .lines()
         .filter { it.isNotBlank() }
-        .filterNot { it.trim().trimEnd('.').equals("No action items", true) || it.trim().trimEnd('.').equals("No agreements", true) }
+        .filterNot { l ->
+            val t = l.trim().trimEnd('.')
+            listOf("No action items", "No agreements", "No decisions", "No to-dos").any { t.equals(it, true) }
+        }
 
     private fun clean(s: String) = s.replace("**", "").replace("__", "").trim()
 

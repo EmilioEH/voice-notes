@@ -135,7 +135,9 @@ class StorageMirror(private val app: VoiceNotesApp) {
         if (audio.exists()) copyIfChanged(dir, "Audio." + rec.audioFileName.substringAfterLast('.', "audio"), audio)
         app.store.transcript(id)?.let { writeText(dir, "Transcript.txt", transcriptText(rec, it, app.store.speakerNames(id))) }
         OutputType.entries.forEach { t ->
-            app.store.output(id, t)?.let { writeText(dir, fileName(t), it) }
+            val text = app.store.output(id, t)
+            if (text != null) writeText(dir, fileName(t), text)
+            else if (t == OutputType.AGREEMENTS) dir.findFile(fileName(t))?.delete() // replaced by Decisions
         }
     }
 
@@ -203,6 +205,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
             OutputType.SUMMARY -> "Summary.md"
             OutputType.TODOS -> "To-dos.md"
             OutputType.AGREEMENTS -> "Agreements.md"
+            OutputType.DECISIONS -> "Decisions.md"
             OutputType.CLEAN -> "Clean transcript.md"
             OutputType.ASK -> "Ask.md"
         }

@@ -171,7 +171,7 @@ class LayoutTest {
         // Note, scrolled to the end.
         runCatching {
             openMeeting()
-            waitText("Summary")
+            waitText("Overview")
             repeat(4) { scrollDown() }
             shot("11-$n-b-note-bottom")
             E2e.device.pressBack()
@@ -188,7 +188,7 @@ class LayoutTest {
         // Copy or share, from the note's menu.
         runCatching {
             openMeeting()
-            waitText("Summary")
+            waitText("Overview")
             compose.onNodeWithContentDescription("More options").performClick()
             waitText("Copy or share text")
             compose.onNodeWithText("Copy or share text").performClick()
@@ -288,7 +288,7 @@ class LayoutTest {
 
         // Note: Advanced lives in the three-dot menu, not on the page.
         openMeeting()
-        waitText("Summary")
+        waitText("Overview")
         if (seen("Advanced")) problems += "${v.name}: Advanced still shows on the note page"
         val icons = compose.onAllNodesWithContentDescription("Copy").fetchSemanticsNodes().size +
             compose.onAllNodesWithContentDescription("Share").fetchSemanticsNodes().size
@@ -296,7 +296,7 @@ class LayoutTest {
         // Unfolded: the note keeps to a readable width, centered, instead of the full screen.
         val rootW = compose.onRoot().fetchSemanticsNode().size.width
         val dp = app.resources.displayMetrics.density
-        val summary = bounds("Summary")
+        val summary = bounds("Overview")
         val wantLeft = ((rootW - 640f * dp) / 2f).coerceAtLeast(0f) + 16f * dp
         log("${v.name}: width=$rootW summary=$summary want left about $wantLeft")
         if (kotlin.math.abs(summary.left - wantLeft) > 4f * dp)
@@ -321,7 +321,7 @@ class LayoutTest {
         E2e.device.pressBack()
         Thread.sleep(1_000)
         compose.waitForIdle()
-        if (!seen("Summary")) problems += "${v.name}: closing the sheet left the note"
+        if (!seen("Overview")) problems += "${v.name}: closing the sheet left the note"
         backToHome()
 
         // Recorder: every control whole, tappable, above the gesture bar and not overlapping.

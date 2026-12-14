@@ -60,8 +60,15 @@ private fun seedMeeting(app: VoiceNotesApp): Recording {
         language = "en",
     )
     store.saveSpeakerNames(rec.id, mapOf(0 to "Ana"))
-    store.saveOutput(rec.id, OutputType.SUMMARY, "Ana and the team planned the launch. The beta ships on Friday.")
-    store.saveOutput(rec.id, OutputType.TODOS, "- [ ] Send the beta build to the testers (Ana, by: tomorrow)")
+    store.saveOutput(
+        rec.id, OutputType.SUMMARY,
+        "## Overview\nAna and the team planned the launch. The beta ships on Friday.\n\n## Key points\n- The beta ships on Friday",
+    )
+    store.saveOutput(rec.id, OutputType.DECISIONS, "- Speaker 2: Ship the beta on Friday")
+    store.saveOutput(
+        rec.id, OutputType.TODOS,
+        "- [ ] Send the beta build to the testers (who: Ana; by: tomorrow)\n  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.",
+    )
     return store.get(rec.id)!!
 }
 
@@ -85,10 +92,11 @@ class ScreenshotTest {
         compose.mainClock.autoAdvance = false
     }
 
-    private fun screen(name: String, intent: Intent? = null) {
+    private fun screen(name: String, intent: Intent? = null, check: () -> Unit = {}) {
         ActivityScenario.launch<MainActivity>(intent ?: Intent(app, MainActivity::class.java)).use {
             compose.mainClock.advanceTimeBy(1_500)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
+            check()
         }
     }
 
@@ -144,7 +152,11 @@ class ScreenshotTest {
             "note-cover-light",
             Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_RECORDING)
                 .putExtra(MainActivity.EXTRA_RECORDING_ID, rec.id),
-        )
+        ) {
+            compose.onNodeWithText("Overview").assertExists()
+            compose.onNodeWithText("Key points").assertExists()
+            compose.onNodeWithText("Decisions").assertExists()
+        }
     }
 }
 

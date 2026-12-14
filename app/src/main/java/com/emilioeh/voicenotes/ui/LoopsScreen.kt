@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.data.Loop
@@ -156,7 +158,15 @@ fun LoopsScreen(vm: AppViewModel, host: @Composable () -> Unit) {
 /** One to-do with a real checkbox, who it's on in their speaker color, and when it's due. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TodoLine(item: NoteItem, people: List<Person>, done: Boolean, note: String? = null, onTick: (Boolean) -> Unit) {
+fun TodoLine(
+    item: NoteItem,
+    people: List<Person>,
+    done: Boolean,
+    note: String? = null,
+    /** When set, the line the to-do came from shows under it, and a tap plays the recording from there. */
+    onSource: ((Long) -> Unit)? = null,
+    onTick: (Boolean) -> Unit,
+) {
     val look = LocalLook.current
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onTick(!done) }.padding(vertical = 2.dp),
@@ -184,6 +194,20 @@ fun TodoLine(item: NoteItem, people: List<Person>, done: Boolean, note: String? 
                     item.by?.let { FactChip("by $it") }
                     note?.let { FactChip(it) }
                 }
+            }
+            val at = item.atMs
+            if (onSource != null && at != null && item.said != null) {
+                Text(
+                    "▶ " + com.emilioeh.voicenotes.data.Speakers.stamp(at) + "  " + item.said,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .clickable(onClickLabel = "Play from here") { onSource(at) }
+                        .semantics { contentDescription = "Said at " + com.emilioeh.voicenotes.data.Speakers.stamp(at) + ": " + item.said }
+                        .padding(vertical = 4.dp),
+                )
             }
         }
     }

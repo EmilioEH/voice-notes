@@ -108,8 +108,9 @@ object E2e {
     const val TODO_2 = "Book the room for the launch party"
     const val AGREEMENT_1 = "Ship the beta on Friday"
     const val AGREEMENT_2 = "Keep the launch notes in one shared doc"
+    const val KEY_POINT_1 = "The beta ships on Friday"
 
-    /** A finished note as the app makes it: audio, transcript with two speakers, summary, agreements, to-dos. */
+    /** A finished note as the app makes it: audio, transcript with two speakers, overview, key points, decisions, to-dos. */
     fun seedMeeting(title: String = MEETING_TITLE, seconds: Int = 30, ageMs: Long = 0): Recording {
         val store = app.store
         val rec = store.create(title, "recorded", "wav", createdAt = System.currentTimeMillis() - ageMs, titleBy = Recording.TITLE_AI)
@@ -128,14 +129,16 @@ object E2e {
             language = "en",
         )
         store.saveSpeakerNames(rec.id, mapOf(0 to "Ana"))
-        store.saveOutput(rec.id, OutputType.SUMMARY, "Ana and the team planned the launch. The beta ships on Friday, and the launch notes live in one shared doc.")
         store.saveOutput(
-            rec.id, OutputType.AGREEMENTS,
-            "- Speaker 2: $AGREEMENT_1 (by: Friday)\n- Everyone: $AGREEMENT_2",
+            rec.id, OutputType.SUMMARY,
+            "## Overview\nAna and the team planned the launch. The beta ships on Friday, and the launch notes live in one shared doc.\n\n" +
+                "## Key points\n- $KEY_POINT_1\n- Launch notes go in one shared doc",
         )
+        store.saveOutput(rec.id, OutputType.DECISIONS, "- Speaker 2: $AGREEMENT_1\n- Everyone: $AGREEMENT_2")
         store.saveOutput(
             rec.id, OutputType.TODOS,
-            "- [ ] $TODO_1 (Ana, by: tomorrow)\n- [ ] $TODO_2 (who: Speaker 2)",
+            "- [ ] $TODO_1 (who: Ana; by: tomorrow)\n  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.\n" +
+                "- [ ] $TODO_2 (who: Speaker 2)\n  > 0:15 Speaker 2: And I'll book the room for the launch party.",
         )
         return store.get(rec.id)!!
     }

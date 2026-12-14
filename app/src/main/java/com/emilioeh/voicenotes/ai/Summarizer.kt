@@ -183,7 +183,7 @@ class Summarizer(
                     "'- [ ] task (who: Name; by: when)'. Use the speaker's name exactly as written in the transcript for who " +
                     "will do it, and leave out 'who:' or 'by:' when the transcript doesn't say. " +
                     "If there are none, reply exactly: No action items."
-            OutputType.AGREEMENTS ->
+            OutputType.AGREEMENTS, OutputType.DECISIONS ->
                 "List what people agreed to, promised or decided. Write each as one line '- Name: what they agreed or " +
                     "decided (by: when)'. Use the speaker's name exactly as written in the transcript, or 'Everyone' for a " +
                     "decision made together, and leave out '(by: ...)' when no time was given. Only include clear " +
@@ -213,7 +213,7 @@ class Summarizer(
                 "Below are action-item lists from consecutive parts of one recording. Merge them into one checklist of " +
                     "'- [ ] task (who: Name; by: when)' lines, removing duplicates and lines that say there are no action items. " +
                     "Keep who and when. If nothing is left, reply exactly: No action items."
-            OutputType.AGREEMENTS ->
+            OutputType.AGREEMENTS, OutputType.DECISIONS ->
                 "Below are lists of agreements from consecutive parts of one recording. Merge them into one list of " +
                     "'- Name: what they agreed or decided (by: when)' lines, removing duplicates and lines that say there " +
                     "are no agreements. If nothing is left, reply exactly: No agreements."

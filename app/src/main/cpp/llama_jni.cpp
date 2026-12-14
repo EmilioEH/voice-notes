@@ -22,6 +22,15 @@ struct LlamaHandle {
     common_chat_templates_ptr templates;
     std::atomic<bool>   abort{false};
     std::string         last_error;
+
+    // Read once: the start of the last prompt that callers marked as shared (the transcript), so the
+    // next prompt that starts the same way continues from it instead of reading it again.
+    // head_state holds the parts of the model's memory that can't simply be cut back (sliding-window
+    // layers, recurrent layers), saved right after the shared start was read.
+    std::vector<llama_token> head;
+    std::vector<uint8_t>     head_state;
+    bool                     head_ok = false;
+    int                      last_reused = 0;
 };
 
 bool on_abort(void * user_data) {
@@ -195,16 +204,20 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeCountTokens(JNIEnv * env, jobj
 // Generates a reply to (system, user). Streams UTF-8 text through listener.onText([B)
 // and returns the full text, or null on error (see nativeLastError).
 // If cancelled, returns the text generated so far.
+// sharedBytes > 0 marks the first sharedBytes bytes of user as shared with the next calls (read once):
+// when the previous call shared the very same start, the model continues from it instead of
+// reading it again.
 JNIEXPORT jbyteArray JNICALL
 Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeGenerate(
         JNIEnv * env, jobject, jlong jhandle,
-        jbyteArray jsystem, jbyteArray juser, jint maxTokens, jfloat temperature, jobject listener) {
+        jbyteArray jsystem, jbyteArray juser, jint sharedBytes, jint maxTokens, jfloat temperature, jobject listener) {
     auto * h = reinterpret_cast<LlamaHandle *>(jhandle);
     if (!h) {
         return nullptr;
     }
     h->abort.store(false);
     h->last_error.clear();
+    h->last_reused = 0;
 
     jclass cls = env->GetObjectClass(listener);
     jmethodID on_text = env->GetMethodID(cls, "onText", "([B)V");
@@ -214,8 +227,33 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeGenerate(
         return nullptr;
     }
 
-    const std::string prompt = format_prompt(h, jbytes_to_string(env, jsystem), jbytes_to_string(env, juser));
-    std::vector<llama_token> tokens = tokenize(h->vocab, prompt, true);
+    const std::string user   = jbytes_to_string(env, juser);
+    const std::string prompt = format_prompt(h, jbytes_to_string(env, jsystem), user);
+
+    // Where the shared start ends inside the formatted prompt. The head and the rest are tokenized
+    // apart, so the head's tokens are the same every time.
+    size_t split = 0;
+    if (sharedBytes > 0 && static_cast<size_t>(sharedBytes) < user.size()) {
+        const std::string shared = user.substr(0, static_cast<size_t>(sharedBytes));
+        const size_t at = prompt.find(shared);
+        if (at != std::string::npos) {
+            split = at + shared.size();
+        }
+    }
+    std::vector<llama_token> tokens;
+    int n_head = 0;
+    if (split > 0 && split < prompt.size()) {
+        tokens = tokenize(h->vocab, prompt.substr(0, split), true);
+        std::vector<llama_token> tail = tokenize(h->vocab, prompt.substr(split), false);
+        if (tokens.empty() || tail.empty()) {
+            tokens = tokenize(h->vocab, prompt, true);
+        } else {
+            n_head = static_cast<int>(tokens.size());
+            tokens.insert(tokens.end(), tail.begin(), tail.end());
+        }
+    } else {
+        tokens = tokenize(h->vocab, prompt, true);
+    }
     if (tokens.empty()) {
         h->last_error = "could not tokenize the prompt";
         return nullptr;
@@ -230,27 +268,84 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeGenerate(
         return nullptr;
     }
 
-    llama_memory_clear(llama_get_memory(h->ctx), true);
-
-    // Prompt processing, in chunks of n_batch tokens.
-    llama_pos pos = 0;
+    llama_memory_t mem = llama_get_memory(h->ctx);
     const int n_prompt = static_cast<int>(tokens.size());
-    for (int i = 0; i < n_prompt; i += n_batch) {
-        const int n = std::min(n_batch, n_prompt - i);
-        fill_batch(h->batch, tokens.data() + i, n, pos, i + n == n_prompt);
-        const int ret = llama_process(h->ctx, LLAMA_PROCESS_TYPE_DECODE, h->batch);
-        if (h->abort.load()) {
-            return string_to_jbytes(env, "");
+
+    // Continue from the shared start when it's the same as last time; otherwise start fresh.
+    llama_pos pos = 0;
+    bool reused = false;
+    if (n_head > 0 && h->head_ok && static_cast<int>(h->head.size()) == n_head &&
+        std::equal(h->head.begin(), h->head.end(), tokens.begin())) {
+        bool ok = true;
+        if (!h->head_state.empty()) {
+            ok = llama_state_seq_set_data_ext(h->ctx, h->head_state.data(), h->head_state.size(), 0,
+                                              LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) == h->head_state.size();
         }
-        if (ret != 0) {
-            h->last_error = "prompt processing failed (" + std::to_string(ret) + ")";
-            return nullptr;
+        ok = ok && llama_memory_seq_rm(mem, 0, n_head, -1);
+        ok = ok && llama_memory_seq_pos_max(mem, 0) == n_head - 1;
+        if (ok) {
+            pos = n_head;
+            reused = true;
+            h->last_reused = n_head;
+        } else {
+            LOGE("could not continue from the shared start; reading it again");
         }
-        pos += n;
-        env->CallVoidMethod(listener, on_prompt_progress, static_cast<jint>(i + n), static_cast<jint>(n_prompt));
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
+    }
+    if (!reused) {
+        llama_memory_clear(mem, true);
+        h->head.clear();
+        h->head_state.clear();
+        h->head_ok = false;
+    }
+
+    // Prompt processing, in chunks of n_batch tokens, from token `from` up to `to`.
+    const int first = static_cast<int>(pos);
+    auto process = [&](int from, int to, bool logits_last) -> int {
+        for (int i = from; i < to; i += n_batch) {
+            const int n = std::min(n_batch, to - i);
+            fill_batch(h->batch, tokens.data() + i, n, pos, logits_last && i + n == to);
+            const int ret = llama_process(h->ctx, LLAMA_PROCESS_TYPE_DECODE, h->batch);
+            if (h->abort.load()) {
+                return -1;
+            }
+            if (ret != 0) {
+                h->last_error = "prompt processing failed (" + std::to_string(ret) + ")";
+                return ret;
+            }
+            pos += n;
+            env->CallVoidMethod(listener, on_prompt_progress, static_cast<jint>(i + n - first), static_cast<jint>(n_prompt - first));
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
         }
+        return 0;
+    };
+
+    int ret = 0;
+    if (!reused && n_head > 0) {
+        ret = process(0, n_head, false);
+        if (ret == 0) {
+            // Keep the shared start for the next call.
+            const size_t size = llama_state_seq_get_size_ext(h->ctx, 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY);
+            h->head_state.resize(size);
+            bool saved = size == 0 ||
+                llama_state_seq_get_data_ext(h->ctx, h->head_state.data(), size, 0, LLAMA_STATE_SEQ_FLAGS_PARTIAL_ONLY) == size;
+            if (saved) {
+                h->head.assign(tokens.begin(), tokens.begin() + n_head);
+                h->head_ok = true;
+            } else {
+                h->head_state.clear();
+            }
+            ret = process(n_head, n_prompt, true);
+        }
+    } else {
+        ret = process(static_cast<int>(pos), n_prompt, true);
+    }
+    if (ret < 0) {
+        return string_to_jbytes(env, "");
+    }
+    if (ret != 0) {
+        return nullptr;
     }
 
     llama_sampler * smpl = make_sampler(h->vocab, temperature);
@@ -281,10 +376,10 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeGenerate(
         }
 
         fill_batch(h->batch, &tok, 1, pos, true);
-        const int ret = llama_process(h->ctx, LLAMA_PROCESS_TYPE_DECODE, h->batch);
-        if (ret != 0) {
+        const int r = llama_process(h->ctx, LLAMA_PROCESS_TYPE_DECODE, h->batch);
+        if (r != 0) {
             if (!h->abort.load()) {
-                LOGE("decode failed during generation: %d", ret);
+                LOGE("decode failed during generation: %d", r);
             }
             break;
         }
@@ -293,6 +388,13 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeGenerate(
 
     llama_sampler_free(smpl);
     return string_to_jbytes(env, result);
+}
+
+// How many prompt tokens the last generate call continued from instead of reading again.
+JNIEXPORT jint JNICALL
+Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeLastReused(JNIEnv *, jobject, jlong jhandle) {
+    auto * h = reinterpret_cast<LlamaHandle *>(jhandle);
+    return h ? static_cast<jint>(h->last_reused) : 0;
 }
 
 JNIEXPORT jstring JNICALL

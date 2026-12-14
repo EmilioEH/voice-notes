@@ -75,8 +75,13 @@ enum class OutputType(val key: String, val label: String) {
     SUMMARY("summary", "Summary"),
     TODOS("todos", "To-dos"),
     AGREEMENTS("agreements", "Agreements"),
+    DECISIONS("decisions", "Decisions"),
     CLEAN("clean", "Clean transcript"),
     ASK("ask", "Ask"),
+    ;
+
+    /** Part of a note's notes: Overview and Key points (in the summary), Decisions and To-dos. One read makes them all. */
+    val isNotes: Boolean get() = this == SUMMARY || this == TODOS || this == AGREEMENTS || this == DECISIONS
 }
 
 /** Summary of what exists for a recording, for list badges. */
@@ -381,6 +386,16 @@ class RecordingStore(context: Context) {
         val out = File(dir(id), "outputs").apply { mkdirs() }
         File(out, "${type.key}.md").writeText(text)
         if (question != null) File(out, "ask_question.txt").writeText(question)
+        _version.value = _version.value + 1
+        changed(id)
+    }
+
+    /** Saves several outputs at once and removes [remove], so the note changes in one step. */
+    @Synchronized
+    fun saveOutputs(id: String, texts: Map<OutputType, String>, remove: Set<OutputType> = emptySet()) {
+        val out = File(dir(id), "outputs").apply { mkdirs() }
+        texts.forEach { (type, text) -> File(out, "${type.key}.md").writeText(text) }
+        remove.forEach { File(out, "${it.key}.md").delete() }
         _version.value = _version.value + 1
         changed(id)
     }

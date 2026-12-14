@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import com.emilioeh.voicenotes.data.NoteItem
 import com.emilioeh.voicenotes.data.NoteItems
+import com.emilioeh.voicenotes.data.NotesFormat
 import com.emilioeh.voicenotes.data.Person
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -232,16 +233,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     GetStarted(vm, rec, hasSpeech, hasLlm)
                 }
             } else {
-                // One button for whatever the summary model hasn't written yet, in place of one per section.
-                val made = remember(id, version) { MADE_BY_LLM.filter { store.output(id, it) != null } }
-                val liveType = (progress?.job as? Job.Generate)?.type
-                val missing = if (hasLlm) MADE_BY_LLM.filter { it !in made && it != liveType && !making(it) } else emptyList()
-                if (missing.isNotEmpty()) {
-                    Button(onClick = { missing.forEach { vm.core.jobs.generate(id, it) } }) { Text(makeLabel(missing)) }
-                }
-                OutputSection(vm, rec, OutputType.SUMMARY, version, progress, making(OutputType.SUMMARY), hasLlm)
-                ItemsSection(vm, rec, OutputType.AGREEMENTS, version, progress, making(OutputType.AGREEMENTS), hasLlm, people)
-                ItemsSection(vm, rec, OutputType.TODOS, version, progress, making(OutputType.TODOS), hasLlm, people)
+                NotesSections(vm, rec, version, progress, makingNotes = jobsHere.any { it is Job.Generate && it.type.isNotes }, hasLlm, people, seek)
                 AskSection(vm, rec, version, progress, making(OutputType.ASK), hasLlm)
                 TranscriptSection(
                     vm, rec, transcript, version, progress, playPos, playing,
@@ -321,7 +313,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
 private fun jobLabel(j: Job) = when (j) {
     is Job.Transcribe -> "transcript"
     is Job.Speakers -> "speaker labels"
-    is Job.Generate -> j.type.label.lowercase()
+    is Job.Generate -> if (j.type.isNotes) "notes" else j.type.label.lowercase()
 }
 
 @Composable
@@ -344,21 +336,6 @@ private fun SectionHeader(title: String, actions: @Composable () -> Unit = {}) {
     }
 }
 
-/** What the summary model writes for every note, in the order it writes them. */
-private val MADE_BY_LLM = listOf(OutputType.SUMMARY, OutputType.AGREEMENTS, OutputType.TODOS)
-
-private fun makeLabel(types: List<OutputType>): String {
-    val names = types.map {
-        when (it) {
-            OutputType.SUMMARY -> "summary"
-            OutputType.AGREEMENTS -> "agreements"
-            else -> "to-dos"
-        }
-    }
-    val list = if (names.size == 1) names[0] else names.dropLast(1).joinToString(", ") + " and " + names.last()
-    return "Make the $list"
-}
-
 /**
  * Copy or share one part of the note. Kept in the note's menu, so the page itself has no row of
  * copy and share icons on every section.
@@ -372,7 +349,8 @@ private fun CopyShareSheet(vm: AppViewModel, rec: Recording, transcript: List<Se
         val names = store.speakerNames(rec.id)
         val question = store.askQuestion(rec.id)
         listOfNotNull(
-            out(OutputType.SUMMARY)?.let { "Summary" to it },
+            out(OutputType.SUMMARY)?.let { (if (NotesFormat.isNewShape(it)) "Overview and key points" else "Summary") to it },
+            out(OutputType.DECISIONS)?.let { "Decisions" to it },
             out(OutputType.AGREEMENTS)?.let { "Agreements" to it },
             out(OutputType.TODOS)?.let { "To-dos" to it },
             out(OutputType.ASK)?.let { a -> "Answer" to (if (question != null) "$question\n\n$a" else a) },
@@ -444,7 +422,7 @@ private fun GetStarted(vm: AppViewModel, rec: Recording, hasSpeech: Boolean, has
             Text("Make notes from this recording", style = MaterialTheme.typography.titleMedium)
             Text(
                 if (hasLlm) "A transcript with who said what, then a summary, what was agreed, to-dos and a title. It all runs on your phone."
-                else "A transcript with who said what, made on your phone. Download a summary model to also get a summary, agreements, to-dos and a title.",
+                else "A transcript with who said what, made on your phone. Download a summary model to also get an overview, key points, decisions, to-dos and a title.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (hasSpeech) {
@@ -458,6 +436,87 @@ private fun GetStarted(vm: AppViewModel, rec: Recording, hasSpeech: Boolean, has
 }
 
 // ---------------------------------------------------------------- summary, to-dos, ask
+
+/**
+ * The notes: Overview, Key points, Decisions and To-dos, all made from one read of the transcript.
+ * Notes made before this layout keep their Summary, Agreements and To-dos, with a button to redo them.
+ */
+@Composable
+private fun NotesSections(
+    vm: AppViewModel,
+    rec: Recording,
+    version: Long,
+    progress: JobProgress?,
+    makingNotes: Boolean,
+    hasLlm: Boolean,
+    people: List<Person>,
+    onSeek: (Long) -> Unit,
+) {
+    val store = vm.core.store
+    val summary = remember(rec.id, version) { store.output(rec.id, OutputType.SUMMARY)?.let { Notifier.stripMadeWith(it) } }
+    val todosMd = remember(rec.id, version) { store.output(rec.id, OutputType.TODOS)?.let { Notifier.stripMadeWith(it) } }
+    val split = remember(summary) { NotesFormat.splitSummary(summary) }
+    val live = progress?.takeIf { (it.job as? Job.Generate)?.type?.isNotes == true }
+
+    if (live != null) {
+        SectionHeader("Notes")
+        Hint(live.phase + "…")
+        if (live.liveText.isNotBlank()) {
+            Text(
+                live.liveText.takeLast(600),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        return
+    }
+    if (summary == null && todosMd == null) {
+        when {
+            makingNotes -> { SectionHeader("Notes"); Hint("Waiting its turn…") }
+            hasLlm -> Button(onClick = { vm.core.jobs.generate(rec.id, OutputType.SUMMARY) }) { Text("Make the notes") }
+        }
+        return
+    }
+    if (split == null) {
+        // Notes from before the new layout.
+        if (hasLlm) {
+            if (makingNotes) Hint("Redoing the notes is waiting its turn…")
+            else OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.SUMMARY) }) { Text("Redo notes in the new layout") }
+        }
+        OutputSection(vm, rec, OutputType.SUMMARY, version, null, false, hasLlm)
+        ItemsSection(vm, rec, OutputType.AGREEMENTS, version, null, false, hasLlm, people)
+        ItemsSection(vm, rec, OutputType.TODOS, version, null, false, hasLlm, people)
+        return
+    }
+    if (makingNotes) Hint("Redoing the notes is waiting its turn…")
+
+    SectionHeader("Overview")
+    Panel(Modifier.fillMaxWidth()) { Text(split.first, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
+
+    SectionHeader("Key points")
+    Panel(Modifier.fillMaxWidth()) { MarkdownText(split.second, Modifier.padding(16.dp)) }
+
+    val decisions = remember(rec.id, version) { NoteItems.decisions(store.output(rec.id, OutputType.DECISIONS)?.let { Notifier.stripMadeWith(it) }) }
+    SectionHeader("Decisions")
+    if (decisions.isEmpty()) Hint("Nothing was decided in this one.")
+    else Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            decisions.forEach { AgreementLine(it, people) }
+        }
+    }
+
+    val todos = remember(todosMd) { NoteItems.todos(todosMd) }
+    val ticks = remember(rec.id, version) { store.ticks(rec.id) }
+    SectionHeader("To-dos")
+    if (todos.isEmpty()) Hint("Nobody committed to anything in this one.")
+    else Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(4.dp)) {
+            todos.forEach { item ->
+                TodoLine(item, people, done = ticks[item.key] != null, onSource = onSeek) { store.setTick(rec.id, item.key, it) }
+            }
+        }
+    }
+}
 
 @Composable
 private fun OutputSection(
@@ -789,14 +848,10 @@ private fun AdvancedSection(
         SpeechLanguagePicker(vm)
         if (transcript != null) {
             OutlinedButton(onClick = { vm.core.jobs.transcribe(rec.id) }) { Text("Make transcript again") }
-            Text("Redo the summary, agreements and to-dos", style = MaterialTheme.typography.titleSmall)
+            Text("Redo the notes", style = MaterialTheme.typography.titleSmall)
             ModelPicker(vm, ModelKind.LLM)
             if (hasLlm) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.SUMMARY) }) { Text("Summary again") }
-                    OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.AGREEMENTS) }) { Text("Agreements again") }
-                    OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.TODOS) }) { Text("To-dos again") }
-                }
+                OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.SUMMARY) }) { Text("Make the notes again") }
             }
         }
     }
@@ -1316,8 +1371,11 @@ private fun fullExport(vm: AppViewModel, rec: Recording, transcript: List<Segmen
     appendLine(rec.title)
     appendLine(formatDate(rec.createdAt) + if (rec.durationMs > 0) " · " + formatDuration(rec.durationMs) else "")
     appendLine()
-    for (t in listOf(OutputType.SUMMARY, OutputType.AGREEMENTS, OutputType.TODOS)) {
-        vm.core.store.output(rec.id, t)?.let { appendLine("== ${t.label} =="); appendLine(it.trim()); appendLine() }
+    for (t in listOf(OutputType.SUMMARY, OutputType.DECISIONS, OutputType.AGREEMENTS, OutputType.TODOS)) {
+        vm.core.store.output(rec.id, t)?.let { md ->
+            val label = if (t == OutputType.SUMMARY && NotesFormat.isNewShape(md)) "Notes" else t.label
+            appendLine("== $label =="); appendLine(md.trim()); appendLine()
+        }
     }
     appendLine("== Transcript ==")
     appendLine(Speakers.text(transcript, vm.core.store.speakerNames(rec.id)) { formatDuration(it) })
