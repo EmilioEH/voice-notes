@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.RemoteViews
@@ -110,7 +111,19 @@ class ScreenshotTest {
         return clients.id
     }
 
-    @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() { seedFolders(); screen("folders-home-cover-light") }
+    @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() {
+        seedFolders()
+        check(app.folders.folders.value.size == 3) { "folders after seeding: ${app.folders.folders.value}" }
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
+            compose.mainClock.advanceTimeBy(1_500)
+            s.onActivity { a ->
+                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                println("FOLDERS-DEBUG app=${System.identityHashCode(app)} vmcore=${System.identityHashCode(vm.core)} folders=${vm.core.folders.folders.value.map { it.name }} reads=${vm.core.reads.reads.value.map { it.title + "@" + it.folderId }}")
+            }
+            compose.onRoot().captureRoboImage("$OUT/folders-home-cover-light.png")
+            compose.onNodeWithText("Work").assertExists()
+        }
+    }
 
     @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() {
         val clients = seedFolders()
