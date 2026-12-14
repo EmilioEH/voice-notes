@@ -65,6 +65,30 @@ class NotesFormatTest {
         assertEquals("next week", NotesFormat.cleanWhen("next week"))
     }
 
+    @Test fun anHourLongTranscriptIsReadInPartsWithNothingLeftOut() {
+        // About an hour of talk: 9,000 words in turns of 15 to 60 words between two people.
+        val words = "we went over the budget and the launch plan for the spring and who owns each part".split(" ")
+        var at = 0L
+        var said = 0
+        val segs = mutableListOf<Segment>()
+        var k = 0
+        while (said < 9_000) {
+            val n = 15 + (k * 7) % 46
+            segs += seg(k % 2, (0 until n).joinToString(" ") { words[(it + k) % words.size] }, at)
+            at += n * 400L; said += n; k++
+        }
+        segs += seg(1, "I'll send Lucia the signed contract on Friday.", at)
+        val lines = NotesFormat.lines(segs, mapOf(0 to "Ana", 1 to "Ben"))
+        // Rough token count, a bit heavier than real tokenizers for English.
+        val count = { t: String -> t.length / 3 }
+        val budget = 8192 - 300 - 1150
+        val parts = NotesFormat.split(lines, budget, count)
+        assertTrue("An hour should take more than one part at 8K: ${parts.size}", parts.size in 2..4)
+        assertEquals(lines, parts.flatten())
+        parts.forEach { p -> assertTrue(p.sumOf { count(it.render()) + 1 } <= budget) }
+        assertTrue(parts.last().last().text.contains("signed contract"))
+    }
+
     @Test fun dropsDecisionsThatOnlyNameSomeone() {
         val d = NotesFormat.decisions("- Maria (Speaker 1)\n- Speaker 2\n- Use Kokoro\n- Ana: Move the call to Tuesday")
         assertEquals(listOf("Use Kokoro", "Move the call to Tuesday"), d.map { it.what })

@@ -46,9 +46,12 @@ class NotesMaker(
         val lines = NotesFormat.lines(segments, names)
         if (lines.isEmpty()) throw IllegalStateException("The transcript is empty")
         val ctx = engine.contextSize.coerceAtLeast(2048)
-        // Room for the questions and the longest answer.
-        val budget = (ctx - 1400).coerceAtLeast(800)
-        val parts = split(lines, budget)
+        val sysTokens = engine.countTokens(system)
+        // Room left after the instructions for the longest question and its answer (the to-dos ask,
+        // about 250 tokens, with up to 600 tokens of answer), plus the chat template. Whatever doesn't
+        // fit goes into the next part, so a long recording is read in parts and nothing is cut off.
+        val budget = (ctx - sysTokens - 1150).coerceAtLeast(600)
+        val parts = NotesFormat.split(lines, budget) { engine.countTokens(it) }
         val n = parts.size
 
         val overviews = mutableListOf<String>()
@@ -78,13 +81,16 @@ class NotesMaker(
 
             val todosRaw = ask(3, "Finding to-dos", TODOS, 600, structured)
             val candidates = NotesFormat.todos(todosRaw)
-            val kept = if (candidates.isEmpty()) emptyList() else {
-                val verdictRaw = ask(4, "Checking to-dos", checkAsk(candidates, part), 30 + candidates.size * 8, 0f)
+            // The check quotes each to-do's line, so with many to-dos it is asked in batches that fit
+            // in the room left after the transcript part.
+            val room = ctx - sysTokens - engine.countTokens(prefix) - 120
+            val kept = checkBatches(candidates, part, room).flatMap { batch ->
+                val verdictRaw = ask(4, "Checking to-dos", checkAsk(batch, part), 30 + batch.size * 8, 0f)
                 val verdicts = NotesFormat.verdicts(verdictRaw)
                 trace.append("check: ").append(verdictRaw.trim().replace('\n', ' ')).append('\n')
                 // If the check gave nothing readable, keep what the model listed rather than lose it.
-                if (verdicts.isEmpty()) candidates
-                else candidates.filterIndexed { k, _ -> verdicts[k + 1] != false }
+                if (verdicts.isEmpty()) batch
+                else batch.filterIndexed { k, _ -> verdicts[k + 1] != false }
             }
             trace.append("part ${i + 1}: to-do candidates\n").append(todosRaw.trim()).append('\n')
             for (t in kept) {
@@ -174,6 +180,20 @@ class NotesMaker(
             "Reply with one line per item, like:\n1: yes\n2: no"
     }
 
+    /** Splits the to-dos into groups whose check question and answer fit in [room] tokens. */
+    private fun checkBatches(candidates: List<Todo>, part: List<Line>, room: Int): List<List<Todo>> {
+        val batches = mutableListOf<MutableList<Todo>>()
+        for (t in candidates) {
+            val last = batches.lastOrNull()
+            if (last != null) {
+                val tried = last + t
+                if (engine.countTokens(checkAsk(tried, part)) + 30 + tried.size * 8 <= room) { last += t; continue }
+            }
+            batches += mutableListOf(t)
+        }
+        return batches
+    }
+
     private fun combine(task: String, items: List<String>, max: Int): String {
         val joined = items.mapIndexed { i, p -> "--- ${i + 1} ---\n$p" }.joinToString("\n\n")
         asks++
@@ -195,21 +215,6 @@ class NotesMaker(
         return Summarizer.cleanOutput(out)
     }
 
-    /** Splits the numbered lines into parts of at most [budget] tokens. */
-    private fun split(lines: List<Line>, budget: Int): List<List<Line>> {
-        val parts = mutableListOf<MutableList<Line>>()
-        var tokens = 0
-        for (l in lines) {
-            val t = engine.countTokens(l.render()) + 1
-            if (parts.isEmpty() || (tokens + t > budget && parts.last().isNotEmpty())) {
-                parts += mutableListOf<Line>()
-                tokens = 0
-            }
-            parts.last() += l
-            tokens += t
-        }
-        return parts
-    }
 
     companion object {
         const val POINTS = "List the key points of this recording as 3 to 8 short bullet lines that start with '- '. " +

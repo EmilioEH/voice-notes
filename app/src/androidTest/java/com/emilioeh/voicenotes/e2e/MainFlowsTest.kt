@@ -457,6 +457,79 @@ class MainFlowsTest {
     }
 
     /**
+     * A long recording, longer than the model holds at once: the notes are made in parts, in order,
+     * and a promise made in the last minute still makes it into the to-dos.
+     */
+    @Test fun t10_longRecording_readInParts_keepsTheEnd() {
+        grantAll(); E2e.clearAll()
+        val llm = ModelCatalog.builtIn.first { it.id == "qwen35-2b" }
+        E2e.installModel(llm)
+        app.settings.update { copy(threads = 2, contextSize = 4096) } // smaller memory so a shorter transcript still needs parts
+        val talk = listOf(
+            "Let's go through the store opening plan one more time, starting with the floor layout.",
+            "The shelving for the front room came in last week, and two of the units were the wrong height.",
+            "The supplier said they can swap them, but it takes about ten days to get new ones out here.",
+            "We could open with the short units in the corner and move them later, nobody will notice.",
+            "I'd rather not, the corner is where the coffee bar goes and it needs the tall ones for the cups.",
+            "Then the coffee bar opens a week late, which is fine, the soft opening is mostly the bookshop anyway.",
+            "On staffing, we have four people trained on the register and two more starting next month.",
+            "The weekend shifts are the problem, everyone wants Saturday off because of the farmers market.",
+            "Maybe we rotate it, each person gets one Saturday off a month and we tell them up front.",
+            "The window display is mostly done, it just needs the lights and the new sign from the printer.",
+            "The printer sent a proof yesterday and the colors look washed out compared to the logo.",
+            "The budget for the opening party is still around two thousand, most of it is food and the band.",
+            "The band asked whether they can play outside if the weather is good, it would draw people in.",
+            "The city permit for the sidewalk covers tables but I am not sure it covers live music outside.",
+            "For the first month we will keep the hours short, ten to six, and see when people actually come.",
+        )
+        val segs = mutableListOf<Segment>()
+        var at = 0L
+        var k = 0
+        while (segs.sumOf { it.text.split(' ').size } < 3_200) {
+            val text = talk[k % talk.size] + " " + talk[(k * 4 + 3) % talk.size]
+            segs += Segment(at, at + 12_000, text, k % 2)
+            at += 12_000; k++
+        }
+        segs += Segment(at, at + 6_000, "Before we wrap up, Lucia still needs the signed lease for the bank.", 0)
+        segs += Segment(at + 6_000, at + 12_000, "Right. I'll send Lucia the signed lease on Friday.", 1)
+        at += 12_000
+        val store = app.store
+        val rec = store.create("Recording 12/14", "recorded", "wav", titleBy = Recording.TITLE_APP)
+        E2e.writeWav(store.audioFile(rec), 30)
+        store.save(rec.copy(durationMs = at))
+        store.saveTranscript(rec.id, segs, "seeded", "en")
+        launch(rec.id)
+        waitText("Make the notes", 15_000)
+        val t0 = System.currentTimeMillis()
+        compose.onNodeWithText("Make the notes").performScrollTo().performClick()
+        var lastLog = 0L
+        E2e.waitFor(45 * 60_000L, "the notes for the long recording") {
+            if (System.currentTimeMillis() - lastLog > 60_000) {
+                lastLog = System.currentTimeMillis()
+                log("long notes: ${(lastLog - t0) / 1000}s, now ${app.jobs.current.value}")
+            }
+            store.output(rec.id, OutputType.TODOS) != null || app.jobs.errors.value[rec.id] != null
+        }
+        assertNull("Error: ${app.jobs.errors.value[rec.id]}", app.jobs.errors.value[rec.id])
+        E2e.waitFor(5 * 60_000L, "the summary model to finish") { app.jobs.current.value == null && app.jobs.queue.value.isEmpty() }
+        val summary = store.output(rec.id, OutputType.SUMMARY)
+        val todosMd = store.output(rec.id, OutputType.TODOS)
+        log("long notes took ${(System.currentTimeMillis() - t0) / 1000}s for ${segs.sumOf { it.text.split(' ').size }} words, stats ${app.jobs.lastNotesStats}")
+        log("summary:\n$summary")
+        log("decisions:\n${store.output(rec.id, OutputType.DECISIONS)}")
+        log("to-dos:\n$todosMd")
+        val (asks, _) = app.jobs.lastNotesStats!!
+        assertTrue("A transcript this long should be read in more than one part ($asks questions)", asks > 6)
+        val split = NotesFormat.splitSummary(summary)
+        assertTrue("The summary should have an Overview and Key points: $summary", split != null && split.first.isNotBlank())
+        val todos = NoteItems.todos(todosMd)
+        assertTrue("The promise in the last minute should be a to-do: $todos", todos.any { it.text.contains("lease", ignoreCase = true) })
+        compose.waitForIdle()
+        compose.onNodeWithText("To-dos").performScrollTo()
+        shot("10a-long-todos")
+    }
+
+    /**
      * Speaker labels with the English voice model on real two-person English speech, then a re-run
      * of the transcript that keeps the user's fixed line and the name they gave.
      */

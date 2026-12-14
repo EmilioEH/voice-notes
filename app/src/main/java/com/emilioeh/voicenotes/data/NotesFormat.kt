@@ -100,6 +100,25 @@ object NotesFormat {
         } else if (nameOnly(line)) null else Decision(null, line)
     }.distinctBy { NoteItems.key(it.what) }
 
+    /**
+     * Splits the numbered lines, in order, into parts of at most [budget] tokens, so a transcript
+     * longer than the model can hold is read in parts and no line is left out.
+     */
+    fun split(lines: List<Line>, budget: Int, count: (String) -> Int): List<List<Line>> {
+        val parts = mutableListOf<MutableList<Line>>()
+        var tokens = 0
+        for (l in lines) {
+            val t = count(l.render()) + 1
+            if (parts.isEmpty() || (tokens + t > budget && parts.last().isNotEmpty())) {
+                parts += mutableListOf<Line>()
+                tokens = 0
+            }
+            parts.last() += l
+            tokens += t
+        }
+        return parts
+    }
+
     /** A line that only names someone, like "Maria (Speaker 1)" or "Speaker 2", and says nothing that was decided. */
     private fun nameOnly(s: String): Boolean {
         val t = s.trim().trimEnd('.')
