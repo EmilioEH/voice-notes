@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -324,6 +328,72 @@ class ListenTest {
         else if (cur.bottom < pane.top + pane.height * 0.2f || cur.top > pane.top + pane.height * 0.8f) problems += "centering: current paragraph at $cur in $pane"
         app.listener.pause()
         log("outline problems: $problems")
+        assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    /** Folders: a folder and a subfolder made from home, the Home crumb, and a piece moved into the subfolder. */
+    @Test fun t27_folders() {
+        clearReads()
+        app.folders.folders.value.forEach { app.folders.delete(it.id) }
+        val read = Read(
+            id = "rfolder", url = "https://example.com/clients", title = "Notes on client meetings",
+            site = "example.com", createdAt = System.currentTimeMillis(),
+            blocks = listOf(Block("Write down what was agreed before the call ends.")),
+        )
+        app.reads.save(read)
+        val problems = mutableListOf<String>()
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitText(read.title)
+        snap("27-a-home-crumb")
+
+        fun newFolder(name: String) {
+            compose.onNodeWithTag("new-folder").performClick()
+            waitTag("folder-name")
+            compose.onNodeWithTag("folder-name").performTextInput(name)
+            compose.onNodeWithText("Create").performClick()
+            compose.waitForIdle()
+        }
+        newFolder("Work")
+        waitText("Work")
+        compose.onNode(hasText("Work") and hasAnyAncestor(hasClickAction()), useUnmergedTree = true).performClick()
+        waitTag("crumb-Work")
+        if (seen(read.title)) problems += "the piece shows inside an empty folder"
+        newFolder("Clients")
+        waitText("Clients")
+        compose.onAllNodes(hasText("Clients"), useUnmergedTree = true).onFirst().performClick()
+        waitTag("crumb-Clients")
+        snap("27-b-crumb-in-subfolder")
+        val clients = app.folders.folders.value.firstOrNull { it.name == "Clients" }
+        val work = app.folders.folders.value.firstOrNull { it.name == "Work" }
+        if (clients?.parentId == null || clients.parentId != work?.id) problems += "Clients isn't inside Work: $clients"
+
+        // The crumb goes back to Home in one tap.
+        compose.onNodeWithTag("crumb-home").performClick()
+        waitText(read.title)
+
+        // Move the piece into Clients with a long press.
+        compose.onNodeWithTag("read-row").performTouchInput { longClick() }
+        waitText("Move to folder")
+        compose.onNodeWithText("Move to folder").performClick()
+        waitText("Work › Clients")
+        snap("27-c-move-dialog")
+        compose.onNodeWithText("Work › Clients").performClick()
+        compose.waitForIdle()
+        waitFor(5_000, "the piece to move") { app.reads.get(read.id)?.folderId == clients?.id }
+        Thread.sleep(800); compose.waitForIdle()
+        if (compose.onAllNodesWithTag("read-row").fetchSemanticsNodes().isNotEmpty()) problems += "the piece still shows on home after the move"
+
+        // Open Work, then Clients: the piece is there.
+        compose.onNode(hasText("Work") and hasAnyAncestor(hasClickAction()), useUnmergedTree = true).performClick()
+        waitTag("crumb-Work")
+        compose.onAllNodes(hasText("Clients"), useUnmergedTree = true).onFirst().performClick()
+        waitTag("crumb-Clients")
+        runCatching { waitText(read.title, 5_000) }.onFailure { problems += "the piece isn't in Clients" }
+        snap("27-d-in-clients")
+        // Back goes up one level at a time.
+        E2e.device.pressBack(); Thread.sleep(800); compose.waitForIdle()
+        if (compose.onAllNodesWithTag("crumb-Work").fetchSemanticsNodes().isEmpty()) problems += "back from Clients didn't go to Work"
+        log("folder problems: $problems")
         assertTrue("Problems: $problems", problems.isEmpty())
     }
 
