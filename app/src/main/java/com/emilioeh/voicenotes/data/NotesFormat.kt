@@ -91,7 +91,7 @@ object NotesFormat {
     }
 
     /** "- Who: what was decided" lines. */
-    fun decisions(raw: String): List<Decision> = bullets(raw).mapNotNull { line ->
+    fun decisions(raw: String): List<Decision> = bullets(pairUp(raw)).mapNotNull { line ->
         val colon = line.indexOf(':')
         if (colon in 1..40 && line.substring(0, colon).trim().split(' ').size <= 4) {
             val who = line.substring(0, colon).trim()
@@ -117,6 +117,27 @@ object NotesFormat {
             tokens += t
         }
         return parts
+    }
+
+    /**
+     * Small models sometimes copy the format's words, writing "- Who: Ana" and then "What was decided: ...".
+     * Joins such pairs into "- Ana: ...".
+     */
+    private fun pairUp(raw: String): String {
+        val out = mutableListOf<String>()
+        var who: String? = null
+        for (r in raw.lines()) {
+            val t = r.trim().removePrefix("-").removePrefix("*").trim()
+            val w = Regex("""(?i)^who\s*:\s*(.+)$""").find(t)
+            val what = Regex("""(?i)^what[^:]{0,25}:\s*(.+)$""").find(t)
+            when {
+                w != null -> { who?.let { out += "- $it" }; who = w.groupValues[1].trim() }
+                what != null && who != null -> { out += "- $who: ${what.groupValues[1].trim()}"; who = null }
+                else -> { who?.let { out += "- $it" }; who = null; out += r }
+            }
+        }
+        who?.let { out += "- $it" }
+        return out.joinToString("\n")
     }
 
     /** A line that only names someone, like "Maria (Speaker 1)" or "Speaker 2", and says nothing that was decided. */

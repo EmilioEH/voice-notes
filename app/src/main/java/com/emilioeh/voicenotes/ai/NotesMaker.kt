@@ -222,8 +222,10 @@ class NotesMaker(
 
         const val DECISIONS = "List the decisions made in this recording: things that were settled or chosen, " +
             "not ideas still being discussed and not things someone will do later. Write one line per decision: " +
-            "'- Who: what was decided'. Who is the name of the person who decided, as written in the transcript, " +
-            "or 'Everyone' when it was decided together. If nothing was decided, reply exactly: None."
+            "the name of the person who decided, as written in the transcript, or 'Everyone' when it was decided " +
+            "together, then a colon and what was decided. For example:\n" +
+            "- Ana: Go with the Austin venue\n- Everyone: Meet again in May\n" +
+            "If nothing was decided, reply exactly: None."
 
         const val TODOS = "List the to-dos from this recording. A to-do is something a speaker, or the group, " +
             "committed to doing after this conversation: they said they will do it, or agreed when asked.\n" +
@@ -233,7 +235,9 @@ class NotesMaker(
             "Write one line per to-do: '- Who | what they will do | when | line number'.\n" +
             "Who is the name of the person who will do it, as written in the transcript, or 'Everyone'. " +
             "What is a short task that starts with a verb. When is a time only if someone said one, otherwise '-'. " +
-            "Line number is the number of the line where they committed.\n" +
+            "Line number is the number of the line where they committed. For example:\n" +
+            "- Ana | send the budget to the team | Friday | 12\n- Ben | call the landlord | - | 20\n" +
+            "Check every line where someone says they will do something, like 'I'll ...' or 'I will ...'.\n" +
             "If there are no to-dos, reply exactly: None."
     }
 }

@@ -89,6 +89,13 @@ class NotesFormatTest {
         assertTrue(parts.last().last().text.contains("signed contract"))
     }
 
+    @Test fun joinsWhoAndWhatWrittenOnTwoLines() {
+        val d = NotesFormat.decisions("- Who: Maria\nWhat was decided: Move the cleaning to Tuesday at three.")
+        assertEquals(1, d.size)
+        assertEquals("Maria", d[0].who)
+        assertTrue(d[0].what.startsWith("Move the cleaning"))
+    }
+
     @Test fun dropsDecisionsThatOnlyNameSomeone() {
         val d = NotesFormat.decisions("- Maria (Speaker 1)\n- Speaker 2\n- Use Kokoro\n- Ana: Move the call to Tuesday")
         assertEquals(listOf("Use Kokoro", "Move the call to Tuesday"), d.map { it.what })
