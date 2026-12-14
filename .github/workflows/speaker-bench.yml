@@ -10,10 +10,10 @@ on:
   workflow_dispatch:
     inputs:
       dataset:
-        description: "ami (meetings, one distant microphone) or callhome (two-person English phone calls)"
+        description: "ami (meetings, one distant microphone) or voxconverse (talk recordings with 2 or 3 people, dev set)"
         default: "ami"
       shard:
-        description: "Which test file to take recordings from (AMI 0-2, CallHome 0-4)"
+        description: "Which file(s) to take recordings from, space separated (AMI test 0-2, VoxConverse dev 0-4)"
         default: "0"
       count:
         description: "How many recordings to take"
@@ -40,14 +40,16 @@ jobs:
         run: |
           pip install -q pyarrow soundfile numpy scipy
           mkdir -p data raw
-          shard="${{ inputs.shard || '0' }}"
-          if [ "${{ inputs.dataset || 'ami' }}" = "callhome" ]; then
-            url="https://huggingface.co/datasets/diarizers-community/callhome/resolve/main/eng/data-0000${shard}-of-00005.parquet"; prefix=call
-          else
-            url="https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-0000${shard}-of-00003.parquet"; prefix=ami
-          fi
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/test0.parquet "$url"
-          python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" "${{ inputs.count || '3' }}" "$prefix"
+          for shard in ${{ inputs.shard || '0' }}; do
+            if [ "${{ inputs.dataset || 'ami' }}" = "voxconverse" ]; then
+              url="https://huggingface.co/datasets/diarizers-community/voxconverse/resolve/main/data/dev-0000${shard}-of-00005.parquet"; prefix=vox; most=3
+            else
+              url="https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-0000${shard}-of-00003.parquet"; prefix=ami; most=99
+            fi
+            curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/part.parquet "$url"
+            python -I .github/bench/ami_prep.py "$PWD/raw/part.parquet" "$PWD/data" "${{ inputs.count || '3' }}" "$prefix" "$most"
+            rm raw/part.parquet
+          done
           ls -l data
       - uses: actions/upload-artifact@v4
         with:
