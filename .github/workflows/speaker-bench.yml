@@ -26,7 +26,7 @@ jobs:
           mkdir -p data raw
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/test0.parquet \
             "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-00000-of-00003.parquet"
-          python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" 4
+          python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" 3
           ls -l data
       - uses: actions/upload-artifact@v4
         with:
@@ -36,10 +36,11 @@ jobs:
   bench:
     needs: data
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        threshold: ["0.5", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "known"]
         embedding:
           - 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
           - 3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
@@ -66,14 +67,12 @@ jobs:
       - name: Run
         run: |
           mkdir -p out
-          python -I .github/bench/speakers.py "$PWD/m/emb.onnx" "$PWD/m/seg.onnx" "$PWD/data" "$PWD/out/r.md" 0.3 0.4 0.5 0.6 0.7 0.8 0.9
-          sed -i "s|### emb.onnx|### ${{ matrix.embedding }}|" out/r.md
-          cat out/r.md >> "$GITHUB_STEP_SUMMARY"
-          cat out/r.md
+          python -I .github/bench/speakers.py "$PWD/m/emb.onnx" "$PWD/m/seg.onnx" "$PWD/data" "$PWD/out/r.tsv" "${{ matrix.threshold }}"
+          sed -i "s|^emb.onnx|${{ matrix.embedding }}|" out/r.tsv
       - uses: actions/upload-artifact@v4
         with:
           name: bench-${{ strategy.job-index }}
-          path: out/r.md
+          path: out/r.tsv
 
   publish:
     needs: bench
@@ -87,7 +86,11 @@ jobs:
       - name: Publish to results/${{ github.ref_name }}
         run: |
           dest=$(mktemp -d)
-          { echo "# Speaker label benchmark (4 AMI test meetings, one distant microphone; DER with 0.25 s collar)"; echo; for f in parts/*/r.md; do cat "$f"; echo; done; } > "$dest/bench.md"
+          {
+            echo "# Speaker label benchmark (3 AMI test meetings, one distant microphone; DER with 0.25 s collar)"
+            echo; echo "| Model | Threshold | DER | Speakers found | True | Time |"; echo "|---|---|---|---|---|---|"
+            cat parts/*/r.tsv | sort -t$'\t' -k1,1 -k2,2 | awk -F'\t' '{print "| "$1" | "$2" | "$3"% | "$4" | "$5" | "$6"s |"}'
+          } > "$dest/bench.md"
           cat "$dest/bench.md" >> "$GITHUB_STEP_SUMMARY"
           cd "$dest" && git init -q -b results && git add -A
           git -c user.name="bench" -c user.email="bench@users.noreply.github.com" commit -qm "Speaker benchmark for ${{ github.ref_name }} [skip ci]"
