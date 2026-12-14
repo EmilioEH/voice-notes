@@ -8,6 +8,16 @@ on:
   push:
     branches: ["bench-*"]
   workflow_dispatch:
+    inputs:
+      shard:
+        description: "Which AMI test file to take meetings from (0, 1 or 2)"
+        default: "0"
+      thresholds:
+        description: "JSON list of thresholds (or \"known\")"
+        default: '["0.5", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "known"]'
+      embeddings:
+        description: "JSON list of embedding model files"
+        default: '["3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx", "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx", "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx", "nemo_en_titanet_small.onnx", "wespeaker_en_voxceleb_resnet34_LM.onnx"]'
 
 permissions:
   contents: write
@@ -25,7 +35,7 @@ jobs:
           pip install -q pyarrow soundfile numpy
           mkdir -p data raw
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/test0.parquet \
-            "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-00000-of-00003.parquet"
+            "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-0000${{ inputs.shard || '0' }}-of-00003.parquet"
           python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" 3
           ls -l data
       - uses: actions/upload-artifact@v4
@@ -40,13 +50,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        threshold: ["0.5", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "known"]
-        embedding:
-          - 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
-          - 3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
-          - 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
-          - nemo_en_titanet_small.onnx
-          - wespeaker_en_voxceleb_resnet34_LM.onnx
+        threshold: ${{ fromJSON(inputs.thresholds || '["0.5", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "known"]') }}
+        embedding: ${{ fromJSON(inputs.embeddings || '["3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx", "3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx", "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx", "nemo_en_titanet_small.onnx", "wespeaker_en_voxceleb_resnet34_LM.onnx"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -87,7 +92,7 @@ jobs:
         run: |
           dest=$(mktemp -d)
           {
-            echo "# Speaker label benchmark (3 AMI test meetings, one distant microphone; DER with 0.25 s collar)"
+            echo "# Speaker label benchmark (3 AMI test meetings from test file ${{ inputs.shard || '0' }}, one distant microphone; DER with 0.25 s collar)"
             echo; echo "| Model | Threshold | DER | Speakers found | True | Time |"; echo "|---|---|---|---|---|---|"
             cat parts/*/r.tsv | sort -t$'\t' -k1,1 -k2,2 | awk -F'\t' '{print "| "$1" | "$2" | "$3"% | "$4" | "$5" | "$6"s |"}'
           } > "$dest/bench.md"
