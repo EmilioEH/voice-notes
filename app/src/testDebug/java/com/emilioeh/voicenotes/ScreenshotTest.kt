@@ -94,8 +94,35 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-night") fun homeCoverDark() { seedMeeting(app); screen("home-cover-dark") }
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun homeUnfoldedLight() { seedMeeting(app); screen("home-unfolded-light") }
 
+    /** Work › Clients with a recording and a page in Clients, and a meeting on home. Returns Clients' id. */
+    private fun seedFolders(): String {
+        seedMeeting(app)
+        app.folders.folders.value.forEach { app.folders.delete(it.id) }
+        app.reads.reads.value.forEach { app.reads.delete(it.id) }
+        val work = app.folders.create("Work")
+        app.folders.create("Ideas")
+        val clients = app.folders.create("Clients", work.id)
+        val client = app.store.create("Call with Northwind", "recorded", "wav")
+        app.store.save(client.copy(durationMs = 95_000L))
+        app.store.setFolder(listOf(client.id), clients.id)
+        val read = kotlinx.coroutines.runBlocking { app.reads.addText("Pricing notes for Northwind. They want the yearly plan.", "Northwind pricing notes") }
+        app.reads.setFolder(read.id, clients.id)
+        return clients.id
+    }
+
+    @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() { seedFolders(); screen("folders-home-cover-light") }
+
+    @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() {
+        val clients = seedFolders()
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
+            s.onActivity { a -> androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openFolder(clients) }
+            compose.mainClock.advanceTimeBy(1_500)
+            compose.onRoot().captureRoboImage("$OUT/folders-inside-cover-dark.png")
+        }
+    }
+
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
-        val rec = seedMeeting(app)
+        seedMeeting(app)
         screen(
             "note-cover-light",
             Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_RECORDING)
