@@ -33,6 +33,15 @@ jobs:
       - name: Fast checks (screens and widget, no emulator)
         timeout-minutes: 12
         run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Tests that ran
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
+              r = ET.parse(f).getroot()
+              print(r.get("name"), r.get("tests"), "tests,", r.get("failures"), "failed,", r.get("errors"), "errors")
+          PY
       - name: Why a fast check failed
         if: failure()
         run: |
