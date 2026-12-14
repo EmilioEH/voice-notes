@@ -672,6 +672,18 @@ private fun TranscriptSection(
         if (live.isNotEmpty()) {
             SegmentList(live, emptyMap(), emptyList(), onSeek, {})
         } else {
+            if (!transcribing) {
+                val hints = remember(rec.id, version, transcript) {
+                    com.emilioeh.voicenotes.data.NameHints.suggest(transcript, names, vm.core.store.dismissedHints(rec.id))
+                }
+                hints.firstOrNull()?.let { h ->
+                    NameHintCard(
+                        h, Speakers.name(h.speaker, names),
+                        onYes = { vm.renameSpeaker(rec.id, h.speaker, h.name) },
+                        onNo = { vm.core.store.dismissHint(rec.id, h.speaker, h.name) },
+                    )
+                }
+            }
             SpeakerChips(transcript, names) { renamingSpeaker = it }
             SegmentList(transcript, names, rec.bookmarks, onSeek, { renamingSpeaker = it }, playPos, playing, follow)
         }
@@ -684,6 +696,28 @@ private fun TranscriptSection(
         ) { name ->
             renamingSpeaker = null
             vm.renameSpeaker(rec.id, k, name)
+        }
+    }
+}
+
+/** "Is Speaker 2 Anthony?" from what was said, for the user to confirm with a tap. */
+@Composable
+private fun NameHintCard(hint: com.emilioeh.voicenotes.data.NameHints.Hint, current: String, onYes: () -> Unit, onNo: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Is $current ${hint.name}?", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "\u201C" + hint.quote.take(140) + (if (hint.quote.length > 140) "\u2026" else "") + "\u201D",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onYes) { Text("Yes, it's ${hint.name}") }
+                TextButton(onClick = onNo) { Text("No") }
+            }
         }
     }
 }

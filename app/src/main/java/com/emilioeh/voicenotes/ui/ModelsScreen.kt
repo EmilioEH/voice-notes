@@ -187,6 +187,26 @@ private fun SpeakerSection(vm: AppViewModel) {
             )
         }
     }
+    RememberedVoices(vm)
+}
+
+/** People whose voice the app knows, from names the user gave. Each can be forgotten. */
+@Composable
+private fun RememberedVoices(vm: AppViewModel) {
+    var tick by remember { mutableIntStateOf(0) }
+    val people = remember(tick) { vm.core.voiceprints.all().map { it.name }.sortedBy { it.lowercase() } }
+    Text("Remembered voices", style = MaterialTheme.typography.titleSmall)
+    Text(
+        if (people.isEmpty()) "When you name a speaker, the app learns their voice and labels them in later recordings. Kept only on this phone."
+        else "These people are labeled by voice in new recordings. Kept only on this phone.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    people.forEach { name ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = { vm.core.voiceprints.forget(name); tick++ }) { Text("Forget") }
+        }
+    }
 }
 
 @Composable

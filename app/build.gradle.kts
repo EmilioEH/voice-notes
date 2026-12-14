@@ -130,6 +130,8 @@ dependencies {
 
     // sherpa-onnx runs Parakeet. CI downloads the library (see .github/workflows/build.yml).
     implementation(files("libs/sherpa-onnx.aar"))
+    // ONNX Runtime's Java API runs the Nemotron speaker model (see .github/get-native.sh).
+    implementation(files("libs/onnxruntime-java.aar"))
 
     // Fast checks (debug only): draw the screens and the widget on the build server, no emulator.
     testImplementation("junit:junit:4.13.2")

@@ -313,6 +313,7 @@ class JobManager(private val context: Context) {
 
             // Speaker labels, when turned on and downloaded. A problem here never loses the transcript.
             var labeled = segments
+            var diarized: SpeakerDiarizer.Output? = null
             var speakerNote: String? = null
             val speakerModel = app.models.selected(ModelKind.SPEAKER)
             if (settings.speakerLabels && speakerModel != null && !cancelCurrent) {
@@ -321,12 +322,12 @@ class JobManager(private val context: Context) {
                 update(JobProgress(job, "Finding speakers", 0f, liveSegments = segments))
                 t0 = System.currentTimeMillis()
                 try {
-                    val turns = diarizer.run(
-                        app.models.dir(speakerModel), speakerModel.file, speakerModel.extraFiles[0],
-                        pcm.absolutePath, settings.speakerCount, settings.threads,
+                    val out = diarizer.run(
+                        app.models.dir(speakerModel), pcm.absolutePath, settings.speakerCount, settings.threads,
                     ) { f -> update(JobProgress(job, "Finding speakers", f, liveSegments = segments)) }
                     if (!cancelCurrent) {
-                        labeled = com.emilioeh.voicenotes.data.Speakers.assign(segments, turns)
+                        diarized = out
+                        labeled = com.emilioeh.voicenotes.data.Speakers.assign(segments, out.turns)
                         speakersFound = com.emilioeh.voicenotes.data.Speakers.ids(labeled).size
                     } else speakerNote = "Saved the transcript without speaker labels"
                 } catch (e: SpeakerDiarizer.TooLong) {
@@ -340,6 +341,7 @@ class JobManager(private val context: Context) {
 
             segmentsOut = labeled
             val kept = app.store.saveTranscript(rec.id, labeled, model.name, langOut)
+            diarized?.let { d -> rememberVoices(rec.id, d)?.let { speakerNote = speakerNote ?: it } }
             outcome = "finished"
             speakerNote?.let { _messages.tryEmit(it) }
             keptNote(kept.edits, kept.names)?.let { _messages.tryEmit(it) }
@@ -414,6 +416,27 @@ class JobManager(private val context: Context) {
         else -> null
     }
 
+    /**
+     * Keeps the voiceprints of a recording's speakers, and names the ones whose voice matches
+     * someone the user named before. Returns a line saying who was recognized, or null.
+     */
+    private fun rememberVoices(id: String, out: SpeakerDiarizer.Output): String? = runCatching {
+        val app = VoiceNotesApp.instance
+        val final = app.store.transcript(id) ?: return null
+        val voices = com.emilioeh.voicenotes.data.Voiceprints.byFinalSpeaker(final, out.turns, out.voices)
+        app.store.saveVoices(id, voices)
+        val names = app.store.speakerNames(id)
+        val found = com.emilioeh.voicenotes.data.Voiceprints.Match.names(app.voiceprints.all(), voices, names)
+        if (found.isEmpty()) return null
+        app.store.saveSpeakerNames(id, names + found)
+        val who = found.values.toList()
+        "Recognized " + when (who.size) {
+            1 -> who[0]
+            2 -> "${who[0]} and ${who[1]}"
+            else -> who.dropLast(1).joinToString(", ") + " and " + who.last()
+        } + " by voice"
+    }.onFailure { com.emilioeh.voicenotes.diag.CrashReporter.crumb("voices failed: $it") }.getOrNull()
+
     private fun runSpeakers(job: Job.Speakers, update: (JobProgress) -> Unit) {
         val app = VoiceNotesApp.instance
         val rec = app.store.get(job.recordingId) ?: return
@@ -436,20 +459,21 @@ class JobManager(private val context: Context) {
             sherpa.release()
             llama.release()
             update(JobProgress(job, "Finding speakers", 0f))
-            val turns = try {
-                diarizer.run(
-                    app.models.dir(model), model.file, model.extraFiles[0],
-                    pcm.absolutePath, job.speakers, settings.threads,
-                ) { f -> update(JobProgress(job, "Finding speakers", f)) }
+            val out = try {
+                diarizer.run(app.models.dir(model), pcm.absolutePath, job.speakers, settings.threads) { f ->
+                    update(JobProgress(job, "Finding speakers", f))
+                }
             } catch (e: SpeakerDiarizer.TooLong) {
                 throw IllegalStateException(e.message)
             }
             if (cancelCurrent) throw CancelledException()
-            val names = app.store.saveSpeakers(rec.id, turns)
+            val names = app.store.saveSpeakers(rec.id, out.turns)
+            val recognized = rememberVoices(rec.id, out)
             val n = com.emilioeh.voicenotes.data.Speakers.ids(app.store.transcript(rec.id).orEmpty()).size
             _messages.tryEmit(
                 (if (n == 1) "Found 1 speaker" else "Found $n speakers") +
-                    when (names) { 0 -> ""; 1 -> ", kept the name you gave"; else -> ", kept the $names names you gave" }
+                    when (names) { 0 -> ""; 1 -> ", kept the name you gave"; else -> ", kept the $names names you gave" } +
+                    (recognized?.let { ". $it" } ?: "")
             )
         } finally {
             pcm.delete()

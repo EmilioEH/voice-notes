@@ -61,6 +61,10 @@ object ModelCatalog {
     const val SPEAKER_EMBEDDING_SIZE = 29_596_979L
     /** The Mandarin model speaker labels used before; deleted once the English one is in place. */
     const val OLD_SPEAKER_EMBEDDING = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+    /** Where the Nemotron speaker model comes from (an ONNX export, OpenMDW license). */
+    const val NEMOTRON_REPO = "NealCaren/Nemotron-3-Diarization-ONNX"
+    /** The pyannote model speaker labels used before Nemotron; deleted once Nemotron is in place. */
+    const val OLD_SPEAKER_SEGMENTATION = "model.onnx"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
@@ -110,11 +114,11 @@ object ModelCatalog {
 
         ModelInfo(
             SPEAKER_ID, ModelKind.SPEAKER, "Speaker labels",
-            "Tells the people in a recording apart and labels who said what. Two small models: pyannote for when someone talks, and CAM++ (trained on English voices) for whose voice it is.",
-            "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "model.onnx",
-            5_992_913 + SPEAKER_EMBEDDING_SIZE,
+            "Tells the people in a recording apart and labels who said what. NVIDIA's Nemotron speaker model finds who talks when, and a small voice model keeps one label per person and recognizes people you've named.",
+            NEMOTRON_REPO, "step_int8.onnx",
+            103_325_385 + 2_102_458 + 131_584 + 2_048 + SPEAKER_EMBEDDING_SIZE,
             recommended = true,
-            extraFiles = listOf(SPEAKER_EMBEDDING),
+            extraFiles = listOf(SPEAKER_EMBEDDING, "embed.onnx", "mel_filters.bin", "silence_embeds.bin"),
             subdir = "speaker-labels",
             fileRepos = mapOf(SPEAKER_EMBEDDING to "csukuangfj/speaker-embedding-models"),
         ),

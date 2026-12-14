@@ -68,17 +68,18 @@ class ModelManager(private val context: Context, private val settings: Settings)
     }
 
     /**
-     * Speaker labels moved from a Mandarin voice model to an English one. Phones that had the old
-     * one get the new file on their own (a small download), and the old file goes once it's here.
+     * Speaker labels changed models (a Mandarin voice model, then pyannote, now Nemotron). Phones
+     * that had an older set get the missing files on their own, and old files go once it's all here.
      */
     private fun upgradeSpeakerModel() {
         val m = byId(ModelCatalog.SPEAKER_ID) ?: return
-        val old = File(dir(m), ModelCatalog.OLD_SPEAKER_EMBEDDING)
+        val old = listOf(ModelCatalog.OLD_SPEAKER_EMBEDDING, ModelCatalog.OLD_SPEAKER_SEGMENTATION).map { File(dir(m), it) }
         if (m.id in _installed.value) {
-            old.delete()
+            old.forEach { it.delete() }
             return
         }
-        if (File(dir(m), m.file).exists() && old.exists() && m.id !in activeModelIds()) {
+        val hadOlder = old.any { it.exists() } || File(dir(m), ModelCatalog.SPEAKER_EMBEDDING).exists()
+        if (hadOlder && m.id !in activeModelIds()) {
             runCatching { download(m) }
         }
     }
@@ -140,7 +141,10 @@ class ModelManager(private val context: Context, private val settings: Settings)
             byId(v2)?.let { select(it) }
         }
         if (ModelCatalog.SPEAKER_ID in now && ModelCatalog.SPEAKER_ID !in before) {
-            byId(ModelCatalog.SPEAKER_ID)?.let { File(dir(it), ModelCatalog.OLD_SPEAKER_EMBEDDING).delete() }
+            byId(ModelCatalog.SPEAKER_ID)?.let { m ->
+                File(dir(m), ModelCatalog.OLD_SPEAKER_EMBEDDING).delete()
+                File(dir(m), ModelCatalog.OLD_SPEAKER_SEGMENTATION).delete()
+            }
         }
     }
 

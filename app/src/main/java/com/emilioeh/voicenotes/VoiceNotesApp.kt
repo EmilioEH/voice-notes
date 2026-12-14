@@ -32,6 +32,9 @@ class VoiceNotesApp : Application() {
     lateinit var mirror: com.emilioeh.voicenotes.storage.StorageMirror
         private set
 
+    /** Voices of people the user named, so they're recognized in later recordings. */
+    val voiceprints by lazy { com.emilioeh.voicenotes.data.Voiceprints(java.io.File(filesDir, "voiceprints.json")) }
+
     /** Web pages saved to listen to. */
     val reads by lazy { com.emilioeh.voicenotes.listen.ReadStore(this) }
 

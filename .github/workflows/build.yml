@@ -67,16 +67,12 @@ jobs:
           echo "::add-mask::$(cat ~/.voicenotes-signing/password)"
           echo "VOICENOTES_KEYSTORE_PASSWORD=$(cat ~/.voicenotes-signing/password)" >> "$GITHUB_ENV"
 
-      - name: Get sherpa-onnx (runs Parakeet)
+      - name: Get sherpa-onnx and ONNX Runtime
         env:
           SHERPA_VERSION: "2.0.4"
         run: |
-          mkdir -p app/libs
-          curl -fsSL --retry 4 -o app/libs/sherpa-onnx.aar \
-            "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-${SHERPA_VERSION}.aar"
-          ls -l app/libs
-          sha256sum app/libs/sherpa-onnx.aar
-          unzip -l app/libs/sherpa-onnx.aar | grep -E "arm64-v8a|classes.jar"
+          .github/get-native.sh
+          sha256sum app/libs/*.aar
 
       - name: Build
         run: ./gradlew --no-daemon --stacktrace assembleRelease

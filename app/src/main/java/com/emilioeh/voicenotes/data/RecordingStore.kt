@@ -294,6 +294,41 @@ class RecordingStore(context: Context) {
         f.writeText(o.toString())
     }
 
+    /** Voiceprints of this recording's speakers, by speaker number (see [Voiceprints]). */
+    fun voices(id: String): Map<Int, FloatArray> {
+        val f = File(dir(id), "voices.json")
+        if (!f.exists()) return emptyMap()
+        return runCatching {
+            val o = JSONObject(f.readText())
+            o.keys().asSequence().mapNotNull { k ->
+                val v = o.getJSONArray(k)
+                k.toIntOrNull()?.let { it to FloatArray(v.length()) { i -> v.getDouble(i).toFloat() } }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveVoices(id: String, voices: Map<Int, FloatArray>) {
+        val f = File(dir(id), "voices.json")
+        if (voices.isEmpty()) { f.delete(); return }
+        val o = JSONObject()
+        voices.forEach { (k, v) -> o.put(k.toString(), JSONArray().apply { v.forEach { put(it.toDouble()) } }) }
+        f.writeText(o.toString())
+    }
+
+    /** Name suggestions the user turned down, as "speaker:name". */
+    fun dismissedHints(id: String): Set<String> {
+        val f = File(dir(id), "hints-no.json")
+        if (!f.exists()) return emptySet()
+        return runCatching { JSONArray(f.readText()).let { a -> List(a.length()) { a.getString(it) }.toSet() } }.getOrDefault(emptySet())
+    }
+
+    @Synchronized
+    fun dismissHint(id: String, speaker: Int, name: String) {
+        val all = dismissedHints(id) + "$speaker:${name.lowercase()}"
+        File(dir(id), "hints-no.json").writeText(JSONArray(all.toList()).toString())
+        _version.value = _version.value + 1
+    }
+
     /**
      * New speaker labels for an existing transcript, from the diarizer's turns. The user's words
      * stay as they are, and names move to whichever new speaker took over that voice.

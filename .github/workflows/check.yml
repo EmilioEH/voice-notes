@@ -23,11 +23,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Get sherpa-onnx
-        run: |
-          mkdir -p app/libs
-          curl -fsSL --retry 4 -o app/libs/sherpa-onnx.aar \
-            "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-2.0.4.aar"
+      - name: Get sherpa-onnx and ONNX Runtime
+        run: .github/get-native.sh
       - name: Compile
         run: ./gradlew --no-daemon :app:compileReleaseKotlin :app:processReleaseResources
       - name: Fast checks (screens and widget, no emulator)

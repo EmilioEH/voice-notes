@@ -438,6 +438,7 @@ class MainFlowsTest {
      */
     @Test fun t09_speakerLabels_english_andRerunKeepsWork() {
         grantAll(); E2e.clearAll()
+        app.voiceprints.all().forEach { app.voiceprints.forget(it.name) }
         app.settings.update { copy(llmModelId = null, speakerLabels = true, speakerCount = 0, threads = 2) }
         val tiny = ModelCatalog.builtIn.first { it.id == "whisper-tiny-q5" }
         E2e.installModel(tiny)
@@ -474,5 +475,21 @@ class MainFlowsTest {
         launch(rec.id)
         waitText("Ana", 15_000)
         shot("09-speakers-after-rerun")
+
+        // The named voice is remembered: the same people in a new recording get the name by themselves.
+        val voices = app.store.voices(rec.id)
+        log("voices for speakers ${voices.keys}")
+        val anaKey = app.store.speakerNames(rec.id).entries.first { it.value == "Ana" }.key
+        app.voiceprints.learn("Ana", voices[anaKey] ?: error("No voiceprint saved for Ana's speaker"))
+        val clip2 = File(app.cacheDir, "two-speakers-en-again.wav")
+        clip.copyTo(clip2, overwrite = true)
+        val rec2 = Importer.import(app, app.store, Uri.fromFile(clip2))
+        app.jobs.transcribe(rec2.id)
+        Thread.sleep(1_000)
+        E2e.waitFor(10 * 60_000L, "the second recording's transcript") { app.store.transcript(rec2.id) != null && idle() }
+        assertNull("Error: ${app.jobs.errors.value[rec2.id]}", app.jobs.errors.value[rec2.id])
+        log("second recording names=" + app.store.speakerNames(rec2.id))
+        assertTrue("Ana should be recognized by voice", app.store.speakerNames(rec2.id).containsValue("Ana"))
+        app.voiceprints.forget("Ana")
     }
 }

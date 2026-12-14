@@ -234,6 +234,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val names = core.store.speakerNames(recordingId).toMutableMap()
         if (name.isBlank()) names.remove(speaker) else names[speaker] = name
         core.store.saveSpeakerNames(recordingId, names)
+        // A name the user gave teaches the app that voice, for later recordings.
+        if (name.isNotBlank()) core.store.voices(recordingId)[speaker]?.let { core.voiceprints.learn(name, it) }
     }
 
     fun moveToFolder(recordingId: String, folderId: String?) {
