@@ -31,7 +31,21 @@ jobs:
       - name: Compile
         run: ./gradlew --no-daemon :app:compileReleaseKotlin :app:processReleaseResources
       - name: Fast checks (screens and widget, no emulator)
+        timeout-minutes: 12
         run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Why a fast check failed
+        if: failure()
+        run: |
+          for f in app/build/test-results/testDebugUnitTest/*.xml; do
+            [ -f "$f" ] || continue
+            python3 - "$f" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          for tc in ET.parse(sys.argv[1]).getroot().iter("testcase"):
+              print(tc.get("classname"), tc.get("name"), tc.get("time") + "s")
+              for bad in list(tc.findall("failure")) + list(tc.findall("error")):
+                  print("\n".join((bad.text or "").splitlines()[:25]))
+          PY
+          done
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
