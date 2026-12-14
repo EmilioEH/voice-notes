@@ -9,9 +9,15 @@ on:
     branches: ["bench-*"]
   workflow_dispatch:
     inputs:
+      dataset:
+        description: "ami (meetings, one distant microphone) or callhome (two-person English phone calls)"
+        default: "ami"
       shard:
-        description: "Which AMI test file to take meetings from (0, 1 or 2)"
+        description: "Which test file to take recordings from (AMI 0-2, CallHome 0-4)"
         default: "0"
+      count:
+        description: "How many recordings to take"
+        default: "3"
       thresholds:
         description: "JSON list of thresholds (or \"known\")"
         default: '["0.5", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "known"]'
@@ -30,13 +36,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Meetings (AMI test set, one distant microphone), fetched once for every model
+      - name: Recordings, fetched once for every model
         run: |
-          pip install -q pyarrow soundfile numpy
+          pip install -q pyarrow soundfile numpy scipy
           mkdir -p data raw
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/test0.parquet \
-            "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-0000${{ inputs.shard || '0' }}-of-00003.parquet"
-          python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" 3
+          shard="${{ inputs.shard || '0' }}"
+          if [ "${{ inputs.dataset || 'ami' }}" = "callhome" ]; then
+            url="https://huggingface.co/datasets/diarizers-community/callhome/resolve/main/eng/data-0000${shard}-of-00005.parquet"; prefix=call
+          else
+            url="https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-0000${shard}-of-00003.parquet"; prefix=ami
+          fi
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/test0.parquet "$url"
+          python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" "${{ inputs.count || '3' }}" "$prefix"
           ls -l data
       - uses: actions/upload-artifact@v4
         with:
@@ -92,7 +103,7 @@ jobs:
         run: |
           dest=$(mktemp -d)
           {
-            echo "# Speaker label benchmark (3 AMI test meetings from test file ${{ inputs.shard || '0' }}, one distant microphone; DER with 0.25 s collar)"
+            echo "# Speaker label benchmark (${{ inputs.count || '3' }} ${{ inputs.dataset || 'ami' }} recordings from file ${{ inputs.shard || '0' }}; DER with 0.25 s collar)"
             echo; echo "| Model | Threshold | DER | Speakers found | True | Time |"; echo "|---|---|---|---|---|---|"
             cat parts/*/r.tsv | sort -t$'\t' -k1,1 -k2,2 | awk -F'\t' '{print "| "$1" | "$2" | "$3"% | "$4" | "$5" | "$6"s |"}'
           } > "$dest/bench.md"
