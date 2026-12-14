@@ -42,20 +42,31 @@ found, truth, secs = [], [], 0.0
 for m in meetings:
     ref = load_rttm(f"{data}/{m}.rttm")
     n = len(ref.labels())
-    cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-        segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=seg), num_threads=4),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=emb, num_threads=4),
-        clustering=sherpa_onnx.FastClusteringConfig(
-            num_clusters=n if th == "known" else -1, threshold=0.5 if th == "known" else float(th)),
-        min_duration_on=0.3, min_duration_off=0.5,
-    )
-    sd = sherpa_onnx.OfflineSpeakerDiarization(cfg)
+    def run(clusters, threshold):
+        cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+            segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=seg), num_threads=4),
+            embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=emb, num_threads=4),
+            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=clusters, threshold=threshold),
+            min_duration_on=0.3, min_duration_off=0.5,
+        )
+        sd = sherpa_onnx.OfflineSpeakerDiarization(cfg)
+        assert sr == sd.sample_rate, sr
+        return sd.process(audio).sort_by_start_time()
     audio, sr = sf.read(f"{data}/{m}.wav", dtype="float32", always_2d=True)
     audio = gain(audio.mean(axis=1))
-    assert sr == sd.sample_rate, sr
     t0 = time.time()
-    res = sd.process(audio).sort_by_start_time()
+    if th == "known":
+        res = run(n, 0.5)
+    elif th.startswith("auto"):
+        # The app's two passes: strict first (keeps 2 or 3 people apart), looser again when that
+        # finds more than MOST people, as a far-off phone in a meeting does. auto:STRICT:LOOSE:MOST
+        _, strict, loose, most = (th.split(":") + ["0.9", "1.1", "4"])[:4] if ":" in th else ("auto", "0.9", "1.1", "4")
+        res = run(-1, float(strict))
+        if len({r.speaker for r in res}) > int(most):
+            res = run(-1, float(loose))
+    else:
+        res = run(-1, float(th))
     secs += time.time() - t0
     hyp = Annotation()
     for r in res:

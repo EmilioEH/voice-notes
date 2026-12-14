@@ -2,11 +2,9 @@ name: Speaker label benchmark
 
 # Compares speaker embedding models for the "Speaker labels" step on real English meetings (AMI
 # corpus test set, one distant microphone) with the same sherpa-onnx pipeline the app runs, across clustering
-# thresholds. Runs on branches named bench-*, or by hand. Results go to the job summary and to
+# thresholds. Runs by hand (workflow_dispatch). Results go to the job summary and to
 # results/<branch> as bench.md.
 on:
-  push:
-    branches: ["bench-*"]
   workflow_dispatch:
     inputs:
       dataset:
