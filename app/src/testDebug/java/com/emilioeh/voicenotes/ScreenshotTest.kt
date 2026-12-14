@@ -95,44 +95,46 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-night") fun homeCoverDark() { seedMeeting(app); screen("home-cover-dark") }
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun homeUnfoldedLight() { seedMeeting(app); screen("home-unfolded-light") }
 
-    /** Work › Clients with a recording and a page in Clients, and a meeting on home. Returns Clients' id. */
-    private fun seedFolders(): String {
-        seedMeeting(app)
-        app.folders.folders.value.forEach { app.folders.delete(it.id) }
-        app.reads.reads.value.forEach { app.reads.delete(it.id) }
-        val work = app.folders.create("Work")
-        app.folders.create("Ideas")
-        val clients = app.folders.create("Clients", work.id)
-        val client = app.store.create("Call with Northwind", "recorded", "wav")
-        app.store.save(client.copy(durationMs = 95_000L))
-        app.store.setFolder(listOf(client.id), clients.id)
-        val read = kotlinx.coroutines.runBlocking { app.reads.addText("Pricing notes for Northwind. They want the yearly plan.", "Northwind pricing notes") }
-        app.reads.setFolder(read.id, clients.id)
+    /**
+     * Work › Clients with a recording and a page in Clients, and Ideas, on [a]'s own app (the test's
+     * application object can be a different copy from the one the screen uses). Returns Clients' id.
+     */
+    private fun seedFolders(a: VoiceNotesApp): String {
+        seedMeeting(a)
+        a.folders.folders.value.forEach { a.folders.delete(it.id) }
+        a.reads.reads.value.forEach { a.reads.delete(it.id) }
+        val work = a.folders.create("Work")
+        a.folders.create("Ideas")
+        val clients = a.folders.create("Clients", work.id)
+        val client = a.store.create("Call with Northwind", "recorded", "wav")
+        a.store.save(client.copy(durationMs = 95_000L))
+        a.store.setFolder(listOf(client.id), clients.id)
+        val read = kotlinx.coroutines.runBlocking { a.reads.addText("Pricing notes for Northwind. They want the yearly plan.", "Northwind pricing notes") }
+        a.reads.setFolder(read.id, clients.id)
         return clients.id
     }
 
-    @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() {
-        seedFolders()
-        check(app.folders.folders.value.size == 3) { "folders after seeding: ${app.folders.folders.value}" }
+    /** Seeds folders in the running app, optionally opens [inside] Clients, and takes the picture. */
+    private fun folderScreen(name: String, inside: Boolean) {
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
-            compose.mainClock.advanceTimeBy(1_500)
+            compose.mainClock.advanceTimeBy(500)
             s.onActivity { a ->
-                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
-                error("FOLDERS-DEBUG same=${app === vm.core} app=${System.identityHashCode(app)} vmcore=${System.identityHashCode(vm.core)} folders=${vm.core.folders.folders.value.map { it.name }} reads=${vm.core.reads.reads.value.map { it.title + "@" + it.folderId }} stack=${vm.stack.value}")
+                val clients = seedFolders(a.application as VoiceNotesApp)
+                if (inside) androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openFolder(clients)
             }
-            compose.onRoot().captureRoboImage("$OUT/folders-home-cover-light.png")
-            compose.onNodeWithText("Work").assertExists()
+            compose.mainClock.advanceTimeBy(1_500)
+            compose.onRoot().captureRoboImage("$OUT/$name.png")
+            if (inside) {
+                compose.onNodeWithText("Northwind pricing notes").assertExists()
+                compose.onNodeWithText("Clients").assertExists()
+            } else {
+                compose.onNodeWithText("Work").assertExists()
+            }
         }
     }
 
-    @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() {
-        val clients = seedFolders()
-        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
-            s.onActivity { a -> androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openFolder(clients) }
-            compose.mainClock.advanceTimeBy(1_500)
-            compose.onRoot().captureRoboImage("$OUT/folders-inside-cover-dark.png")
-        }
-    }
+    @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() = folderScreen("folders-home-cover-light", inside = false)
+    @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() = folderScreen("folders-inside-cover-dark", inside = true)
 
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
         val rec = seedMeeting(app)
