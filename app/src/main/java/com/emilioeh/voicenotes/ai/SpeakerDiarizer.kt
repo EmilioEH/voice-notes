@@ -50,7 +50,7 @@ class SpeakerDiarizer {
             }
         }
         AudioLevel.even(samples)
-        val config = OfflineSpeakerDiarizationConfig(
+        fun config(threshold: Float) = OfflineSpeakerDiarizationConfig(
             segmentation = OfflineSpeakerSegmentationModelConfig(
                 pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(File(dir, segmentationFile).absolutePath),
                 numThreads = threads,
@@ -61,22 +61,28 @@ class SpeakerDiarizer {
             ),
             clustering = FastClusteringConfig(
                 numClusters = if (speakers > 0) speakers else -1,
-                threshold = THRESHOLD,
+                threshold = threshold,
             ),
             minDurationOn = 0.3f,
             minDurationOff = 0.5f,
         )
-        val sd = OfflineSpeakerDiarization(null, config)
-        try {
-            val result = sd.processWithCallback(samples, { done, total, _ ->
-                if (total > 0) onProgress(done.toFloat() / total)
-                0
-            })
-            return result.map { Triple((it.start * 1000).toLong(), (it.end * 1000).toLong(), it.speaker) }
-                .sortedBy { it.first }
-        } finally {
-            sd.release()
+        fun pass(threshold: Float, from: Float, to: Float): List<Triple<Long, Long, Int>> {
+            val sd = OfflineSpeakerDiarization(null, config(threshold))
+            try {
+                val result = sd.processWithCallback(samples, { done, total, _ ->
+                    if (total > 0) onProgress(from + (to - from) * done.toFloat() / total)
+                    0
+                })
+                return result.map { Triple((it.start * 1000).toLong(), (it.end * 1000).toLong(), it.speaker) }
+                    .sortedBy { it.first }
+            } finally {
+                sd.release()
+            }
         }
+        if (speakers > 0) return pass(STRICT, 0f, 1f)
+        val first = pass(STRICT, 0f, 0.6f)
+        if (first.map { it.third }.toSet().size <= MOST_FOR_STRICT) return first
+        return pass(LOOSE, 0.6f, 1f)
     }
 
     companion object {
@@ -87,10 +93,15 @@ class SpeakerDiarizer {
             return minOf(16000L * 60 * 180, (free * 0.5 / 4).toLong())
         }
         /**
-         * Higher means fewer speakers when the count is left to the model. 1.1 was best for the
-         * English CAM++ model on AMI meetings recorded by one distant microphone (.github/bench):
-         * about 17 to 20% of talk time wrong, against 73% at the old 0.5, which split 4 people into ~100.
+         * Higher means fewer speakers when the count is left to the model. Two passes, from the
+         * English CAM++ model's benchmark (.github/bench): 0.9 keeps 2 or 3 people apart in clear
+         * recordings (VoxConverse: every count right), but a phone far off in a meeting splits 4
+         * people into 10 or more at 0.9, so when the first pass finds more than [MOST_FOR_STRICT]
+         * people it runs again at 1.1 (AMI meetings: about 17 to 20% of talk time wrong, against
+         * 73% at the old 0.5).
          */
-        const val THRESHOLD = 1.1f
+        const val STRICT = 0.9f
+        const val LOOSE = 1.1f
+        const val MOST_FOR_STRICT = 4
     }
 }
