@@ -122,7 +122,7 @@ class ScreenshotTest {
     }
 
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
-        seedMeeting(app)
+        val rec = seedMeeting(app)
         screen(
             "note-cover-light",
             Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_RECORDING)
