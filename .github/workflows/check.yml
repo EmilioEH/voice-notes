@@ -1,7 +1,9 @@
 name: Quick code check
 
-# On branches other than main: compile the app's code and resources only (no native build,
-# no release), to catch mistakes in a few minutes before merging.
+# On branches other than main, in a few minutes and without an emulator: compile the release code,
+# then run the fast checks (src/testDebug), which draw the main screens and the widget with
+# Robolectric. The pictures are printed in the job log and kept as an artifact.
+# The full emulator run (e2e.yml) runs once, right before a test build.
 on:
   push:
     branches-ignore: [main]
@@ -28,3 +30,21 @@ jobs:
             "https://huggingface.co/csukuangfj2/sherpa-onnx-libs/resolve/main/android/aar/sherpa-onnx-2.0.4.aar"
       - name: Compile
         run: ./gradlew --no-daemon :app:compileReleaseKotlin :app:processReleaseResources
+      - name: Fast checks (screens and widget, no emulator)
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: app/build/outputs/roborazzi/
+          if-no-files-found: warn
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in app/build/outputs/roborazzi/*.png; do
+            [ -f "$f" ] || continue
+            echo "==PNG-BEGIN $(basename "$f")"
+            base64 -w 120 "$f"
+            echo "==PNG-END"
+          done

@@ -16,6 +16,7 @@ import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.work.QuickRecordActivity
+import com.emilioeh.voicenotes.work.RecorderUiState
 import com.emilioeh.voicenotes.work.RecordingService
 
 /**
@@ -54,8 +55,7 @@ class RecordWidget : AppWidgetProvider() {
             )
         }
 
-        internal fun smallViews(ctx: Context): RemoteViews {
-            val s = RecordingService.state.value
+        internal fun smallViews(ctx: Context, s: RecorderUiState = RecordingService.state.value): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget_record_small)
             button(ctx, v, s.active)
             v.setInt(R.id.widget_ring, "setBackgroundResource", if (s.active) R.drawable.widget_bg_small_recording else R.drawable.widget_bg_small)
@@ -77,9 +77,8 @@ class RecordWidget : AppWidgetProvider() {
             }
         }
 
-        internal fun wideViews(ctx: Context): RemoteViews {
+        internal fun wideViews(ctx: Context, s: RecorderUiState = RecordingService.state.value): RemoteViews {
             val app = VoiceNotesApp.instance
-            val s = RecordingService.state.value
             val v = RemoteViews(ctx.packageName, R.layout.widget_record)
             button(ctx, v, s.active)
             v.setInt(R.id.widget_root, "setBackgroundResource", if (s.active) R.drawable.widget_bg_recording else R.drawable.widget_bg)

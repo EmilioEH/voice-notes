@@ -77,6 +77,16 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests {
+            // Fast checks on the build server (src/testDebug): Robolectric draws the screens and widget.
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("roborazzi.test.record", "true")
+                it.maxHeapSize = "3g"
+            }
+        }
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = false
@@ -120,6 +130,15 @@ dependencies {
 
     // sherpa-onnx runs Parakeet. CI downloads the library (see .github/workflows/build.yml).
     implementation(files("libs/sherpa-onnx.aar"))
+
+    // Fast checks (debug only): draw the screens and the widget on the build server, no emulator.
+    testImplementation("junit:junit:4.13.2")
+    testDebugImplementation(composeBom)
+    testDebugImplementation("androidx.compose.ui:ui-test-junit4")
+    testDebugImplementation("androidx.test:core-ktx:1.6.1")
+    testDebugImplementation("org.robolectric:robolectric:4.18.1")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testDebugImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
 
     // End-to-end tests on an emulator (see .github/workflows/e2e.yml).
     androidTestImplementation(composeBom)
