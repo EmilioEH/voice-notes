@@ -96,8 +96,8 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun homeUnfoldedLight() { seedMeeting(app); screen("home-unfolded-light") }
 
     /**
-     * Work › Clients with a recording and a page in Clients, and Ideas, on [a]'s own app (the test's
-     * application object can be a different copy from the one the screen uses). Returns Clients' id.
+     * Work › Clients with a recording and a page in Clients, and Ideas, on [a], the app object the screen's view model holds (under Robolectric
+     * the test's application object can be a different copy). Returns Clients' id.
      */
     private fun seedFolders(a: VoiceNotesApp): String {
         seedMeeting(a)
@@ -119,8 +119,9 @@ class ScreenshotTest {
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
             compose.mainClock.advanceTimeBy(500)
             s.onActivity { a ->
-                val clients = seedFolders(a.application as VoiceNotesApp)
-                if (inside) androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openFolder(clients)
+                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                val clients = seedFolders(vm.core)
+                if (inside) vm.openFolder(clients)
             }
             compose.mainClock.advanceTimeBy(1_500)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
