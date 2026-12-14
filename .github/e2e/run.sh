@@ -39,14 +39,25 @@ for t in $TESTS; do
     done
   fi
   start=$(date +%s)
-  timeout "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
+  # Live view in the job log: the test's own steps, crashes, and every minute what's using the CPU,
+  # so a test that gets stuck still shows where.
+  timeout -k 10 "${E2E_TEST_TIMEOUT:-2400}" adb logcat -v time VoiceNotesE2E:V AndroidRuntime:E TestRunner:I ActivityManager:W Choreographer:I *:S &
+  live=$!
+  ( while sleep 60; do echo "--- top at +$(( $(date +%s) - start ))s"; timeout -k 5 20 adb shell top -b -n 1 -m 6 2>&1 | tail -8; done ) &
+  watch=$!
+  timeout -k 15 "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
   secs=$(( $(date +%s) - start ))
-  adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
+  kill $watch $live 2>/dev/null; wait $live 2>/dev/null
+  timeout -k 5 120 adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
   # A test that ran out of time: note where the app's main thread was.
   if [ "$secs" -ge "${E2E_TEST_TIMEOUT:-2400}" ]; then
-    pid=$(adb shell pidof $PKG | tr -d '\r')
-    [ -n "$pid" ] && adb shell "kill -3 $pid" && sleep 5 && adb shell "cat /data/anr/traces.txt 2>/dev/null || ls /data/anr" > "$OUT/logcat/$name-threads.txt" 2>&1
-    adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
+    pid=$(timeout -k 5 20 adb shell pidof $PKG | tr -d '\r')
+    [ -n "$pid" ] && timeout -k 5 20 adb shell "kill -3 $pid" && sleep 5
+    # The emulator image allows root, which can read the thread dump.
+    timeout -k 5 30 adb root; sleep 4; timeout -k 5 30 adb wait-for-device
+    timeout -k 5 30 adb shell 'cat $(ls -t /data/anr/trace_* | head -1)' > "$OUT/logcat/$name-threads.txt" 2>&1
+    echo "--- main thread when it ran out of time"; grep -A40 '^"main"' "$OUT/logcat/$name-threads.txt" | head -60
+    timeout -k 5 120 adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
   fi
   cat "$OUT/logs/$name.txt"
   if grep -q "^OK (1 test)" "$OUT/logs/$name.txt"; then
