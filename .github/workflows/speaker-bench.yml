@@ -13,7 +13,24 @@ permissions:
   contents: write
 
 jobs:
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Meetings (AMI test set), fetched once for every model
+        run: |
+          mkdir -p data
+          for m in ES2004a IS1009a TS3003a; do
+            curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 -o data/$m.wav "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/$m/audio/$m.Mix-Headset.wav"
+            curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 -o data/$m.rttm "https://raw.githubusercontent.com/pyannote/AMI-diarization-setup/main/only_words/rttms/test/$m.rttm"
+          done
+          ls -l data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: meetings
+          path: data/
+
   bench:
+    needs: data
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -38,14 +55,10 @@ jobs:
           curl -fsSL --retry 4 -o m/seg.onnx https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx
           curl -fsSL --retry 4 -o m/emb.onnx "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/${{ matrix.embedding }}"
           ls -l m
-      - name: Meetings (AMI test set)
-        run: |
-          mkdir -p data
-          for m in ES2004a IS1009a TS3003a; do
-            curl -fsSL --retry 4 -o data/$m.wav "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/$m/audio/$m.Mix-Headset.wav"
-            curl -fsSL --retry 4 -o data/$m.rttm "https://raw.githubusercontent.com/pyannote/AMI-diarization-setup/main/only_words/rttms/test/$m.rttm"
-          done
-          python3 -c "import soundfile as sf,glob; [print(f, sf.info(f).samplerate, round(sf.info(f).duration)) for f in sorted(glob.glob('data/*.wav'))]"
+      - uses: actions/download-artifact@v4
+        with:
+          name: meetings
+          path: data
       - name: Run
         run: |
           mkdir -p out
@@ -66,6 +79,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: parts
+          pattern: bench-*
       - name: Publish to results/${{ github.ref_name }}
         run: |
           dest=$(mktemp -d)
