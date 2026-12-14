@@ -85,13 +85,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val fetching: StateFlow<Boolean> = _fetching.asStateFlow()
 
     /** A link or text shared from another app (for example Chrome): save it as a page to listen to. */
-    fun importShared(text: String, subject: String?) {
+    fun importShared(text: String, subject: String?, folderId: String? = null) {
         viewModelScope.launch {
             _fetching.value = true
             message("Getting the page ready to listen…")
             val r = runCatching { withContext(Dispatchers.IO) { core.reads.addFromShare(text, subject) } }
             _fetching.value = false
-            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Focus(read.id)) }
+            r.onSuccess { read -> openNew(read.id, folderId) }
                 .onFailure {
                     android.util.Log.w("VoiceNotesListen", "shared link failed", it)
                     message(it.message ?: "Couldn't open that page.")
@@ -100,19 +100,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A link pasted from the add menu. */
-    fun importLink(link: String) {
+    fun importLink(link: String, folderId: String? = null) {
         val url = Regex("https?://\\S+").find(link)?.value ?: Regex("^[\\w-]+(\\.[\\w-]+)+(/\\S*)?$").find(link.trim())?.let { "https://" + it.value }
         if (url == null) { message("That doesn't look like a link. Try Paste text instead."); return }
-        importShared(url, null)
+        importShared(url, null, folderId)
     }
 
     /** Text pasted from the add menu: save it to listen to. */
-    fun importText(text: String, title: String?) {
+    fun importText(text: String, title: String?, folderId: String? = null) {
         viewModelScope.launch {
             val r = runCatching { core.reads.addText(text, title) }
-            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Focus(read.id)) }
+            r.onSuccess { read -> openNew(read.id, folderId) }
                 .onFailure { message(it.message ?: "Couldn't save that text.") }
         }
+    }
+
+    /** Something new to listen to: file it in [folderId] (if it still exists) and open the player, with back going to that folder. */
+    private fun openNew(readId: String, folderId: String?) {
+        val folder = core.folders.get(folderId)
+        if (folder != null) core.reads.setFolder(readId, folder.id)
+        _stack.value = folderStack(folder?.id) + Screen.Focus(readId)
+    }
+
+    /** Home, then each folder down to [folderId]. */
+    private fun folderStack(folderId: String?): List<Screen> = listOf(Screen.Home) + core.folders.path(folderId).map { Screen.FolderView(it.id) }
+
+    /** Goes to a folder (or home for null), with back going up one level at a time. */
+    fun openFolder(folderId: String?) {
+        _stack.value = folderStack(folderId)
+    }
+
+    fun moveReadToFolder(readId: String, folderId: String?) {
+        core.reads.setFolder(readId, folderId)
+        val name = core.folders.get(folderId)?.name
+        _snack.tryEmit(if (name != null) "Moved to $name" else "Moved to Home")
     }
 
     fun deleteRead(id: String) {
@@ -123,13 +144,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** A PDF or EPUB file picked or shared: save it to listen to. */
-    fun importDocument(uri: Uri) {
+    fun importDocument(uri: Uri, folderId: String? = null) {
         viewModelScope.launch {
             _fetching.value = true
             message("Getting the file ready to listen…")
             val r = runCatching { core.reads.addDocument(uri) }
             _fetching.value = false
-            r.onSuccess { read -> _stack.value = listOf(Screen.Home, Screen.Focus(read.id)) }
+            r.onSuccess { read -> openNew(read.id, folderId) }
                 .onFailure {
                     android.util.Log.w("VoiceNotesListen", "file failed", it)
                     message(it.message ?: "Couldn't open that file.")
@@ -179,17 +200,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- folders ----
 
-    fun createFolder(name: String): String = core.folders.create(name).id
+    fun createFolder(name: String, parentId: String? = null): String = core.folders.create(name, parentId).id
 
     fun renameFolder(id: String, name: String) {
         core.folders.rename(id, name)
         core.store.recordings.value.filter { it.folderId == id }.forEach { core.mirror.changed(it.id) }
     }
 
+    /** Deletes the folder; what's in it (recordings, things to listen to and folders) moves up a level. */
     fun deleteFolder(id: String) {
+        val parent = core.folders.get(id)?.parentId
         val ids = core.store.recordings.value.filter { it.folderId == id }.map { it.id }
         core.folders.delete(id)
-        core.store.setFolder(ids, null)
+        core.store.setFolder(ids, parent)
+        core.reads.reads.value.filter { it.folderId == id }.forEach { core.reads.setFolder(it.id, parent) }
         _stack.value = _stack.value.filterNot { it is Screen.FolderView && it.id == id }.ifEmpty { listOf(Screen.Home) }
     }
 
@@ -215,7 +239,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun moveToFolder(recordingId: String, folderId: String?) {
         core.store.setFolder(listOf(recordingId), folderId)
         val name = core.folders.get(folderId)?.name
-        _snack.tryEmit(if (name != null) "Moved to $name" else "Moved out of the folder")
+        _snack.tryEmit(if (name != null) "Moved to $name" else "Moved to Home")
     }
 
     fun deleteRecording(id: String) {

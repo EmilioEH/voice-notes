@@ -49,6 +49,8 @@ data class Read(
     /** Sentences in total, once it has been opened for listening. */
     val sentences: Int = 0,
     val moments: List<Moment> = emptyList(),
+    /** The folder it's kept in, or null for home. */
+    val folderId: String? = null,
 ) {
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }
     /** About how long it reads, at a narrator's 150 words a minute. */
@@ -57,6 +59,7 @@ data class Read(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("url", url).put("title", title).put("site", site).put("createdAt", createdAt)
         .put("position", position).put("sentences", sentences)
+        .apply { if (folderId != null) put("folder", folderId) }
         .apply { if (moments.isNotEmpty()) put("moments", JSONArray().apply { moments.forEach { put(it.toJson()) } }) }
         .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
@@ -69,6 +72,7 @@ data class Read(
                 blocks = (0 until arr.length()).map { arr.getJSONObject(it).let { b -> Block(b.getString("t"), b.optBoolean("h"), b.optInt("p")) } },
                 position = o.optInt("position"), sentences = o.optInt("sentences"),
                 moments = o.optJSONArray("moments")?.let { m -> (0 until m.length()).map { Moment.fromJson(m.getJSONObject(it)) } }.orEmpty(),
+                folderId = o.optString("folder").ifBlank { null },
             )
         }
     }
@@ -106,6 +110,12 @@ class ReadStore(context: Context) {
         val r = get(id) ?: return
         if (r.position == sentence && r.sentences == total) return
         save(r.copy(position = sentence, sentences = total))
+    }
+
+    /** Moves it into a folder, or to home when [folderId] is null. */
+    fun setFolder(id: String, folderId: String?) {
+        val r = get(id) ?: return
+        if (r.folderId != folderId) save(r.copy(folderId = folderId))
     }
 
     fun delete(id: String) {
