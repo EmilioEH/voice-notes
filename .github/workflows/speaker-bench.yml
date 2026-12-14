@@ -1,0 +1,76 @@
+name: Speaker label benchmark
+
+# Compares speaker embedding models for the "Speaker labels" step on real English meetings (AMI
+# corpus test set, headset mix) with the same sherpa-onnx pipeline the app runs, across clustering
+# thresholds. Runs on branches named bench-*, or by hand. Results go to the job summary and to
+# results/<branch> as bench.md.
+on:
+  push:
+    branches: ["bench-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        embedding:
+          - 3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
+          - 3dspeaker_speech_eres2net_sv_en_voxceleb_16k.onnx
+          - 3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx
+          - nemo_en_titanet_small.onnx
+          - wespeaker_en_voxceleb_resnet34_LM.onnx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -q sherpa-onnx soundfile numpy pyannote.metrics
+      - name: Models
+        run: |
+          mkdir -p m
+          curl -fsSL --retry 4 -o m/seg.onnx https://huggingface.co/csukuangfj/sherpa-onnx-pyannote-segmentation-3-0/resolve/main/model.onnx
+          curl -fsSL --retry 4 -o m/emb.onnx "https://huggingface.co/csukuangfj/speaker-embedding-models/resolve/main/${{ matrix.embedding }}"
+          ls -l m
+      - name: Meetings (AMI test set)
+        run: |
+          mkdir -p data
+          for m in ES2004a IS1009a TS3003a; do
+            curl -fsSL --retry 4 -o data/$m.wav "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/$m/audio/$m.Mix-Headset.wav"
+            curl -fsSL --retry 4 -o data/$m.rttm "https://raw.githubusercontent.com/pyannote/AMI-diarization-setup/main/only_words/rttms/test/$m.rttm"
+          done
+          python3 -c "import soundfile as sf,glob; [print(f, sf.info(f).samplerate, round(sf.info(f).duration)) for f in sorted(glob.glob('data/*.wav'))]"
+      - name: Run
+        run: |
+          mkdir -p out
+          python -I .github/bench/speakers.py "$PWD/m/emb.onnx" "$PWD/m/seg.onnx" "$PWD/data" "$PWD/out/r.md" 0.3 0.4 0.5 0.6 0.7 0.8 0.9
+          sed -i "s|### emb.onnx|### ${{ matrix.embedding }}|" out/r.md
+          cat out/r.md >> "$GITHUB_STEP_SUMMARY"
+          cat out/r.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ strategy.job-index }}
+          path: out/r.md
+
+  publish:
+    needs: bench
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: Publish to results/${{ github.ref_name }}
+        run: |
+          dest=$(mktemp -d)
+          { echo "# Speaker label benchmark (AMI test: ES2004a, IS1009a, TS3003a; DER with 0.25 s collar)"; echo; for f in parts/*/r.md; do cat "$f"; echo; done; } > "$dest/bench.md"
+          cat "$dest/bench.md" >> "$GITHUB_STEP_SUMMARY"
+          cd "$dest" && git init -q -b results && git add -A
+          git -c user.name="bench" -c user.email="bench@users.noreply.github.com" commit -qm "Speaker benchmark for ${{ github.ref_name }} [skip ci]"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "results:refs/heads/results/${{ github.ref_name }}"
