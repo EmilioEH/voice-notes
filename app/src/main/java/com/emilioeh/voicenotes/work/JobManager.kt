@@ -424,8 +424,12 @@ class JobManager(private val context: Context) {
         val app = VoiceNotesApp.instance
         val final = app.store.transcript(id) ?: return null
         val voices = com.emilioeh.voicenotes.data.Voiceprints.byFinalSpeaker(final, out.turns, out.voices)
+        val hadVoices = app.store.voices(id).isNotEmpty()
         app.store.saveVoices(id, voices)
         val names = app.store.speakerNames(id)
+        // Names given before this recording had voices (an older recording, or named before its
+        // speakers were found again) haven't taught a voice yet: they do now, once.
+        if (!hadVoices) names.forEach { (k, name) -> voices[k]?.let { app.voiceprints.learn(name, it) } }
         val found = com.emilioeh.voicenotes.data.Voiceprints.Match.names(app.voiceprints.all(), voices, names)
         if (found.isEmpty()) return null
         app.store.saveSpeakerNames(id, names + found)

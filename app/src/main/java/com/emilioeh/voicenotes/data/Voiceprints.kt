@@ -71,27 +71,42 @@ class Voiceprints(private val file: File) {
     }
 
     object Match {
-        /** Same person across recordings: closer than this. */
-        const val SAME_PERSON = 0.45f
+        /**
+         * Same person across recordings: closer than this. Another room, another phone position or
+         * a call moves the same voice a fair way, so this is looser than [SpeakerTidy.SAME_VOICE].
+         */
+        const val SAME_PERSON = 0.55f
+        /** Close enough to ask "Is Speaker 1 Emilio?" instead of naming them outright. */
+        const val MAYBE_PERSON = 0.72f
         /** And this much closer than anyone else, so two similar voices aren't mixed up. */
         const val MARGIN = 0.08f
 
-        fun best(people: List<Person>, voice: FloatArray): String? {
+        fun best(people: List<Person>, voice: FloatArray, within: Float = SAME_PERSON): String? {
             val ranked = people.map { it to SpeakerTidy.distance(it.voice, voice) }.sortedBy { it.second }
             val first = ranked.firstOrNull() ?: return null
-            if (first.second >= SAME_PERSON) return null
+            if (first.second >= within) return null
             val second = ranked.getOrNull(1)?.second ?: Float.MAX_VALUE
             return if (second - first.second >= MARGIN) first.first.name else null
         }
 
         /**
+         * Speakers whose voice is close to a remembered person, but not close enough to name them
+         * outright: the user gets asked. One name per speaker, names already used are skipped.
+         */
+        fun maybe(people: List<Person>, voices: Map<Int, FloatArray>, named: Map<Int, String>): Map<Int, String> =
+            pick(people, voices, named, MAYBE_PERSON)
+
+        /**
          * Names for the unnamed speakers of one recording. Each name goes to at most one speaker,
          * the closest, and names already used in the recording aren't given again.
          */
-        fun names(people: List<Person>, voices: Map<Int, FloatArray>, named: Map<Int, String>): Map<Int, String> {
+        fun names(people: List<Person>, voices: Map<Int, FloatArray>, named: Map<Int, String>): Map<Int, String> =
+            pick(people, voices, named, SAME_PERSON)
+
+        private fun pick(people: List<Person>, voices: Map<Int, FloatArray>, named: Map<Int, String>, within: Float): Map<Int, String> {
             val taken = named.values.map { it.lowercase() }.toMutableSet()
             val candidates = voices.filterKeys { it !in named }.mapNotNull { (k, v) ->
-                val name = best(people, v) ?: return@mapNotNull null
+                val name = best(people, v, within) ?: return@mapNotNull null
                 val d = SpeakerTidy.distance(people.first { it.name == name }.voice, v)
                 Triple(k, name, d)
             }.sortedBy { it.third }

@@ -674,7 +674,13 @@ private fun TranscriptSection(
         } else {
             if (!transcribing) {
                 val hints = remember(rec.id, version, transcript) {
-                    com.emilioeh.voicenotes.data.NameHints.suggest(transcript, names, vm.core.store.dismissedHints(rec.id))
+                    val no = vm.core.store.dismissedHints(rec.id)
+                    val byVoice = com.emilioeh.voicenotes.data.Voiceprints.Match
+                        .maybe(vm.core.voiceprints.all(), vm.core.store.voices(rec.id), names)
+                        .filter { (k, n) -> "$k:${n.lowercase()}" !in no }
+                        .map { (k, n) -> com.emilioeh.voicenotes.data.NameHints.Hint(k, n, "", byVoice = true) }
+                    byVoice + com.emilioeh.voicenotes.data.NameHints.suggest(transcript, names, no)
+                        .filter { h -> byVoice.none { it.speaker == h.speaker || it.name.equals(h.name, true) } }
                 }
                 hints.firstOrNull()?.let { h ->
                     NameHintCard(
@@ -710,7 +716,8 @@ private fun NameHintCard(hint: com.emilioeh.voicenotes.data.NameHints.Hint, curr
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Is $current ${hint.name}?", style = MaterialTheme.typography.titleMedium)
             Text(
-                "\u201C" + hint.quote.take(140) + (if (hint.quote.length > 140) "\u2026" else "") + "\u201D",
+                if (hint.byVoice) "Sounds like ${hint.name}'s voice from your earlier recordings."
+                else "\u201C" + hint.quote.take(140) + (if (hint.quote.length > 140) "\u2026" else "") + "\u201D",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )

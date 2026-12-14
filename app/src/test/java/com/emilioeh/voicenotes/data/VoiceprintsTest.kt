@@ -16,6 +16,13 @@ class VoiceprintsTest {
         assertNull(Voiceprints.Match.best(listOf(anthony, maria), floatArrayOf(0f, 0f, 1f)))
     }
 
+    @Test fun aSomewhatCloseVoiceIsAskedAboutNotNamed() {
+        // About 0.4 similar: too far to name outright, close enough to ask.
+        val v = floatArrayOf(0.4f, 0f, 0.92f)
+        assertNull(Voiceprints.Match.best(listOf(anthony), v))
+        assertEquals(mapOf(0 to "Anthony"), Voiceprints.Match.maybe(listOf(anthony), mapOf(0 to v), emptyMap()))
+    }
+
     @Test fun eachNameGoesToOneSpeakerAndNamedOnesAreLeftAlone() {
         val voices = mapOf(0 to floatArrayOf(0.9f, 0.1f, 0f), 1 to floatArrayOf(0.95f, 0.05f, 0f), 2 to floatArrayOf(0.1f, 1f, 0f))
         assertEquals(mapOf(1 to "Anthony"), Voiceprints.Match.names(listOf(anthony, maria), voices, mapOf(2 to "Maria")))

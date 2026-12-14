@@ -7,7 +7,8 @@ package com.emilioeh.voicenotes.data
  */
 object NameHints {
 
-    data class Hint(val speaker: Int, val name: String, val quote: String)
+    /** [byVoice]: the guess comes from a remembered voice, not from words, and [quote] is empty. */
+    data class Hint(val speaker: Int, val name: String, val quote: String, val byVoice: Boolean = false)
 
     private const val NAME = "([A-Z][a-z]+(?:[-'][A-Z][a-z]+)?)"
 
