@@ -145,6 +145,6 @@ class WidgetScreenshotTest {
         )
     }
 
-    @Test @Config(qualifiers = "notnight") fun widgetsLight() = widgets("widgets-light", dark = false)
-    @Test @Config(qualifiers = "night") fun widgetsDark() = widgets("widgets-dark", dark = true)
+    @Test @Config(qualifiers = "w420dp-notnight") fun widgetsLight() = widgets("widgets-light", dark = false)
+    @Test @Config(qualifiers = "w420dp-night") fun widgetsDark() = widgets("widgets-dark", dark = true)
 }
