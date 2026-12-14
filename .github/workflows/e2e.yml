@@ -1,7 +1,10 @@
 name: End-to-end tests (emulator)
 
 # Builds the app for an x86_64 emulator and runs the end-to-end flows in androidTest/e2e.
-# Runs on branches named e2e-*, or by hand from any branch.
+# Runs on branches named e2e-*, or by hand from any branch. This is the slow, full check: it runs
+# once, right before a test build goes out (set test_build to start that build when it passes).
+# Everyday checks run without an emulator in check.yml.
+# The emulator starts from a saved snapshot (kept in the Actions cache), so it skips a cold boot.
 on:
   push:
     branches: ["e2e-*"]
@@ -15,9 +18,15 @@ on:
         description: "Seconds each test may run before it's stopped (default 2400)."
         required: false
         default: ""
+      test_build:
+        description: "If every test passes, start the test build (a pre-release) from this branch."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -72,6 +81,34 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # A booted emulator saved as a snapshot, so later runs start in seconds instead of minutes.
+      - name: Emulator snapshot cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-34-google_apis-x86_64-pixel_7-6G-v1
+
+      - name: Make the emulator snapshot (first run only)
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          emulator-boot-timeout: 900
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none
+          disable-animations: false
+          script: echo "Saved the emulator snapshot for later runs."
+
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -87,7 +124,8 @@ jobs:
           heap-size: 512M
           disk-size: 6G
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           script: bash .github/e2e/run.sh
 
@@ -115,3 +153,15 @@ jobs:
         with:
           name: e2e-results
           path: e2e-results
+
+      - name: Start the test build
+        if: success() && github.event.inputs.test_build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          fails=$(cat e2e-results/failures.txt 2>/dev/null || echo missing)
+          if [ "$fails" != "0" ]; then
+            echo "::warning::Not starting the test build: $fails test(s) failed or no results."
+            exit 0
+          fi
+          gh workflow run build.yml --repo "${{ github.repository }}" --ref "${{ github.ref_name }}"
