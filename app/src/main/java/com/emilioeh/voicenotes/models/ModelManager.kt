@@ -57,9 +57,30 @@ class ModelManager(private val context: Context, private val settings: Settings)
     private val _downloads = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
     val downloads: StateFlow<Map<String, DownloadProgress>> = _downloads.asStateFlow()
 
+    /** Set after the first look at the disk, so later changes count as new downloads. */
+    private var started = false
+
     init {
         refreshInstalled()
+        started = true
         if (activeDownloads().isNotEmpty()) startPolling()
+        upgradeSpeakerModel()
+    }
+
+    /**
+     * Speaker labels moved from a Mandarin voice model to an English one. Phones that had the old
+     * one get the new file on their own (a small download), and the old file goes once it's here.
+     */
+    private fun upgradeSpeakerModel() {
+        val m = byId(ModelCatalog.SPEAKER_ID) ?: return
+        val old = File(dir(m), ModelCatalog.OLD_SPEAKER_EMBEDDING)
+        if (m.id in _installed.value) {
+            old.delete()
+            return
+        }
+        if (File(dir(m), m.file).exists() && old.exists() && m.id !in activeModelIds()) {
+            runCatching { download(m) }
+        }
     }
 
     /** Folder that holds a model's files. */
@@ -106,9 +127,21 @@ class ModelManager(private val context: Context, private val settings: Settings)
 
     private fun refreshInstalled() {
         val active = activeModelIds()
-        _installed.value = _models.value
+        val before = _installed.value
+        val now = _models.value
             .filter { m -> m.id !in active && m.allFiles.all { target(m, it).exists() } }
             .map { it.id }.toSet()
+        _installed.value = now
+        if (!started) return
+        // Parakeet v2 is the better model for English: once it's downloaded it takes over from v3,
+        // unless another model was picked by hand.
+        val v2 = ModelCatalog.ENGLISH_SPEECH_ID
+        if (v2 in now && v2 !in before && settings.current.whisperModelId in setOf(null, ModelCatalog.MULTILINGUAL_SPEECH_ID)) {
+            byId(v2)?.let { select(it) }
+        }
+        if (ModelCatalog.SPEAKER_ID in now && ModelCatalog.SPEAKER_ID !in before) {
+            byId(ModelCatalog.SPEAKER_ID)?.let { File(dir(it), ModelCatalog.OLD_SPEAKER_EMBEDDING).delete() }
+        }
     }
 
     // ---------- custom models from Hugging Face ----------

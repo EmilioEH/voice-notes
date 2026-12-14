@@ -339,9 +339,10 @@ class JobManager(private val context: Context) {
             }
 
             segmentsOut = labeled
-            app.store.saveTranscript(rec.id, labeled, model.name, langOut)
+            val kept = app.store.saveTranscript(rec.id, labeled, model.name, langOut)
             outcome = "finished"
             speakerNote?.let { _messages.tryEmit(it) }
+            keptNote(kept.edits, kept.names)?.let { _messages.tryEmit(it) }
             val more = job.auto && app.models.selected(ModelKind.LLM) != null
             if (more) {
                 queueSummaries(rec.id)
@@ -405,6 +406,14 @@ class JobManager(private val context: Context) {
         }
     }
 
+    /** A short line when a re-run kept the user's fixes or speaker names. */
+    private fun keptNote(edits: Boolean, names: Int): String? = when {
+        edits && names > 0 -> "Kept your fixes and speaker names"
+        edits -> "Kept your fixes to the transcript"
+        names > 0 -> "Kept your speaker names"
+        else -> null
+    }
+
     private fun runSpeakers(job: Job.Speakers, update: (JobProgress) -> Unit) {
         val app = VoiceNotesApp.instance
         val rec = app.store.get(job.recordingId) ?: return
@@ -436,10 +445,12 @@ class JobManager(private val context: Context) {
                 throw IllegalStateException(e.message)
             }
             if (cancelCurrent) throw CancelledException()
-            val labeled = com.emilioeh.voicenotes.data.Speakers.assign(segments, turns)
-            app.store.saveSpeakers(rec.id, labeled)
-            val n = com.emilioeh.voicenotes.data.Speakers.ids(labeled).size
-            _messages.tryEmit(if (n == 1) "Found 1 speaker" else "Found $n speakers")
+            val names = app.store.saveSpeakers(rec.id, turns)
+            val n = com.emilioeh.voicenotes.data.Speakers.ids(app.store.transcript(rec.id).orEmpty()).size
+            _messages.tryEmit(
+                (if (n == 1) "Found 1 speaker" else "Found $n speakers") +
+                    when (names) { 0 -> ""; 1 -> ", kept the name you gave"; else -> ", kept the $names names you gave" }
+            )
         } finally {
             pcm.delete()
         }

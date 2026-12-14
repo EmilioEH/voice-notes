@@ -763,7 +763,7 @@ private fun AdvancedSection(
         AlertDialog(
             onDismissRequest = { restoring = false },
             title = { Text("Go back to the original?") },
-            text = { Text("Your edits to this transcript will be thrown away.") },
+            text = { Text("Your fixes to this transcript will be thrown away. Speaker names stay.") },
             confirmButton = {
                 TextButton(onClick = { restoring = false; vm.restoreOriginalTranscript(rec.id) }) { Text("Go back") }
             },
@@ -810,7 +810,7 @@ private fun SpeakerTools(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "If you know, picking the number gives better labels. Names you gave are cleared.",
+                        "If you know, picking the number gives better labels. Names you gave stay with the voices they belong to.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

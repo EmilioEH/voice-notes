@@ -60,21 +60,27 @@ object Speakers {
      * in the order they first talk, so Speaker 1 is whoever speaks first.
      */
     fun assign(segments: List<Segment>, turns: List<Triple<Long, Long, Int>>): List<Segment> {
+        val raw = assignRaw(segments, turns)
+        val order = LinkedHashMap<Int, Int>()
+        raw.forEach { if (it.speaker >= 0 && it.speaker !in order) order[it.speaker] = order.size }
+        return raw.map { if (it.speaker >= 0) it.copy(speaker = order.getValue(it.speaker)) else it }
+    }
+
+    /** Like [assign], but keeps the diarizer's own speaker numbers. */
+    fun assignRaw(segments: List<Segment>, turns: List<Triple<Long, Long, Int>>): List<Segment> {
         if (turns.isEmpty()) return segments.map { it.copy(speaker = -1) }
-        val raw = segments.map { s ->
+        return segments.map { s ->
             val overlap = HashMap<Int, Long>()
             for ((a, b, k) in turns) {
                 val o = minOf(b, s.endMs) - maxOf(a, s.startMs)
                 if (o > 0) overlap[k] = (overlap[k] ?: 0L) + o
             }
-            overlap.maxByOrNull { it.value }?.key ?: run {
+            val k = overlap.maxByOrNull { it.value }?.key ?: run {
                 // No overlap: take the nearest turn.
                 val mid = (s.startMs + s.endMs) / 2
                 turns.minBy { (a, b, _) -> if (mid < a) a - mid else if (mid > b) mid - b else 0L }.third
             }
+            s.copy(speaker = k)
         }
-        val order = LinkedHashMap<Int, Int>()
-        raw.forEach { if (it !in order) order[it] = order.size }
-        return segments.mapIndexed { i, s -> s.copy(speaker = order.getValue(raw[i])) }
     }
 }

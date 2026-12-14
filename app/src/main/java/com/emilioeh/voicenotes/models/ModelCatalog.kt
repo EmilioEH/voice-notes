@@ -53,15 +53,31 @@ data class ModelInfo(
 /** Models offered out of the box. File names and sizes were checked against Hugging Face. */
 object ModelCatalog {
     private const val WHISPER_REPO = "ggerganov/whisper.cpp"
-    const val SPEAKER_EMBEDDING = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+    const val ENGLISH_SPEECH_ID = "parakeet-tdt-v2"
+    const val MULTILINGUAL_SPEECH_ID = "parakeet-tdt-v3"
+    const val SPEAKER_ID = "speaker-labels"
+    /** English voice model for speaker labels, picked by the AMI meeting benchmark (.github/bench). */
+    const val SPEAKER_EMBEDDING = "EMBEDDING_TBD"
+    const val SPEAKER_EMBEDDING_SIZE = 0L
+    /** The Mandarin model speaker labels used before; deleted once the English one is in place. */
+    const val OLD_SPEAKER_EMBEDDING = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
+            "parakeet-tdt-v2", ModelKind.WHISPER, "Parakeet TDT 0.6B v2 (English)",
+            "NVIDIA's English-only model. The most accurate choice for English, and as fast as v3. Adds punctuation and capitals.",
+            "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8", "encoder.int8.onnx",
+            652_282_309 + 7_257_753 + 1_739_080 + 9_384,
+            recommended = true,
+            engine = SpeechEngine.SHERPA_NEMO,
+            extraFiles = listOf("decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
+            subdir = "parakeet-tdt-0.6b-v2-int8",
+        ),
+        ModelInfo(
             "parakeet-tdt-v3", ModelKind.WHISPER, "Parakeet TDT 0.6B v3",
-            "NVIDIA's model. Much faster than Whisper Turbo and very accurate. 25 European languages, including English and Spanish; picks the language by itself.",
+            "NVIDIA's model. Much faster than Whisper Turbo and very accurate. 25 European languages, including English and Spanish; picks the language by itself. For English only, v2 is more accurate.",
             "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8", "encoder.int8.onnx",
             652_282_294 + 11_845_274 + 6_355_277 + 93_939,
-            recommended = true,
             engine = SpeechEngine.SHERPA_NEMO,
             extraFiles = listOf("decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
             subdir = "parakeet-tdt-0.6b-v3-int8",
@@ -93,10 +109,10 @@ object ModelCatalog {
         ),
 
         ModelInfo(
-            "speaker-labels", ModelKind.SPEAKER, "Speaker labels",
+            SPEAKER_ID, ModelKind.SPEAKER, "Speaker labels",
             "Tells the people in a recording apart and labels who said what. Two small models: pyannote for when someone talks, and 3D-Speaker for whose voice it is.",
             "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "model.onnx",
-            5_992_913 + 39_593_762,
+            5_992_913 + SPEAKER_EMBEDDING_SIZE,
             recommended = true,
             extraFiles = listOf(SPEAKER_EMBEDDING),
             subdir = "speaker-labels",

@@ -186,8 +186,12 @@ class RecordingStore(context: Context) {
 
     // ---- transcript ----
 
-    fun transcript(id: String): List<Segment>? {
-        val f = File(dir(id), "transcript.json")
+    fun transcript(id: String): List<Segment>? = readSegments(File(dir(id), "transcript.json"))
+
+    /** What the model wrote, kept when the user edited the transcript; null when not edited. */
+    fun originalTranscript(id: String): List<Segment>? = readSegments(File(dir(id), "transcript.original.json"))
+
+    private fun readSegments(f: File): List<Segment>? {
         if (!f.exists()) return null
         return runCatching {
             val arr = JSONArray(f.readText())
@@ -199,24 +203,40 @@ class RecordingStore(context: Context) {
     }
 
     @Synchronized
-    fun saveTranscript(id: String, segments: List<Segment>, model: String, language: String?) {
-        writeSegments(id, segments)
-        // A new transcript gets fresh speaker labels and no saved edits.
-        File(dir(id), "speakers.json").delete()
-        File(dir(id), "transcript.original.json").delete()
+    /** What a re-run kept of the user's work: lines they fixed or removed, and speaker names. */
+    data class Kept(val edits: Boolean, val names: Int)
+
+    /**
+     * Saves a new model transcript. Lines the user fixed or removed, and the names they gave
+     * speakers, are kept on top of it (see [TranscriptMerge]); the plain model version is kept
+     * so "Undo my edits" still works.
+     */
+    @Synchronized
+    fun saveTranscript(id: String, segments: List<Segment>, model: String, language: String?): Kept {
+        val old = transcript(id)
+        val original = originalTranscript(id)
+        val merged = if (old != null && original != null) TranscriptMerge.keepEdits(original, old, segments) else segments
+        val names = if (old != null) TranscriptMerge.carryNames(old, speakerNames(id), merged) else emptyMap()
+        writeSegments(id, merged)
+        val orig = File(dir(id), "transcript.original.json")
+        if (merged != segments) writeSegments(orig, segments) else orig.delete()
+        writeNames(id, names)
         get(id)?.let { writeMeta(it.copy(transcriptModel = model, language = language)) }
         refresh()
         changed(id)
+        return Kept(merged != segments, names.size)
     }
 
-    private fun writeSegments(id: String, segments: List<Segment>) {
+    private fun writeSegments(id: String, segments: List<Segment>) = writeSegments(File(dir(id), "transcript.json"), segments)
+
+    private fun writeSegments(f: File, segments: List<Segment>) {
         val arr = JSONArray()
         segments.forEach {
             val o = JSONObject().put("s", it.startMs).put("e", it.endMs).put("t", it.text)
             if (it.speaker >= 0) o.put("k", it.speaker)
             arr.put(o)
         }
-        File(dir(id), "transcript.json").writeText(arr.toString())
+        f.writeText(arr.toString())
     }
 
     // ---- editing ----
@@ -261,20 +281,36 @@ class RecordingStore(context: Context) {
 
     @Synchronized
     fun saveSpeakerNames(id: String, names: Map<Int, String>) {
-        val o = JSONObject()
-        names.filterValues { it.isNotBlank() }.forEach { (k, v) -> o.put(k.toString(), v.trim()) }
-        File(dir(id), "speakers.json").writeText(o.toString())
+        writeNames(id, names)
         _version.value = _version.value + 1
         changed(id)
     }
 
-    /** Replaces the speaker labels of an existing transcript. Names are cleared, since the numbers changed. */
+    private fun writeNames(id: String, names: Map<Int, String>) {
+        val f = File(dir(id), "speakers.json")
+        val clean = names.filterValues { it.isNotBlank() }
+        if (clean.isEmpty()) { f.delete(); return }
+        val o = JSONObject()
+        clean.forEach { (k, v) -> o.put(k.toString(), v.trim()) }
+        f.writeText(o.toString())
+    }
+
+    /**
+     * New speaker labels for an existing transcript, from the diarizer's turns. The user's words
+     * stay as they are, and names move to whichever new speaker took over that voice.
+     * Returns how many names were kept.
+     */
     @Synchronized
-    fun saveSpeakers(id: String, segments: List<Segment>) {
-        writeSegments(id, segments)
-        File(dir(id), "speakers.json").delete()
+    fun saveSpeakers(id: String, turns: List<Triple<Long, Long, Int>>): Int {
+        val old = transcript(id) ?: return 0
+        val (labeled, original) = TranscriptMerge.relabel(old, originalTranscript(id), turns)
+        val names = TranscriptMerge.carryNames(old, speakerNames(id), labeled)
+        writeSegments(id, labeled)
+        original?.let { writeSegments(File(dir(id), "transcript.original.json"), it) }
+        writeNames(id, names)
         _version.value = _version.value + 1
         changed(id)
+        return names.size
     }
 
     // ---- AI outputs ----

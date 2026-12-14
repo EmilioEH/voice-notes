@@ -49,6 +49,7 @@ class SpeakerDiarizer {
                 done += n
             }
         }
+        AudioLevel.even(samples)
         val config = OfflineSpeakerDiarizationConfig(
             segmentation = OfflineSpeakerSegmentationModelConfig(
                 pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(File(dir, segmentationFile).absolutePath),

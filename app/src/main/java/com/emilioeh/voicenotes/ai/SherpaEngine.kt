@@ -17,6 +17,7 @@ import kotlin.math.sqrt
  *
  * Parakeet reads a whole clip at once, so long recordings are cut into pieces of about
  * 20 to 30 seconds at the quietest moment near each cut, which keeps words whole and memory low.
+ * Each piece is brought up to a steady speech level first (see [AudioLevel]).
  */
 class SherpaEngine {
     private var recognizer: OfflineRecognizer? = null
@@ -72,6 +73,7 @@ class SherpaEngine {
                 val from = cuts[i]
                 val to = cuts[i + 1]
                 val samples = readFloats(raf, from, (to - from).toInt())
+                AudioLevel.even(samples)
                 val stream = rec.createStream()
                 try {
                     stream.acceptWaveform(samples, RATE)
