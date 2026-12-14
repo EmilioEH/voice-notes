@@ -24,8 +24,10 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 import java.io.File
 
 /**
@@ -34,6 +36,7 @@ import java.io.File
  * widget's looks. None of these open the app.
  */
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class QuickRecordTest {
 
     private val ctx: Context get() = instr.targetContext
@@ -43,14 +46,17 @@ class QuickRecordTest {
         E2e.clearAll()
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         shell("cmd uimode night no")
+        shell("locksettings set-disabled true")
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
+        E2e.waitFor(10_000, "the phone to unlock") { !locked() }
         E2e.device.pressHome()
     }
 
     @After fun tearDown() {
         if (RecordingService.state.value.active) RecordingService.send(ctx, RecordingService.ACTION_STOP)
         shell("cmd statusbar collapse")
+        shell("locksettings set-disabled true")
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         shell("cmd uimode night no")
