@@ -92,9 +92,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalConfiguration
@@ -571,6 +568,7 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
             }
         },
     ) {
+        val fade = MaterialTheme.colorScheme.surfaceContainer
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Room above and below so the first and last sentences can sit in the middle too.
             val room = maxHeight / 2
@@ -578,12 +576,15 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
                 state = list,
                 modifier = Modifier.fillMaxSize().testTag("reading-text")
                     // The text fades out toward the top and bottom, so the eye stays on the middle line.
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    // (Drawn as the panel's own color over the text: an offscreen layer with a blend
+                    // mode brought down the emulator's renderer.)
                     .drawWithContent {
                         drawContent()
+                        val edge = size.height * 0.24f
+                        drawRect(Brush.verticalGradient(0f to fade, 1f to fade.copy(alpha = 0f), startY = 0f, endY = edge), size = Size(size.width, edge))
                         drawRect(
-                            Brush.verticalGradient(0f to Color.Transparent, 0.24f to Color.Black, 0.76f to Color.Black, 1f to Color.Transparent),
-                            blendMode = BlendMode.DstIn,
+                            Brush.verticalGradient(0f to fade.copy(alpha = 0f), 1f to fade, startY = size.height - edge, endY = size.height),
+                            topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge),
                         )
                     },
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = room, bottom = room),
@@ -693,8 +694,9 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
                         drawRoundRect(sentenceBg, Offset(r.left - pad, r.top), Size(r.width + pad * 2, r.height), CornerRadius(pad * 2, pad * 2))
                     }
                 }
-                // Everything but the line being read, as it is.
-                clipRect(-edge, top, size.width + edge, bottom, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                // Everything but the line being read, as it is (above it, then below it).
+                if (top > 0f) clipRect(-edge, -edge, size.width + edge, top) { this@drawWithContent.drawContent() }
+                if (bottom < size.height) clipRect(-edge, bottom, size.width + edge, size.height + edge) { this@drawWithContent.drawContent() }
                 // The line being read, a little larger, with the word being said on its own color.
                 withTransform({ scale(READ_LINE_SCALE, READ_LINE_SCALE, Offset(size.width / 2f, (top + bottom) / 2f)) }) {
                     if (wStart >= 0) {
