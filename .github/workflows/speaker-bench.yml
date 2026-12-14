@@ -1,7 +1,7 @@
 name: Speaker label benchmark
 
 # Compares speaker embedding models for the "Speaker labels" step on real English meetings (AMI
-# corpus test set, headset mix) with the same sherpa-onnx pipeline the app runs, across clustering
+# corpus test set, one distant microphone) with the same sherpa-onnx pipeline the app runs, across clustering
 # thresholds. Runs on branches named bench-*, or by hand. Results go to the job summary and to
 # results/<branch> as bench.md.
 on:
@@ -16,13 +16,17 @@ jobs:
   data:
     runs-on: ubuntu-latest
     steps:
-      - name: Meetings (AMI test set), fetched once for every model
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Meetings (AMI test set, one distant microphone), fetched once for every model
         run: |
-          mkdir -p data
-          for m in ES2004a IS1009a TS3003a; do
-            curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 -o data/$m.wav "https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/$m/audio/$m.Mix-Headset.wav"
-            curl -fsSL --retry 8 --retry-all-errors --retry-delay 15 -o data/$m.rttm "https://raw.githubusercontent.com/pyannote/AMI-diarization-setup/main/only_words/rttms/test/$m.rttm"
-          done
+          pip install -q pyarrow soundfile numpy
+          mkdir -p data raw
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o raw/test0.parquet \
+            "https://huggingface.co/datasets/diarizers-community/ami/resolve/main/sdm/test-00000-of-00003.parquet"
+          python -I .github/bench/ami_prep.py "$PWD/raw/test0.parquet" "$PWD/data" 4
           ls -l data
       - uses: actions/upload-artifact@v4
         with:
@@ -83,7 +87,7 @@ jobs:
       - name: Publish to results/${{ github.ref_name }}
         run: |
           dest=$(mktemp -d)
-          { echo "# Speaker label benchmark (AMI test: ES2004a, IS1009a, TS3003a; DER with 0.25 s collar)"; echo; for f in parts/*/r.md; do cat "$f"; echo; done; } > "$dest/bench.md"
+          { echo "# Speaker label benchmark (4 AMI test meetings, one distant microphone; DER with 0.25 s collar)"; echo; for f in parts/*/r.md; do cat "$f"; echo; done; } > "$dest/bench.md"
           cat "$dest/bench.md" >> "$GITHUB_STEP_SUMMARY"
           cd "$dest" && git init -q -b results && git add -A
           git -c user.name="bench" -c user.email="bench@users.noreply.github.com" commit -qm "Speaker benchmark for ${{ github.ref_name }} [skip ci]"
