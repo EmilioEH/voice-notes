@@ -7,4 +7,13 @@
     <color name="widget_button">#FF6B3BFF</color>
     <color name="widget_text">#FF1B1530</color>
     <color name="widget_text_secondary">#FF5B5375</color>
+    <color name="widget_bg_recording">#FFFFEDE6</color>
+    <color name="widget_button_end">#FFFF5FAE</color>
+    <color name="widget_rec_start">#FFFF6B4A</color>
+    <color name="widget_rec_end">#FFFFB13D</color>
+    <color name="confetti_1">#FFFFC83D</color>
+    <color name="confetti_2">#FF12C99A</color>
+    <color name="confetti_3">#FF2E9BFF</color>
+    <color name="confetti_4">#FFFF5FAE</color>
+    <color name="quick_record_background">#FFFF6B4A</color>
 </resources>

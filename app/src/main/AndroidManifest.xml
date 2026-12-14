@@ -91,6 +91,32 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- Starts and stops recording without opening the app, from the widget, the tile and the
+             Record shortcut. It may show over the lock screen; it shows nothing but a short note. -->
+        <activity
+            android:name=".work.QuickRecordActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:showWhenLocked="true"
+            android:taskAffinity="com.emilioeh.voicenotes.quickrecord"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- "Quick record" in the app list: one tap starts recording, the next stops and saves.
+             Samsung's lock screen shortcuts and the side key can open it, so it works without unlocking. -->
+        <activity-alias
+            android:name=".QuickRecord"
+            android:exported="true"
+            android:icon="@mipmap/ic_quick_record"
+            android:roundIcon="@mipmap/ic_quick_record"
+            android:label="@string/quick_record_label"
+            android:targetActivity=".work.QuickRecordActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".work.RecordTileService"
             android:exported="true"

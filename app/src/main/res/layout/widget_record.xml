@@ -10,11 +10,11 @@
 
     <ImageView
         android:id="@+id/widget_button"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
         android:background="@drawable/widget_button_bg"
         android:contentDescription="Record"
-        android:padding="13dp"
+        android:padding="15dp"
         android:src="@drawable/ic_mic_white" />
 
     <LinearLayout
@@ -33,7 +33,7 @@
             android:maxLines="1"
             android:text="Record"
             android:textColor="@color/widget_text"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold" />
 
         <Chronometer

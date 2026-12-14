@@ -1,3 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="@color/widget_button" />
+    <gradient
+        android:angle="315"
+        android:endColor="@color/widget_button_end"
+        android:startColor="@color/widget_button"
+        android:type="linear" />
 </shape>

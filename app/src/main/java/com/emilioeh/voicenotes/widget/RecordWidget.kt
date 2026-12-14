@@ -6,17 +6,23 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import com.emilioeh.voicenotes.MainActivity
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.data.OutputType
-import com.emilioeh.voicenotes.work.QuickActionActivity
+import com.emilioeh.voicenotes.work.QuickRecordActivity
 import com.emilioeh.voicenotes.work.RecordingService
 
-/** A small home screen widget: one tap to record, a running timer, and the latest recording. */
+/**
+ * The Record widget. At 1x1 (handy on the cover screen) it is one big button; wider, it adds a
+ * running timer and the latest recording. One tap on the button starts recording without opening
+ * the app, and the next tap stops and saves.
+ */
 class RecordWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -36,15 +42,49 @@ class RecordWidget : AppWidgetProvider() {
             }
         }
 
-        private fun views(ctx: Context): RemoteViews {
+        /** One look per size: Android picks the largest that fits the space the widget has. */
+        fun views(ctx: Context): RemoteViews {
+            val wide = wideViews(ctx)
+            if (Build.VERSION.SDK_INT < 31) return wide
+            return RemoteViews(
+                mapOf(
+                    SizeF(40f, 40f) to smallViews(ctx),
+                    SizeF(120f, 40f) to wide,
+                )
+            )
+        }
+
+        internal fun smallViews(ctx: Context): RemoteViews {
+            val s = RecordingService.state.value
+            val v = RemoteViews(ctx.packageName, R.layout.widget_record_small)
+            button(ctx, v, s.active)
+            v.setInt(R.id.widget_ring, "setBackgroundResource", if (s.active) R.drawable.widget_bg_small_recording else R.drawable.widget_bg_small)
+            return v
+        }
+
+        /** The round button: a mic that starts recording, or a stop square that stops and saves. */
+        private fun button(ctx: Context, v: RemoteViews, active: Boolean) {
+            if (active) {
+                v.setImageViewResource(R.id.widget_button, R.drawable.ic_stop_white)
+                v.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_button_recording_bg)
+                v.setContentDescription(R.id.widget_button, "Stop and save")
+                v.setOnClickPendingIntent(R.id.widget_button, quick(ctx, QuickRecordActivity.ACTION_STOP, 11))
+            } else {
+                v.setImageViewResource(R.id.widget_button, R.drawable.ic_mic_white)
+                v.setInt(R.id.widget_button, "setBackgroundResource", R.drawable.widget_button_bg)
+                v.setContentDescription(R.id.widget_button, "Record")
+                v.setOnClickPendingIntent(R.id.widget_button, quick(ctx, QuickRecordActivity.ACTION_START, 13))
+            }
+        }
+
+        internal fun wideViews(ctx: Context): RemoteViews {
             val app = VoiceNotesApp.instance
             val s = RecordingService.state.value
             val v = RemoteViews(ctx.packageName, R.layout.widget_record)
+            button(ctx, v, s.active)
+            v.setInt(R.id.widget_root, "setBackgroundResource", if (s.active) R.drawable.widget_bg_recording else R.drawable.widget_bg)
 
             if (s.active) {
-                v.setImageViewResource(R.id.widget_button, R.drawable.ic_stop_white)
-                v.setContentDescription(R.id.widget_button, "Stop and save")
-                v.setOnClickPendingIntent(R.id.widget_button, quick(ctx, QuickActionActivity.ACTION_STOP, 11))
                 v.setTextViewText(R.id.widget_title, if (s.paused) "Paused" else "Recording")
                 v.setViewVisibility(R.id.widget_timer, View.VISIBLE)
                 v.setChronometer(R.id.widget_timer, SystemClock.elapsedRealtime() - s.elapsedMs, null, !s.paused)
@@ -54,9 +94,6 @@ class RecordWidget : AppWidgetProvider() {
                     open(ctx, Intent(ctx, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_RECORDER, true), 12),
                 )
             } else {
-                v.setImageViewResource(R.id.widget_button, R.drawable.ic_mic_white)
-                v.setContentDescription(R.id.widget_button, "Record")
-                v.setOnClickPendingIntent(R.id.widget_button, quick(ctx, QuickActionActivity.ACTION_START, 13))
                 v.setTextViewText(R.id.widget_title, "Record")
                 v.setViewVisibility(R.id.widget_timer, View.GONE)
                 v.setChronometer(R.id.widget_timer, SystemClock.elapsedRealtime(), null, false)
@@ -89,7 +126,7 @@ class RecordWidget : AppWidgetProvider() {
 
         private fun quick(ctx: Context, action: String, req: Int) = PendingIntent.getActivity(
             ctx, req,
-            Intent(ctx, QuickActionActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            QuickRecordActivity.intent(ctx, action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 

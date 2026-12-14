@@ -141,8 +141,17 @@ class VoiceNotesApp : Application() {
 
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
+        // The recording notification sits in the regular (not silent) group, so Android shows it on
+        // the lock screen with its Pause, Mark and Stop buttons. It makes no sound and doesn't buzz.
+        // A channel's importance can't change once made, so this replaces the older quiet one.
+        nm.deleteNotificationChannel("recording")
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_RECORDING, "Recording", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_RECORDING, "Recording", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
         )
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_PROCESSING, "Transcribing and summarizing", NotificationManager.IMPORTANCE_LOW)
@@ -151,7 +160,7 @@ class VoiceNotesApp : Application() {
     }
 
     companion object {
-        const val CHANNEL_RECORDING = "recording"
+        const val CHANNEL_RECORDING = "recording_live"
         const val CHANNEL_PROCESSING = "processing"
 
         lateinit var instance: VoiceNotesApp

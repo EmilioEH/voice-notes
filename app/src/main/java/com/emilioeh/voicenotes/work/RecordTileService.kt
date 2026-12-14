@@ -4,14 +4,13 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.emilioeh.voicenotes.R
 
-/** A Record button in the swipe-down quick settings panel. */
+/** A Record button in the swipe-down quick settings panel. Works from the lock screen as well. */
 class RecordTileService : TileService() {
 
     override fun onStartListening() {
@@ -45,16 +44,15 @@ class RecordTileService : TileService() {
             refresh()
             return
         }
-        val launch = Runnable { openQuick() }
-        if (isLocked) unlockAndRun(launch) else launch.run()
+        // Starts on the lock screen too, without unlocking: the screen it opens shows over the lock
+        // screen and shows nothing but a "Recording" note.
+        openQuick()
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
     @Suppress("DEPRECATION")
     private fun openQuick() {
-        val i = Intent(this, QuickActionActivity::class.java)
-            .setAction(QuickActionActivity.ACTION_START)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val i = QuickRecordActivity.intent(this, QuickRecordActivity.ACTION_START)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -169,6 +169,10 @@ class RecordingService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            // Shown in full on the lock screen, with its buttons: it only says "Recording", the time
+            // and how many moments are marked, so Pause, Mark and Stop work without unlocking.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
             .addAction(
                 0, if (paused) "Resume" else "Pause",
                 action(if (paused) ACTION_RESUME else ACTION_PAUSE, 1),

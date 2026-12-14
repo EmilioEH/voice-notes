@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The 1x1 widget (good for the cover screen): one big button, record or stop. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:id="@+id/widget_ring"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
+        android:layout_gravity="center"
+        android:background="@drawable/widget_bg_small">
+
+        <ImageView
+            android:id="@+id/widget_button"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_gravity="center"
+            android:background="@drawable/widget_button_bg"
+            android:contentDescription="Record"
+            android:padding="14dp"
+            android:src="@drawable/ic_mic_white" />
+    </FrameLayout>
+</FrameLayout>

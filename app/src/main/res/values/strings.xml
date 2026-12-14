@@ -3,9 +3,10 @@
     <string name="share_label">Voice Notes</string>
     <string name="share_listen_label">Listen in Voice Notes</string>
     <string name="tile_record">Record</string>
-    <string name="widget_description">Record with one tap and see your latest recording</string>
+    <string name="widget_description">One tap to record, from your home screen or cover screen</string>
     <string name="shortcut_record">Record</string>
-    <string name="shortcut_record_long">Start recording</string>
+    <string name="shortcut_record_long">Record without opening</string>
+    <string name="quick_record_label">Quick record</string>
     <string name="shortcut_import">Import</string>
     <string name="shortcut_import_long">Import audio</string>
     <string name="shortcut_search">Search</string>

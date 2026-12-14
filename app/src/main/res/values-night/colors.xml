@@ -2,7 +2,15 @@
     <color name="canvas">#FF0E0D14</color>
     <color name="accent">#FFB9A2FF</color>
     <color name="widget_bg">#FF1A1825</color>
-    <color name="widget_button">#FF5B3FD0</color>
+    <color name="widget_button">#FF7B5BFF</color>
     <color name="widget_text">#FFF5F3FF</color>
     <color name="widget_text_secondary">#FFB3ADCC</color>
+    <color name="widget_bg_recording">#FF2B1A22</color>
+    <color name="widget_button_end">#FFFF7FC0</color>
+    <color name="widget_rec_start">#FFFF7E5F</color>
+    <color name="widget_rec_end">#FFFFB48A</color>
+    <color name="confetti_1">#FFFFD873</color>
+    <color name="confetti_2">#FF7FF0C8</color>
+    <color name="confetti_3">#FF8CC8FF</color>
+    <color name="confetti_4">#FFFF9EC0</color>
 </resources>

@@ -6,9 +6,10 @@
         android:shortcutId="record"
         android:shortcutLongLabel="@string/shortcut_record_long"
         android:shortcutShortLabel="@string/shortcut_record">
+        <!-- Starts recording without opening the app; a second tap stops and saves. -->
         <intent
-            android:action="com.emilioeh.voicenotes.action.RECORD"
-            android:targetClass="com.emilioeh.voicenotes.MainActivity"
+            android:action="com.emilioeh.voicenotes.action.QUICK_TOGGLE"
+            android:targetClass="com.emilioeh.voicenotes.QuickRecord"
             android:targetPackage="com.emilioeh.voicenotes" />
     </shortcut>
     <shortcut
