@@ -186,4 +186,18 @@ class NotesFormatTest {
         assertEquals("Go with the Austin venue", items.single().text)
         assertEquals(12000L, items.single().atMs)
     }
+
+    @Test fun findsPromisesTheModelSkipped() {
+        val lines = NotesFormat.lines(meeting, mapOf(0 to "Ana"))
+        assertEquals(listOf(2), NotesFormat.unclaimedPromises(lines, emptyList()).map { it.n })
+        val found = listOf(NotesFormat.Todo("Speaker 2", "Send the tour dates", "Friday", 2))
+        assertTrue(NotesFormat.unclaimedPromises(lines, found).isEmpty())
+    }
+
+    @Test fun aDecisionPointsAtThePersonWhoMadeIt() {
+        val lines = NotesFormat.lines(meeting, mapOf(0 to "Ana"))
+        // The model points at Ana's question; Speaker 2 answers in the next line.
+        assertEquals(2, NotesFormat.lineFor(NotesFormat.Decision("Speaker 2", "Send the tour dates by Friday", 1), lines)!!.n)
+        assertEquals(1, NotesFormat.lineFor(NotesFormat.Decision("Ana", "Ask for the tour dates", 1), lines)!!.n)
+    }
 }

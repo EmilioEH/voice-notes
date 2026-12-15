@@ -97,7 +97,16 @@ class NotesMaker(
             trace.append("kept ${decided.count { it }} of ${found.size} decisions\n")
 
             val todosRaw = ask(4, "Finding to-dos", TODOS, 600, structured)
-            val candidates = NotesFormat.todos(todosRaw)
+            var candidates = NotesFormat.todos(todosRaw)
+            // A small model sometimes skips a plain "I'll ..." line. Ask once more about those lines only;
+            // whatever comes back still goes through the check below.
+            val unclaimed = NotesFormat.unclaimedPromises(part, candidates)
+            if (unclaimed.isNotEmpty()) {
+                val moreRaw = ask(4, "Finding to-dos", missedAsk(unclaimed), 80 + unclaimed.size * 40, structured)
+                trace.append("part ${i + 1}: second look at lines ${unclaimed.joinToString { it.n.toString() }}\n").append(moreRaw.trim()).append('\n')
+                val known = candidates.map { NoteItems.key(it.what) }.toSet()
+                candidates = candidates + NotesFormat.todos(moreRaw).filter { NoteItems.key(it.what) !in known }
+            }
             val items = candidates.map { t ->
                 "${t.who ?: "Someone"} will ${t.what.replaceFirstChar { it.lowercase() }}" to NotesFormat.lineFor(t, part)
             }
@@ -166,6 +175,13 @@ class NotesMaker(
         "Write an overview of this recording in 2 or 3 sentences: what it was, who took part, and how it ended. " +
             "It should make sense on its own to someone who wasn't there. Plain text, no heading, no list."
 
+    private fun missedAsk(lines: List<Line>): String =
+        "These lines may contain a promise to do something after this conversation:\n" +
+            lines.joinToString("\n") { it.render() } + "\n\n" +
+            "For each line where someone commits to doing something later, write a to-do as before: " +
+            "'- Who | what they will do | when | line number'. When is a time only if someone said one, otherwise '-'. " +
+            "Leave out lines that are only ideas, habits or things done right now. If there are none, reply exactly: None."
+
     private fun checkAsk(kind: String, items: List<Pair<String, Line?>>, rule: String): String {
         val list = items.mapIndexed { k, (text, line) ->
             val said = line?.let { "\n   Line [${it.n}]: ${it.render().substringAfter("] ")}" }.orEmpty()
@@ -219,7 +235,9 @@ class NotesMaker(
         )
         val merged = NotesFormat.themes(raw).map { t ->
             val from = t.lines.mapNotNull { themes.getOrNull(it - 1) }
-            t.text to from.flatMap { it.second }.distinctBy { it.atMs }.sortedBy { it.atMs }.take(8)
+            // Take moments from each combined key point in turn, so a theme from both parts keeps both.
+            val spread = (0 until (from.maxOfOrNull { it.second.size } ?: 0)).flatMap { k -> from.mapNotNull { it.second.getOrNull(k) } }
+            t.text to spread.distinctBy { it.atMs }.take(8).sortedBy { it.atMs }
         }
         return merged.ifEmpty { themes }
     }

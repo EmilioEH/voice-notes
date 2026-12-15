@@ -252,8 +252,28 @@ object NotesFormat {
         return listOfNotNull(lineFor(Todo(null, theme.text, null, null), lines))
     }
 
-    /** The line a decision points at, or the line whose words match it best. */
-    fun lineFor(d: Decision, lines: List<Line>): Line? = lineFor(Todo(d.who, d.what, null, d.line), lines)
+    /**
+     * The line a decision points at, or the line whose words match it best. When the model points at
+     * a question or request and the person it names answers in the next line, that answer is the moment.
+     */
+    fun lineFor(d: Decision, lines: List<Line>): Line? {
+        val line = lineFor(Todo(d.who, d.what, null, d.line), lines) ?: return null
+        val who = d.who?.lowercase() ?: return line
+        if (line.who?.lowercase() == who) return line
+        val next = lines.firstOrNull { it.n == line.n + 1 } ?: return line
+        return if (next.who?.lowercase() == who) next else line
+    }
+
+    private val PROMISE = Regex("""\b(i['’]ll|i will|i['’]m going to|we['’]ll|we will|let me)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Lines where someone says they will do something ("I'll ...", "we will ...") that none of the
+     * to-dos found points at, so the model can be asked about them once more.
+     */
+    fun unclaimedPromises(lines: List<Line>, found: List<Todo>, max: Int = 4): List<Line> {
+        val cited = found.mapNotNull { lineFor(it, lines)?.n }.toSet()
+        return lines.filter { it.n !in cited && PROMISE.containsMatchIn(it.text) }.take(max)
+    }
 
     /** The line a to-do points at, or the line whose words match it best when it points nowhere. */
     fun lineFor(todo: Todo, lines: List<Line>): Line? {
