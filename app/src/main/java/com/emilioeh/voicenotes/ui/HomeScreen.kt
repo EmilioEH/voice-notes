@@ -161,7 +161,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 colors = barColors(),
                 title = {
                     Text(
-                        folder?.name ?: "Voice Notes",
+                        folder?.name ?: "Vox Motif",
                         style = if (isHome) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -628,7 +628,7 @@ private fun EmptyState(narrowed: Boolean, isHome: Boolean, anyRecordings: Boolea
                 Text("No recordings yet", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Tap Record, import a file, or share audio to Voice Notes from another app such as your BOYA recorder's app.",
+                    "Tap Record, import a file, or share audio to Vox Motif from another app such as your BOYA recorder's app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

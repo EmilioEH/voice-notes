@@ -36,7 +36,7 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
 
-            <!-- Plugging in the BOYA Notra (a USB drive) offers to open Voice Notes and bring in new recordings -->
+            <!-- Plugging in the BOYA Notra (a USB drive) offers to open Vox Motif and bring in new recordings -->
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
@@ -44,7 +44,7 @@
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_device_filter" />
 
-            <!-- Share an audio file (for example from the BOYA Notra app) into Voice Notes -->
+            <!-- Share an audio file (for example from the BOYA Notra app) into Vox Motif -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

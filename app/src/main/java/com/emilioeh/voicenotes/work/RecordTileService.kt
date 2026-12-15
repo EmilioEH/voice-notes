@@ -29,7 +29,7 @@ class RecordTileService : TileService() {
         tile.state = if (s.active) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = if (s.active) "Stop and save" else "Record"
         tile.subtitle = when {
-            !s.active -> "Voice Notes"
+            !s.active -> "Vox Motif"
             s.paused -> "Paused"
             else -> "Recording"
         }

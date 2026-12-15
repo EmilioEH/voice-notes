@@ -136,7 +136,7 @@ class ReadyActionReceiver : BroadcastReceiver() {
         val id = intent.getStringExtra(MainActivity.EXTRA_RECORDING_ID) ?: return
         val kind = intent.getStringExtra(Notifier.EXTRA_KIND) ?: Notifier.KIND_TRANSCRIPT
         val text = Notifier.textFor(id, kind) ?: return
-        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Voice Notes", text))
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Vox Motif", text))
         // Android 13 and later show their own "copied" message.
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }

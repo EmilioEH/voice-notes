@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.startRecording(pendingFolderId) else vm.message("Voice Notes needs microphone access to record")
+        if (granted) vm.startRecording(pendingFolderId) else vm.message("Vox Motif needs microphone access to record")
     }
 
     private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }

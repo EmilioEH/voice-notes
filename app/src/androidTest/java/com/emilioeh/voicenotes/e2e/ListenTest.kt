@@ -429,7 +429,7 @@ class ListenTest {
                 Thread.sleep(2_000)
                 scenario = ActivityScenario.launch(E2e.openIntent(null))
                 E2e.dismissSystemNotResponding()
-                compose.waitUntil(20_000) { seen("Voice Notes") }
+                compose.waitUntil(20_000) { seen("Vox Motif") }
                 // With big text the To listen section can start below the screen: scroll to it.
                 repeat(5) {
                     if (seen(read.title)) return@repeat

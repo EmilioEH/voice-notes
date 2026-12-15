@@ -39,7 +39,7 @@ class QuickActionActivity : ComponentActivity() {
         val kind = intent.getStringExtra(Notifier.EXTRA_KIND) ?: Notifier.KIND_TRANSCRIPT
         val text = id?.let { Notifier.textFor(it, kind) }
         if (id != null && text != null) {
-            val title = com.emilioeh.voicenotes.VoiceNotesApp.instance.store.get(id)?.title ?: "Voice Notes"
+            val title = com.emilioeh.voicenotes.VoiceNotesApp.instance.store.get(id)?.title ?: "Vox Motif"
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, title)
                 .putExtra(Intent.EXTRA_TEXT, text)

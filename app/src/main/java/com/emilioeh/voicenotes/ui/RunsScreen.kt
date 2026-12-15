@@ -63,7 +63,7 @@ fun RunsScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     val send = Intent(Intent.ACTION_SEND)
                         .setType("text/csv")
                         .putExtra(Intent.EXTRA_STREAM, uri)
-                        .putExtra(Intent.EXTRA_SUBJECT, "Voice Notes transcript runs")
+                        .putExtra(Intent.EXTRA_SUBJECT, "Vox Motif transcript runs")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     ctx.startActivity(Intent.createChooser(send, "Share runs"))
                 }) { Text("Share as spreadsheet") }

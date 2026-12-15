@@ -88,7 +88,7 @@ class QuickRecordTest {
         shot("30a-recording-notification")
         shell("cmd statusbar collapse")
 
-        // Voice Notes itself never came up: only home and the notification.
+        // Vox Motif itself never came up: only home and the notification.
         val top = shell("dumpsys activity activities").lineSequence().firstOrNull { "topResumedActivity" in it || "mResumedActivity" in it }
         log("top activity while recording: $top")
         assertTrue("Quick record shouldn't open the app's main screen", top == null || "MainActivity" !in top)

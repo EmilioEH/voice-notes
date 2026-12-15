@@ -63,7 +63,7 @@ private fun CrashReportDialog(report: String, onClose: () -> Unit) {
     val ctx = LocalContext.current
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
-        title = { androidx.compose.material3.Text("Voice Notes closed unexpectedly last time") },
+        title = { androidx.compose.material3.Text("Vox Motif closed unexpectedly last time") },
         text = {
             androidx.compose.foundation.layout.Column {
                 androidx.compose.material3.Text(
@@ -85,12 +85,12 @@ private fun CrashReportDialog(report: String, onClose: () -> Unit) {
         },
         confirmButton = {
             androidx.compose.material3.TextButton(onClick = {
-                copyToClipboard(ctx, "Voice Notes error report", report)
+                copyToClipboard(ctx, "Vox Motif error report", report)
                 onClose()
             }) { androidx.compose.material3.Text("Copy and close") }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = { shareText(ctx, "Voice Notes error report", report) }) {
+            androidx.compose.material3.TextButton(onClick = { shareText(ctx, "Vox Motif error report", report) }) {
                 androidx.compose.material3.Text("Share")
             }
         },

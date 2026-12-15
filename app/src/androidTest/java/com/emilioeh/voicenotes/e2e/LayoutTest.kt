@@ -97,7 +97,7 @@ class LayoutTest {
     /** Back out to home, one step at a time: a back press while a sheet is still closing gets lost. */
     private fun backToHome() {
         repeat(4) {
-            if (seen("Record") && seen("Voice Notes")) return
+            if (seen("Record") && seen("Vox Motif")) return
             E2e.device.pressBack()
             Thread.sleep(1_500)
             compose.waitForIdle()
@@ -161,7 +161,7 @@ class LayoutTest {
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         E2e.dismissSystemNotResponding()
         compose.waitForIdle()
-        waitText("Voice Notes")
+        waitText("Vox Motif")
     }
 
     private fun tour(v: Variant) {
@@ -175,7 +175,7 @@ class LayoutTest {
             repeat(4) { scrollDown() }
             shot("11-$n-b-note-bottom")
             E2e.device.pressBack()
-            waitText("Voice Notes")
+            waitText("Vox Motif")
         }
         // Still to do.
         runCatching {
@@ -183,7 +183,7 @@ class LayoutTest {
             Thread.sleep(1_000); compose.waitForIdle()
             shot("11-$n-c-still-to-do")
             E2e.device.pressBack()
-            waitText("Voice Notes")
+            waitText("Vox Motif")
         }
         // Copy or share, from the note's menu.
         runCatching {
@@ -241,7 +241,7 @@ class LayoutTest {
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         E2e.dismissSystemNotResponding()
         compose.waitForIdle()
-        waitText("Voice Notes")
+        waitText("Vox Motif")
 
         // Home: the Record pill is the one button at the bottom; the + sits in the top bar, bigger
         // than the other top bar buttons, and its menu opens with all three choices on screen.
@@ -284,7 +284,7 @@ class LayoutTest {
             .onFailure { problems += "${v.name}: Make notes automatically isn't under Settings" }
         if (seen("Transcript runs")) problems += "${v.name}: Transcript runs is still under Settings"
         E2e.device.pressBack()
-        waitText("Voice Notes")
+        waitText("Vox Motif")
 
         // Note: Advanced lives in the three-dot menu, not on the page.
         openMeeting()

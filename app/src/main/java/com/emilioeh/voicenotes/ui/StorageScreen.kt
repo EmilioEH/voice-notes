@@ -76,7 +76,7 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Where your files are saved", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Voice Notes always keeps its own working copy inside the app. Pick a folder and it also saves a copy of each recording there: the audio, the transcript as a text file, summaries and to-dos as notes, and a spreadsheet of transcript runs. You can open them in My Files.",
+                        "Vox Motif always keeps its own working copy inside the app. Pick a folder and it also saves a copy of each recording there: the audio, the transcript as a text file, summaries and to-dos as notes, and a spreadsheet of transcript runs. You can open them in My Files.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (settings.storageUri == null) {
@@ -126,7 +126,7 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Text(
-                            "When you plug it in, Android asks whether to open Voice Notes. Tick Always and tap OK. New recordings then come into the BOYA Notra folder by themselves.",
+                            "When you plug it in, Android asks whether to open Vox Motif. Tick Always and tap OK. New recordings then come into the BOYA Notra folder by themselves.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {

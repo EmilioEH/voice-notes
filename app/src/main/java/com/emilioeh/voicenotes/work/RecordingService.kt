@@ -162,7 +162,7 @@ class RecordingService : Service() {
         return NotificationCompat.Builder(this, VoiceNotesApp.CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_mic)
             .setContentTitle(if (paused) "Recording paused at ${formatElapsed(elapsed)}" else "Recording")
-            .setContentText(if (marks > 0) "$marks marked moment${if (marks == 1) "" else "s"}" else "Tap to open Voice Notes")
+            .setContentText(if (marks > 0) "$marks marked moment${if (marks == 1) "" else "s"}" else "Tap to open Vox Motif")
             .setWhen(System.currentTimeMillis() - elapsed)
             .setShowWhen(!paused)
             .setUsesChronometer(!paused)

@@ -80,13 +80,13 @@ jobs:
       - name: Name the APK
         id: apk
         run: |
-          name="VoiceNotes-0.1.${{ github.run_number }}.apk"
+          name="VoxMotif-0.1.${{ github.run_number }}.apk"
           cp app/build/outputs/apk/release/app-release.apk "$name"
           echo "name=$name" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: VoiceNotes-apk
+          name: VoxMotif-apk
           path: ${{ steps.apk.outputs.name }}
 
       - name: Publish release
@@ -95,7 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v0.1.${{ github.run_number }}" "${{ steps.apk.outputs.name }}" \
-            --title "Voice Notes 0.1.${{ github.run_number }}" \
+            --title "Vox Motif 0.1.${{ github.run_number }}" \
             --notes "Install the APK on your phone. Built from ${GITHUB_SHA::7}." \
             --latest
 
@@ -109,6 +109,6 @@ jobs:
           branch="${GITHUB_REF_NAME//\//-}"
           gh release create "v0.1.${{ github.run_number }}-${branch}" "${{ steps.apk.outputs.name }}" \
             --target "$GITHUB_SHA" \
-            --title "Voice Notes 0.1.${{ github.run_number }} (test build: ${GITHUB_REF_NAME})" \
+            --title "Vox Motif 0.1.${{ github.run_number }} (test build: ${GITHUB_REF_NAME})" \
             --notes "Test build from the ${GITHUB_REF_NAME} branch, not a regular release. Install the APK on your phone; it updates the app in place. Built from ${GITHUB_SHA::7}." \
             --prerelease

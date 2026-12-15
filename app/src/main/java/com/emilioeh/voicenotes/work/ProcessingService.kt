@@ -68,7 +68,7 @@ class ProcessingService : Service() {
         )
         return NotificationCompat.Builder(this, VoiceNotesApp.CHANNEL_PROCESSING)
             .setSmallIcon(R.drawable.ic_models)
-            .setContentTitle("Voice Notes is working")
+            .setContentTitle("Vox Motif is working")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

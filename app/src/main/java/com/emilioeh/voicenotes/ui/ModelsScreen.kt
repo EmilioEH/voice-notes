@@ -339,7 +339,7 @@ private fun SettingsTab(vm: AppViewModel) {
     OutlinedButton(onClick = { vm.navigate(Screen.Storage) }) { Text("Storage folder and BOYA Notra") }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     OutlinedButton(onClick = {
-        copyToClipboard(ctx, "Voice Notes diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))
+        copyToClipboard(ctx, "Vox Motif diagnostics", com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(ctx))
         vm.message("Copied the engine log")
     }) { Text("Copy engine log for troubleshooting") }
 

@@ -133,7 +133,7 @@ class MainFlowsTest {
         launch()
         val askedNotif = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         log("notification prompt shown: $askedNotif")
-        waitText("Voice Notes")
+        waitText("Vox Motif")
         waitText("No recordings yet")
         assertTrue("The Get set up card should show with no models", seen("Get set up"))
         shot("01a-first-launch-home")
