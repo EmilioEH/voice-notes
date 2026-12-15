@@ -648,8 +648,8 @@ class ListenTest {
         assertTrue("Moment isn't a paragraph of the page: ${m.text}", read.blocks.any { it.text == m.text })
         snap("24-a-moment-saved")
 
-        // Record note.
-        compose.onNodeWithTag("record-note").performClick()
+        // Record note. The "Moment saved" note can sit over the button, so press it by its click action.
+        compose.onNodeWithTag("record-note").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitForIdle()
         E2e.waitFor(20_000, "the note recording to start") { com.emilioeh.voicenotes.work.RecordingService.state.value.active }
         assertTrue("Still playing while recording a note", !app.listener.state.value.playing)
