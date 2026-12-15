@@ -125,12 +125,14 @@ class SearchTest {
         val sleep = ask("why should I sleep before a test")
         assertEquals("sleep question goes to the article", article.id, sleep.first().readId)
 
-        // Folder first: asking about the launch from inside Health still lists Health's items first,
-        // and the meeting (elsewhere) still turns up.
-        val inHealth = ask("launch party room", app.knowledge.scopeFor(null, health.id))
-        assertEquals(Tier.THIS_FOLDER, inHealth.first().hit.tier)
-        val m = inHealth.firstOrNull { it.recordingId == meeting.id }
-        assertTrue("meeting still found from inside the folder", m != null && m.hit.tier == Tier.ELSEWHERE)
+        // Folder first: from inside Health, a Health item that matches comes first...
+        val teeth = ask("teeth cleaning appointment", app.knowledge.scopeFor(null, health.id))
+        assertEquals(call.id, teeth.first().recordingId)
+        assertEquals(Tier.THIS_FOLDER, teeth.first().hit.tier)
+        // ...but Health items that don't match never push a strong answer from elsewhere down.
+        val party = ask("launch party room", app.knowledge.scopeFor(null, health.id))
+        assertEquals("meeting first even from inside Health", meeting.id, party.first().recordingId)
+        assertEquals(Tier.ELSEWHERE, party.first().hit.tier)
 
         // A changed transcript is picked up again; nothing else is redone.
         app.store.saveTranscript(
@@ -140,8 +142,8 @@ class SearchTest {
         )
         assertEquals("only the changed meeting is waiting", 1, app.knowledge.pending().size)
         runBlocking { app.knowledge.indexPending() }
-        val moved = ask("When does the beta ship?")
-        assertTrue("new passage found", moved.take(3).any { it.recordingId == meeting.id && it.hit.chunk.text.contains("Monday") })
+        val moved = ask("Why did the beta move?")
+        assertTrue("new passage found", moved.first().recordingId == meeting.id && moved.first().hit.chunk.text.contains("Monday"))
 
         log("step: the test screen")
         scenario = ActivityScenario.launch(E2e.openIntent())

@@ -56,6 +56,16 @@ class KnowledgeTest {
         assertEquals(setOf("rec:open", "rec:folder"), only.map { it.key }.toSet())
     }
 
+    @Test fun aWeakMatchInTheFolderDoesntPushAStrongOneDown() {
+        val items = listOf(
+            item("rec:other", "launch party room" to unit(1f, 0f)),
+            item("rec:folder", "dentist call" to unit(0.1f, 1f)),
+        )
+        val hits = VectorSearch.search(items, unit(1f, 0f), "launch party room", { if (it == "rec:folder") "f1" else null }, Scope(null, setOf("f1")))
+        assertEquals(listOf("rec:other", "rec:folder"), hits.map { it.key })
+        assertEquals(Tier.THIS_FOLDER, hits[1].tier)
+    }
+
     @Test fun aNameInTheQuestionTipsTheBalance() {
         val items = listOf(item("rec:a", "Marco will send the report" to unit(1f, 1f), "Anthony will send the report" to unit(1f, 1f)))
         val hits = VectorSearch.search(items, unit(1f, 1f), "when did Anthony say he'd send it", { null })

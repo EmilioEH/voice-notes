@@ -86,6 +86,9 @@ object VectorSearch {
     /** At most this many passages of one recording or reading, so one long item doesn't fill the list. */
     const val PER_ITEM = 3
 
+    /** About where Arctic Embed's scores go from "on topic" (0.4 and up) to "unrelated" (under 0.2). */
+    const val RELEVANT = 0.3f
+
     private val WORD = Regex("[a-z0-9']+")
     private val STOP = setOf(
         "the", "and", "for", "with", "that", "this", "what", "when", "where", "who", "why", "how", "did", "does",
@@ -98,7 +101,9 @@ object VectorSearch {
 
     /**
      * The best passages for [query] (its vector [q]), highest score first within each tier, tiers in
-     * order: the open piece, its folder, then everything else. Passages under [minScore] are left out.
+     * order: the open piece, its folder, then everything else. A passage from the piece or folder only
+     * jumps ahead when it's a real match ([RELEVANT] or better), so a weak one never pushes a strong
+     * answer from elsewhere down. Passages under [minScore] are left out.
      */
     fun search(
         items: Collection<ItemIndex>,
@@ -130,7 +135,8 @@ object VectorSearch {
             best.sortByDescending { it.score }
             all += best.take(PER_ITEM)
         }
-        return all.sortedWith(compareBy<Hit> { it.tier.ordinal }.thenByDescending { it.score }).take(limit)
+        val rank = { h: Hit -> if (h.score >= RELEVANT) h.tier.ordinal else Tier.ELSEWHERE.ordinal }
+        return all.sortedWith(compareBy(rank).thenByDescending { it.score }).take(limit)
     }
 
     private fun boost(words: List<Regex>, text: String): Float {

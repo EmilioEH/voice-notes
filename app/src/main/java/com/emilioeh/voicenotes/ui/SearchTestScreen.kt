@@ -41,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.data.ChunkPart
 import com.emilioeh.voicenotes.data.KnowledgeIndex
-import com.emilioeh.voicenotes.data.Tier
 import com.emilioeh.voicenotes.models.ModelCatalog
 import com.emilioeh.voicenotes.models.ModelManager
 import kotlinx.coroutines.launch
@@ -183,14 +182,7 @@ fun SearchTestScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
-                    var lastTier: Tier? = null
                     list.forEach { f ->
-                        if (folderId != null && f.hit.tier != lastTier) {
-                            val name = folders.firstOrNull { it.id == folderId }?.name ?: "this folder"
-                            val head = if (f.hit.tier == Tier.ELSEWHERE) "Everywhere else" else "In $name"
-                            lastTier = f.hit.tier
-                            item { Text(head, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
-                        }
                         item {
                             ResultCard(f) {
                                 f.recordingId?.let { vm.navigate(Screen.Detail(it)) }
