@@ -596,7 +596,7 @@ class Asker(private val app: VoiceNotesApp) {
         }
         return AskPassage(
             text = c.text, title = f.title, where = where, score = f.hit.score,
-            block = if (f.hit.tier == Tier.THIS_PIECE) c.block else -1,
+            block = c.block,
             recordingId = f.recordingId, readId = f.readId, startMs = c.startMs, section = c.section,
         )
     }

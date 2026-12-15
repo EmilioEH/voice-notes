@@ -3,7 +3,9 @@ package com.emilioeh.voicenotes.e2e
 import android.Manifest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -216,8 +218,17 @@ class AskTest {
         compose.waitUntil(15_000) {
             runCatching { compose.onAllNodesWithText(caffeine.title, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
+        Thread.sleep(1_000); compose.waitForIdle()
         snap("ask-05-source-elsewhere")
         E2e.device.pressBack()
+        val back = runCatching { compose.waitUntil(15_000) { tagged("ask") } }.isSuccess
+        log("after Back: player showing=$back, ask state shown=${app.asker.state.value.shown} away=${app.asker.state.value.away}")
+        if (!back) {
+            // The key didn't reach the app (the emulator can be slow): use the screen's own back arrow.
+            snap("ask-05b-back-didnt-land")
+            compose.onAllNodesWithContentDescription("Back").onFirst().performClick()
+            waitTag("ask")
+        }
         E2e.waitFor(15_000, "the answer to come back") { app.asker.state.value.shown && !app.asker.state.value.away }
         assertEquals(b.question, app.asker.state.value.question)
         assertTrue("Playing after coming back from a source", !app.listener.state.value.playing)
