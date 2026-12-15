@@ -44,6 +44,9 @@ class VoiceNotesApp : Application() {
     /** Reads a saved page aloud with Kokoro. */
     val listener by lazy { com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads) }
 
+    /** Ask a question about what's being heard. */
+    val asker by lazy { com.emilioeh.voicenotes.listen.Asker(this) }
+
     /** The Notra was plugged in while the app is open: the screen brings in new recordings. */
     val notraConnected = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 

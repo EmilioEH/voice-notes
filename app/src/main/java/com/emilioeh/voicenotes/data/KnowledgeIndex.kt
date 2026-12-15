@@ -123,6 +123,13 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
 
     private fun isCurrent(s: Source): Boolean = items[s.key]?.let { it.stamp == s.stamp && it.model == ModelCatalog.SEARCH_ID } == true
 
+    /** True when [key] ("read:<id>" or "rec:<id>") is in the index and up to date. */
+    fun isIndexed(key: String): Boolean {
+        ensureLoaded()
+        val s = sources().firstOrNull { it.key == key } ?: return false
+        return isCurrent(s)
+    }
+
     /** Items that aren't indexed yet, or changed since. */
     fun pending(): List<Source> {
         ensureLoaded()

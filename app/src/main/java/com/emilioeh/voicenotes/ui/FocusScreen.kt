@@ -163,6 +163,10 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
+    // Leaving the player ends a question in progress (the piece stays paused).
+    DisposableEffect(id) {
+        onDispose { if (vm.core.asker.state.value.readId == id) vm.core.asker.close(resume = false) }
+    }
 
     var focus by rememberSaveable { mutableStateOf(prefs.getBoolean(PREF_FOCUS, false)) }
     // The ripple that runs out from the target button when focus mode starts or ends.
@@ -235,7 +239,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     navigationIcon = { BackButton { if (focus) setFocus(false) else vm.back() } },
                     actions = {
                         if (s.sentences.isNotEmpty()) OutlinePill(s, big = f, words = roomy) { outlineOpen = true }
-                        AskPill(big = f, words = roomy) { vm.message("Asking about what you hear comes in the next round, with folders.") }
+                        AskPill(big = f, words = roomy) { vm.core.asker.open(id) }
                         Box {
                             OverflowButton { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -310,6 +314,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
     if (outlineOpen) OutlineSheet(vm, s, cum, onDismiss = { outlineOpen = false })
+    AskSheet(vm)
 }
 
 private const val PREF_FOCUS = "focus_mode"
@@ -1047,7 +1052,7 @@ private fun VoiceChip(s: ListenState, onPick: (String) -> Unit) {
     }
 }
 
-/** The Ask pill at top right. It grows in focus mode. Asking itself comes in the next round. */
+/** The Ask pill at top right. It grows in focus mode. Tapping it pauses and listens for a question. */
 @Composable
 private fun AskPill(big: Float, words: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }

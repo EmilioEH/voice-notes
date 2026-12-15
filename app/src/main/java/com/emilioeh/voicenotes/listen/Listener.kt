@@ -17,6 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -100,12 +103,19 @@ class Listener(
     private val settings: Settings,
     private val reads: ReadStore,
 ) {
-    private val voiceScope = CoroutineScope(SupervisorJob() + Executors.newSingleThreadExecutor { r ->
+    private val voiceThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "listen-voice").apply { priority = Thread.MAX_PRIORITY }
-    }.asCoroutineDispatcher())
-    private val scriptScope = CoroutineScope(SupervisorJob() + Executors.newSingleThreadExecutor { r ->
+    }.asCoroutineDispatcher()
+    private val scriptThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "listen-script")
-    }.asCoroutineDispatcher())
+    }.asCoroutineDispatcher()
+    private val voiceScope = CoroutineScope(SupervisorJob() + voiceThread)
+    private val scriptScope = CoroutineScope(SupervisorJob() + scriptThread)
+
+    /** An answer is being spoken: making the piece's audio ahead waits, so the answer comes quickly. */
+    @Volatile private var asideBusy = false
+    /** A question is being answered with the summary model: the script step waits its turn. */
+    @Volatile private var askHold = false
 
     private val _state = MutableStateFlow(ListenState())
     val state: StateFlow<ListenState> = _state.asStateFlow()
@@ -358,6 +368,124 @@ class Listener(
         }
     }
 
+    // ---------------- asking about what's heard ----------------
+
+    /** Roughly the last [count] sentences heard, ending with the one being heard now. */
+    fun recentText(count: Int = 8): String {
+        val s = _state.value
+        if (s.sentences.isEmpty()) return ""
+        val end = s.sentence.coerceIn(0, s.sentences.size - 1)
+        return s.sentences.subList(maxOf(0, end - count + 1), end + 1).joinToString(" ")
+    }
+
+    /** The first sentence of paragraph [block] of the open piece, to jump to it. */
+    fun sentenceOfBlock(block: Int): Int? = blockOf.indexOfFirst { it >= block }.takeIf { it >= 0 }
+
+    /** The summary model is on the phone, so questions can be answered. */
+    val canAnswer: Boolean get() = models.selected(ModelKind.LLM) != null
+
+    /**
+     * Runs [block] with the summary model loaded, on the thread that owns it. The script step waits
+     * meanwhile and finds the model still loaded afterwards. Null when there's no summary model.
+     */
+    suspend fun <T> withAnswerModel(block: (LlamaEngine) -> T): T? {
+        val llm = models.selected(ModelKind.LLM) ?: return null
+        askHold = true
+        try {
+            return withContext(scriptThread) {
+                // Same settings as the script step, so neither has to load the model again.
+                director.load(models.file(llm).absolutePath, 4096, maxOf(2, settings.current.threads / 2))
+                block(director)
+            }
+        } finally {
+            askHold = false
+        }
+    }
+
+    /** Stops an answer being written. */
+    fun stopAnswer() = director.abort()
+
+    /** Waits (up to [timeoutMs]) for Kokoro to be loaded, loading it if it's on the phone. False if it can't be. */
+    suspend fun voiceReady(timeoutMs: Long = 30_000): Boolean {
+        if (voiceHandle != 0L) return true
+        if (kokoro?.let { it.id in models.installed.value } != true) return false
+        loadVoice()
+        val until = System.currentTimeMillis() + timeoutMs
+        while (voiceHandle == 0L && System.currentTimeMillis() < until) {
+            if (_state.value.error != null && !_state.value.loadingVoice) return false
+            delay(100)
+        }
+        return voiceHandle != 0L
+    }
+
+    /**
+     * Speaks each sentence that arrives on [text] with [voice], one after the other, while the piece
+     * stays paused. Making a sentence's audio overlaps with playing the one before. [onSpeaking] tells
+     * which sentence (counted from 0) is being heard. Returns when the last one has been heard, or
+     * when cancelled.
+     */
+    suspend fun speakAside(text: ReceiveChannel<String>, voice: String, onSpeaking: (Int) -> Unit) = coroutineScope {
+        if (!voiceReady()) throw IllegalStateException("The reading voice isn't ready")
+        asideBusy = true
+        val speed = _state.value.speed
+        val pcm = Channel<FloatArray>(capacity = 3)
+        try {
+            launch(voiceThread) {
+                try {
+                    for (sentence in text) {
+                        val spoken = Speakable.speak(sentence).trim()
+                        if (spoken.isEmpty()) continue
+                        val out = TtsNative.nativeGenerate(
+                            voiceHandle, spoken.toByteArray(Charsets.UTF_8), voice, "", speed, 1234, 0,
+                            object : TtsListener { override fun onFrames(frames: Int) {} },
+                        )
+                        if (out == null) {
+                            note("answer sentence failed: ${TtsNative.nativeLastError(voiceHandle)}")
+                            continue
+                        }
+                        pcm.send(out)
+                    }
+                } finally {
+                    pcm.close()
+                }
+            }
+            withContext(Dispatchers.IO) {
+                val rate = sampleRate
+                val track = speechTrack(rate)
+                var written = 0L
+                try {
+                    track.play()
+                    var i = 0
+                    for (p in pcm) {
+                        val startFrame = written
+                        // Report the sentence once its first sound is actually heard.
+                        var reported = false
+                        var off = 0
+                        val gap = FloatArray(rate / 4)
+                        val all = p + gap
+                        while (off < all.size && isActive) {
+                            val n = minOf(all.size - off, rate / 20)
+                            val w = track.write(all, off, n, AudioTrack.WRITE_BLOCKING)
+                            if (w < 0) throw IllegalStateException("AudioTrack write failed: $w")
+                            off += w; written += w
+                            if (!reported && (track.playbackHeadPosition.toLong() and 0xFFFFFFFFL) >= startFrame) {
+                                onSpeaking(i); reported = true
+                            }
+                        }
+                        if (!reported) onSpeaking(i)
+                        i++
+                    }
+                    // Let the last sentence finish playing.
+                    while (isActive && (track.playbackHeadPosition.toLong() and 0xFFFFFFFFL) < written) delay(30)
+                } finally {
+                    runCatching { track.pause() }; runCatching { track.flush() }; runCatching { track.release() }
+                }
+            }
+        } finally {
+            asideBusy = false
+        }
+    }
+
     // ---------------- making audio ----------------
 
     private fun startMaking() {
@@ -369,6 +497,7 @@ class Listener(
         while (voiceHandle == 0L && isActive) delay(100)
         val dir = File(cacheRoot, _state.value.readId ?: "x").apply { mkdirs() }
         while (isActive) {
+            if (asideBusy) { delay(60); continue }
             val cur = cursor
             val i = (cur until minOf(pairs.size, cur + AHEAD)).firstOrNull { !made.containsKey(it) }
             _state.update { it.copy(ahead = (cur until pairs.size).takeWhile { made.containsKey(it) }.count()) }
@@ -440,6 +569,7 @@ class Listener(
             note("script step: loaded")
             var first = true
             while (isActive) {
+                if (askHold) { delay(150); continue }
                 val cur = cursor
                 val start = (cur until pairs.size).firstOrNull { !lines.containsKey(it) && !made.containsKey(it) }
                 if (start == null || start - cur > SCRIPT_AHEAD) { delay(300); continue }
@@ -518,21 +648,7 @@ class Listener(
             if (::thread.isInitialized) thread.interrupt()
         }
 
-        private fun newTrack(rate: Int): AudioTrack {
-            val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-            return AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                        .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
-                )
-                .setBufferSizeInBytes(maxOf(min, rate * 4 / 4))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        }
+        private fun newTrack(rate: Int): AudioTrack = speechTrack(rate)
 
         private fun run() {
             var track: AudioTrack? = null
@@ -625,4 +741,21 @@ class Listener(
         private const val PREF_VOICE = "listen_voice"
         private const val PREF_SPEED = "listen_speed"
     }
+}
+
+/** A track that plays mono float speech at [rate], as media (so it follows the media volume and earbuds). */
+internal fun speechTrack(rate: Int): AudioTrack {
+    val min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+    return AudioTrack.Builder()
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build(),
+        )
+        .setAudioFormat(
+            AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+        )
+        .setBufferSizeInBytes(maxOf(min, rate * 4 / 4))
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .build()
 }
