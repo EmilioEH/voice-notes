@@ -25,19 +25,37 @@ sealed class Screen {
     data object Home : Screen()
     data object Loops : Screen()
     data object Recorder : Screen()
-    data class Detail(val id: String) : Screen()
+    /** A note; [jump] opens it at a passage a search found. */
+    data class Detail(val id: String, val jump: Jump? = null) : Screen()
     data class Models(val tab: Int = 0) : Screen()
     data class HfBrowser(val kind: ModelKind) : Screen()
     data object Runs : Screen()
     data class FolderView(val id: String) : Screen()
     data object Storage : Screen()
     /** A web page saved to listen to, as a clean reading page. */
-    data class Reading(val id: String) : Screen()
+    data class Reading(val id: String, val jump: Jump? = null) : Screen()
     /** Focus mode: listening to a saved page with big controls. */
     data class Focus(val id: String) : Screen()
     /** Test screen for the knowledge index: search everything by meaning. */
     data object SearchTest : Screen()
 }
+
+/**
+ * Where to open a note or a page so a search result lands on its passage: [atMs] in a transcript,
+ * a notes [section] ("Decisions"), or a reading's first paragraph [block]. [text] is the passage,
+ * used to mark the lines it covers.
+ */
+data class Jump(val atMs: Long = -1, val section: String? = null, val block: Int = -1, val text: String = "")
+
+/** The test search screen's last search, kept while a result is open so Back returns to it. */
+data class SearchMemory(
+    val query: String = "",
+    val folderId: String? = null,
+    val results: List<com.emilioeh.voicenotes.data.KnowledgeIndex.Found>? = null,
+    val took: Long = 0,
+    val index: Int = 0,
+    val offset: Int = 0,
+)
 
 /** What the screen hands to the activity: things that need Android's own pickers or permissions. */
 data class AppActions(
@@ -402,6 +420,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissCrashReport() {
         crashReport.value = null
     }
+
+    /** The test search screen's last search (see [SearchMemory]). */
+    var searchMemory = SearchMemory()
 
     fun navigate(s: Screen) {
         com.emilioeh.voicenotes.diag.CrashReporter.crumb("opened $s")

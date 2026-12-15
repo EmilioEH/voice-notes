@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -164,7 +165,32 @@ class SearchTest {
         )
         compose.onAllNodesWithTag("searchResult").onFirst().performClick()
         compose.waitUntil(15_000) { !tagged("searchBox") }
-        shot("search-03-opened")
+        // Opens right at the passage, marked.
+        compose.waitUntil(15_000) { tagged("foundPassage") }
+        Thread.sleep(1_000); compose.waitForIdle()
+        shot("search-03-opened-at-passage")
+
+        // Back returns to the search as it was: same question, same results.
+        E2e.device.pressBack()
+        compose.waitUntil(15_000) { tagged("searchBox") }
+        assertTrue("question kept", seen("when is the dentist"))
+        assertTrue("results kept", tagged("searchResult"))
+        shot("search-04-back")
+
+        // A saved article opens at its paragraph.
+        compose.onNodeWithTag("searchBox").performTextClearance()
+        compose.onNodeWithTag("searchBox").performTextInput("sleep before an exam")
+        compose.onNodeWithTag("searchGo").performClick()
+        compose.waitUntil(60_000) {
+            runCatching {
+                compose.onAllNodesWithTag("searchResult").onFirst()
+                    .assert(androidx.compose.ui.test.hasText("How sleep helps memory", substring = true))
+                true
+            }.getOrDefault(false)
+        }
+        compose.onAllNodesWithTag("searchResult").onFirst().performClick()
+        compose.waitUntil(15_000) { tagged("foundPassage") }
+        shot("search-05-reading-at-passage")
     }
 
     private fun tagged(tag: String) = runCatching {

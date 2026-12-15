@@ -20,6 +20,7 @@ import com.emilioeh.voicenotes.data.NoteItem
 import com.emilioeh.voicenotes.data.NoteItems
 import com.emilioeh.voicenotes.data.NotesFormat
 import com.emilioeh.voicenotes.data.Person
+import androidx.compose.foundation.border
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -122,7 +124,7 @@ val LANGUAGES = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
+fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jump: Jump? = null) {
     val ctx = LocalContext.current
     val store = vm.core.store
     val recordings by store.recordings.collectAsStateWithLifecycle()
@@ -236,11 +238,12 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     GetStarted(vm, rec, hasSpeech, hasLlm)
                 }
             } else {
-                NotesSections(vm, rec, version, progress, makingNotes = jobsHere.any { it is Job.Generate && it.type.isNotes }, hasLlm, people, seek)
+                NotesSections(vm, rec, version, progress, makingNotes = jobsHere.any { it is Job.Generate && it.type.isNotes }, hasLlm, people, seek, jump)
                 AskSection(vm, rec, version, progress, making(OutputType.ASK), hasLlm)
                 TranscriptSection(
                     vm, rec, transcript, version, progress, playPos, playing,
                     transcribing = transcribing, makingClean = making(OutputType.CLEAN), hasLlm = hasLlm, onSeek = seek,
+                    jump = jump?.takeIf { it.atMs >= 0 && it.section == null },
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -454,6 +457,7 @@ private fun NotesSections(
     hasLlm: Boolean,
     people: List<Person>,
     onSeek: (Long) -> Unit,
+    jump: Jump? = null,
 ) {
     val store = vm.core.store
     val summary = remember(rec.id, version) { store.output(rec.id, OutputType.SUMMARY)?.let { Notifier.stripMadeWith(it) } }
@@ -486,20 +490,20 @@ private fun NotesSections(
             if (makingNotes) Hint("Redoing the notes is waiting its turn…")
             else OutlinedButton(onClick = { vm.core.jobs.generate(rec.id, OutputType.SUMMARY) }) { Text("Redo notes in the new layout") }
         }
-        OutputSection(vm, rec, OutputType.SUMMARY, version, null, false, hasLlm)
-        ItemsSection(vm, rec, OutputType.AGREEMENTS, version, null, false, hasLlm, people)
-        ItemsSection(vm, rec, OutputType.TODOS, version, null, false, hasLlm, people)
+        OutputSection(vm, rec, OutputType.SUMMARY, version, null, false, hasLlm, jump)
+        ItemsSection(vm, rec, OutputType.AGREEMENTS, version, null, false, hasLlm, people, jump)
+        ItemsSection(vm, rec, OutputType.TODOS, version, null, false, hasLlm, people, jump)
         return
     }
     if (makingNotes) Hint("Redoing the notes is waiting its turn…")
 
     SectionHeader("Overview")
-    Panel(Modifier.fillMaxWidth()) { Text(split.first, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
+    Panel(Modifier.fillMaxWidth().then(foundSection("Overview", jump))) { Text(split.first, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
 
     SectionHeader("Key points")
     val points = remember(split.second) { NotesFormat.keyPoints(split.second) }
-    if (points.none { it.moments.isNotEmpty() }) Panel(Modifier.fillMaxWidth()) { MarkdownText(split.second, Modifier.padding(16.dp)) }
-    else Panel(Modifier.fillMaxWidth()) {
+    if (points.none { it.moments.isNotEmpty() }) Panel(Modifier.fillMaxWidth().then(foundSection("Key points", jump))) { MarkdownText(split.second, Modifier.padding(16.dp)) }
+    else Panel(Modifier.fillMaxWidth().then(foundSection("Key points", jump))) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
             points.forEachIndexed { i, point -> ThemeLine(rec.id, i, point, onSeek) }
         }
@@ -508,7 +512,7 @@ private fun NotesSections(
     val decisions = remember(rec.id, version) { NoteItems.decisions(store.output(rec.id, OutputType.DECISIONS)?.let { Notifier.stripMadeWith(it) }) }
     SectionHeader("Decisions")
     if (decisions.isEmpty()) Hint("Nothing was decided in this one.")
-    else Panel(Modifier.fillMaxWidth()) {
+    else Panel(Modifier.fillMaxWidth().then(foundSection("Decisions", jump))) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             decisions.forEach { AgreementLine(it, people, onSource = onSeek) }
         }
@@ -518,7 +522,7 @@ private fun NotesSections(
     val ticks = remember(rec.id, version) { store.ticks(rec.id) }
     SectionHeader("To-dos")
     if (todos.isEmpty()) Hint("Nobody committed to anything in this one.")
-    else Panel(Modifier.fillMaxWidth()) {
+    else Panel(Modifier.fillMaxWidth().then(foundSection("To-dos", jump))) {
         Column(Modifier.padding(4.dp)) {
             todos.forEach { item ->
                 TodoLine(item, people, done = ticks[item.key] != null, onSource = onSeek) { store.setTick(rec.id, item.key, it) }
@@ -536,6 +540,7 @@ private fun OutputSection(
     progress: JobProgress?,
     making: Boolean,
     hasLlm: Boolean,
+    jump: Jump? = null,
 ) {
     val output = remember(rec.id, type, version) { vm.core.store.output(rec.id, type)?.let { Notifier.stripMadeWith(it) } }
     val live = progress?.takeIf { (it.job as? Job.Generate)?.type == type }
@@ -544,7 +549,7 @@ private fun OutputSection(
     SectionHeader(type.label)
     when {
         live != null -> if (live.liveText.isNotBlank()) MarkdownText(live.liveText) else Hint("Writing…")
-        output != null -> Panel(Modifier.fillMaxWidth()) { MarkdownText(output, Modifier.padding(16.dp)) }
+        output != null -> Panel(Modifier.fillMaxWidth().then(foundSection(type.label, jump))) { MarkdownText(output, Modifier.padding(16.dp)) }
         making -> Hint("Waiting its turn…")
     }
 }
@@ -564,6 +569,7 @@ private fun ItemsSection(
     making: Boolean,
     hasLlm: Boolean,
     people: List<Person>,
+    jump: Jump? = null,
 ) {
     val store = vm.core.store
     val output = remember(rec.id, type, version) { store.output(rec.id, type)?.let { Notifier.stripMadeWith(it) } }
@@ -577,8 +583,8 @@ private fun ItemsSection(
     when {
         live != null -> if (live.liveText.isNotBlank()) MarkdownText(live.liveText) else Hint("Writing…")
         output != null && none -> Hint(if (todo) "Nothing to do from this one." else "Nobody agreed to anything in this one.")
-        output != null && items.isEmpty() -> Panel(Modifier.fillMaxWidth()) { MarkdownText(output, Modifier.padding(16.dp)) }
-        output != null -> Panel(Modifier.fillMaxWidth()) {
+        output != null && items.isEmpty() -> Panel(Modifier.fillMaxWidth().then(foundSection(type.label, jump))) { MarkdownText(output, Modifier.padding(16.dp)) }
+        output != null -> Panel(Modifier.fillMaxWidth().then(foundSection(type.label, jump))) {
             Column(Modifier.padding(horizontal = if (todo) 4.dp else 16.dp, vertical = if (todo) 4.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (todo) 0.dp else 12.dp)) {
                 if (todo) {
                     items.forEach { item ->
@@ -728,8 +734,11 @@ private fun TranscriptSection(
     makingClean: Boolean,
     hasLlm: Boolean,
     onSeek: (Long) -> Unit,
+    jump: Jump? = null,
 ) {
     val names = remember(rec.id, version) { vm.core.store.speakerNames(rec.id) }
+    // The lines a search result covers: marked, and scrolled to when the note opens.
+    val found = remember(transcript, jump) { jump?.let { foundLines(transcript, it) } }
     val cleanText = remember(rec.id, version) { vm.core.store.output(rec.id, OutputType.CLEAN)?.let { Notifier.stripMadeWith(it) } }
     var clean by rememberSaveable(rec.id) { mutableStateOf(false) }
     var editing by rememberSaveable(rec.id) { mutableStateOf(false) }
@@ -806,7 +815,7 @@ private fun TranscriptSection(
                 }
             }
             SpeakerChips(transcript, names) { renamingSpeaker = it }
-            SegmentList(transcript, names, rec.bookmarks, onSeek, { renamingSpeaker = it }, playPos, playing, follow)
+            SegmentList(transcript, names, rec.bookmarks, onSeek, { renamingSpeaker = it }, playPos, playing, follow, found)
         }
     }
 
@@ -1007,8 +1016,17 @@ private fun SegmentList(
     playPos: State<Long>? = null,
     playing: State<Boolean>? = null,
     follow: Boolean = false,
+    found: IntRange? = null,
 ) {
     val starts = remember(segments) { LongArray(segments.size) { segments[it].startMs } }
+    val foundAt = remember { BringIntoViewRequester() }
+    LaunchedEffect(found) {
+        if (found != null) {
+            delay(350)
+            // Bring the passage up with room below it, so it reads near the top of the screen.
+            runCatching { foundAt.bringIntoView(Rect(0f, 0f, 1f, 1200f)) }
+        }
+    }
     // Lines that hold a moment marked while recording.
     val marked = remember(segments, bookmarks) {
         bookmarks.mapNotNull { b ->
@@ -1060,12 +1078,14 @@ private fun SegmentList(
                 }
                 last = s.speaker
                 val isActive = i == active
+                val isFound = found != null && i in found
                 val edge = if (s.speaker >= 0) speakerColor(s.speaker) else Color.Transparent
                 Row(
                     Modifier.fillMaxWidth()
                         .then(if (isActive) Modifier.bringIntoViewRequester(requester) else Modifier)
+                        .then(if (found != null && i == found.first) Modifier.bringIntoViewRequester(foundAt).testTag("foundPassage") else Modifier)
                         .background(
-                            if (isActive) LocalLook.current.highlight else Color.Transparent,
+                            if (isActive || isFound) LocalLook.current.highlight else Color.Transparent,
                             RoundedCornerShape(12.dp),
                         )
                         .clip(RoundedCornerShape(12.dp))
@@ -1435,4 +1455,37 @@ private fun fullExport(vm: AppViewModel, rec: Recording, transcript: List<Segmen
     }
     appendLine("== Transcript ==")
     appendLine(Speakers.text(transcript, vm.core.store.speakerNames(rec.id)) { formatDuration(it) })
+}
+
+
+/**
+ * The transcript lines a search passage covers: from the line playing at [Jump.atMs], on through the
+ * lines whose words are in the passage.
+ */
+internal fun foundLines(segments: List<Segment>, jump: Jump): IntRange? {
+    if (segments.isEmpty() || jump.atMs < 0) return null
+    var first = segments.indexOfLast { it.startMs <= jump.atMs }
+    if (first < 0) first = 0
+    val text = jump.text.lowercase()
+    fun inPassage(s: Segment): Boolean {
+        val words = s.text.trim().lowercase().take(40)
+        return words.isNotBlank() && text.contains(words)
+    }
+    var last = first
+    while (last + 1 < segments.size && last - first < 40 && inPassage(segments[last + 1])) last++
+    return first..last
+}
+
+/** The notes section a search result points to: outlined, and scrolled to when the note opens. */
+@Composable
+private fun foundSection(title: String, jump: Jump?): Modifier {
+    if (jump?.section == null || !title.equals(jump.section, ignoreCase = true)) return Modifier
+    val req = remember { BringIntoViewRequester() }
+    LaunchedEffect(jump) {
+        delay(350)
+        runCatching { req.bringIntoView(Rect(0f, 0f, 1f, 1200f)) }
+    }
+    return Modifier.bringIntoViewRequester(req)
+        .border(3.dp, LocalLook.current.highlight.copy(alpha = 1f), MaterialTheme.shapes.large)
+        .testTag("foundSection")
 }

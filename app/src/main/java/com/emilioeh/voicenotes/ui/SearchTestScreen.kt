@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -25,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,11 +64,19 @@ fun SearchTestScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
 
-    var query by remember { mutableStateOf("") }
-    var folderId by remember { mutableStateOf<String?>(null) }
-    var results by remember { mutableStateOf<List<KnowledgeIndex.Found>?>(null) }
+    // Starts from the last search, so coming back from a result shows it as it was.
+    val kept = remember { vm.searchMemory }
+    var query by remember { mutableStateOf(kept.query) }
+    var folderId by remember { mutableStateOf(kept.folderId) }
+    var results by remember { mutableStateOf(kept.results) }
     var searching by remember { mutableStateOf(false) }
-    var took by remember { mutableStateOf(0L) }
+    var took by remember { mutableStateOf(kept.took) }
+    val listState = rememberLazyListState(kept.index, kept.offset)
+    DisposableEffect(Unit) {
+        onDispose {
+            vm.searchMemory = SearchMemory(query, folderId, results, took, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        }
+    }
 
     LaunchedEffect(installed) { k.refreshStatus() }
 
@@ -97,6 +107,7 @@ fun SearchTestScreen(vm: AppViewModel, host: @Composable () -> Unit) {
     ) { pad ->
         LazyColumn(
             Modifier.fillMaxSize().padding(pad).readableWidth().testTag("searchTest"),
+            state = listState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -185,8 +196,10 @@ fun SearchTestScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                     list.forEach { f ->
                         item {
                             ResultCard(f) {
-                                f.recordingId?.let { vm.navigate(Screen.Detail(it)) }
-                                f.readId?.let { vm.navigate(Screen.Reading(it)) }
+                                val c = f.hit.chunk
+                                val jump = Jump(atMs = c.startMs, section = c.section, block = c.block, text = c.text)
+                                f.recordingId?.let { vm.navigate(Screen.Detail(it, jump)) }
+                                f.readId?.let { vm.navigate(Screen.Reading(it, jump)) }
                             }
                         }
                     }

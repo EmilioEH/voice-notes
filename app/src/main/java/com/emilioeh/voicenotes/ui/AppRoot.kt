@@ -45,11 +45,11 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             is Screen.FolderView -> FolderScreen(vm, screen.id, host, actions)
             Screen.Storage -> StorageScreen(vm, host, actions)
             Screen.Recorder -> RecorderScreen(vm, host)
-            is Screen.Detail -> DetailScreen(vm, screen.id, host)
+            is Screen.Detail -> DetailScreen(vm, screen.id, host, screen.jump)
             is Screen.Models -> ModelsScreen(vm, screen.tab, host)
             is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
             Screen.Runs -> RunsScreen(vm, host)
-            is Screen.Reading -> ReadingScreen(vm, screen.id, host)
+            is Screen.Reading -> ReadingScreen(vm, screen.id, host, screen.jump)
             is Screen.Focus -> FocusScreen(vm, screen.id, host)
             Screen.SearchTest -> SearchTestScreen(vm, host)
         }

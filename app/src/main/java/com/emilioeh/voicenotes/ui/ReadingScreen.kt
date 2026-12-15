@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
@@ -38,7 +42,7 @@ import com.emilioeh.voicenotes.R
 /** A saved web page as a clean reading page: the words that will be read aloud, nothing else. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
+fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jump: Jump? = null) {
     val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
     val read = reads.firstOrNull { it.id == id }
     val ctx = LocalContext.current
@@ -50,6 +54,15 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             Text("This page was deleted.", Modifier.padding(pad).padding(16.dp))
         }
         return
+    }
+
+    // A search result opens the page at its passage, marked.
+    val found = remember(read.id, jump) { jump?.let { foundBlocks(read.blocks, it) } }
+    val listState = rememberLazyListState()
+    LaunchedEffect(found) {
+        val f = found ?: return@LaunchedEffect
+        val before = 1 + if (read.moments.isNotEmpty()) read.moments.size + 2 else 0
+        runCatching { listState.scrollToItem(before + f.first) }
     }
 
     Scaffold(
@@ -80,6 +93,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             val side = readableSide(maxWidth, 20.dp)
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("reading"),
+                state = listState,
                 contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -109,11 +123,15 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         Text("The text", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
-                itemsIndexed(read.blocks, key = { i, _ -> i }) { _, b ->
+                itemsIndexed(read.blocks, key = { i, _ -> i }) { i, b ->
+                    val mark = if (found != null && i in found) {
+                        Modifier.background(LocalLook.current.highlight, RoundedCornerShape(12.dp)).padding(horizontal = 6.dp, vertical = 4.dp)
+                            .then(if (i == found.first) Modifier.testTag("foundPassage") else Modifier)
+                    } else Modifier
                     if (b.heading) {
-                        Text(b.text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp))
+                        Text(b.text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 8.dp).then(mark))
                     } else {
-                        Text(b.text, style = MaterialTheme.typography.bodyLarge)
+                        Text(b.text, style = MaterialTheme.typography.bodyLarge, modifier = mark)
                     }
                 }
             }
@@ -160,4 +178,18 @@ internal fun MomentCard(m: com.emilioeh.voicenotes.listen.Moment, onListen: () -
             }
         }
     }
+}
+
+
+/** The paragraphs a search passage covers: from its first paragraph on through the ones whose words are in it. */
+internal fun foundBlocks(blocks: List<com.emilioeh.voicenotes.listen.Block>, jump: Jump): IntRange? {
+    if (jump.block !in blocks.indices) return null
+    val text = jump.text.lowercase()
+    var last = jump.block
+    while (last + 1 < blocks.size && last - jump.block < 30) {
+        val words = blocks[last + 1].text.trim().lowercase().take(40)
+        if (words.isBlank() || !text.contains(words)) break
+        last++
+    }
+    return jump.block..last
 }
