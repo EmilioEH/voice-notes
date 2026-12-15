@@ -142,7 +142,7 @@ class SearchTest {
         )
         assertEquals("only the changed meeting is waiting", 1, app.knowledge.pending().size)
         runBlocking { app.knowledge.indexPending() }
-        val moved = ask("Why did the beta move?")
+        val moved = ask("Why was the beta pushed back?")
         assertTrue("new passage found", moved.first().recordingId == meeting.id && moved.first().hit.chunk.text.contains("Monday"))
 
         log("step: the test screen")
