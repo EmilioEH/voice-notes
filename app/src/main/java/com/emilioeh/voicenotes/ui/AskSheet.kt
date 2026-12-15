@@ -220,17 +220,17 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
         Spacer(Modifier.height(20.dp))
         when (s.phase) {
             Phase.IDLE -> {
-                val ask: @Composable (Modifier) -> Unit = { ActionPill("Ask", { a.ask(typed) }, it.testTag("ask-send"), enabled = typed.isNotBlank()) }
-                if (s.canHear) ButtonRow(second = { ActionPill("Speak instead", a.listen, it.testTag("ask-speak"), icon = R.drawable.ic_mic, main = false) }, main = ask)
+                val ask: @Composable (Modifier) -> Unit = { ActionPill("Ask", { a.ask(typed) }, it.testTag("ask-send"), enabled = typed.isNotBlank(), side = 12.dp) }
+                if (s.canHear) ButtonRow(second = { ActionPill("Speak instead", a.listen, it.testTag("ask-speak"), icon = R.drawable.ic_mic, main = false, side = 12.dp) }, main = ask)
                 else ButtonRow(second = null, main = ask)
             }
             Phase.LISTENING -> ButtonRow(
-                second = { ActionPill("Type instead", a.typeInstead, it.testTag("ask-type"), main = false) },
-                main = { ActionPill("Done", a.doneSpeaking, it.testTag("ask-done")) },
+                second = { ActionPill("Type instead", a.typeInstead, it.testTag("ask-type"), main = false, side = 12.dp) },
+                main = { ActionPill("Done", a.doneSpeaking, it.testTag("ask-done"), side = 12.dp) },
             )
             Phase.HEARING, Phase.LOOKING, Phase.ANSWERING -> ButtonRow(
                 second = null,
-                main = { ActionPill("Stop", a.stop, it.testTag("ask-stop"), icon = R.drawable.ic_stop, main = false) },
+                main = { ActionPill("Stop", a.stop, it.testTag("ask-stop"), icon = R.drawable.ic_stop, main = false, side = 12.dp) },
             )
             Phase.DONE -> {
                 s.resumeAt?.let { ResumeCountdown(it, a) }
@@ -240,10 +240,10 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
                 Spacer(Modifier.height(6.dp))
                 ButtonRow(
                     second = {
-                        if (s.spoken && s.canHear) ActionPill("Ask another", { a.holdResume(); a.listen() }, it.testTag("ask-again"), icon = R.drawable.ic_mic, main = false)
-                        else ActionPill("Ask another", { a.holdResume(); a.typeInstead() }, it.testTag("ask-again"), main = false)
+                        if (s.spoken && s.canHear) ActionPill("Ask another", { a.holdResume(); a.listen() }, it.testTag("ask-again"), icon = R.drawable.ic_mic, main = false, side = 12.dp)
+                        else ActionPill("Ask another", { a.holdResume(); a.typeInstead() }, it.testTag("ask-again"), main = false, side = 12.dp)
                     },
-                    main = { ActionPill("Keep listening", a.keepListening, it.testTag("ask-keep-listening"), icon = R.drawable.ic_play) },
+                    main = { ActionPill("Keep listening", a.keepListening, it.testTag("ask-keep-listening"), icon = R.drawable.ic_play, side = 12.dp) },
                 )
             }
         }
@@ -256,7 +256,7 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
 private fun ButtonRow(second: (@Composable (Modifier) -> Unit)?, main: @Composable (Modifier) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (second != null) second(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-        main(Modifier.weight(1f))
+        main(Modifier.weight(1.15f))
     }
 }
 
@@ -345,7 +345,7 @@ private fun Answer(s: Asker.State, onSource: (Int) -> Unit) {
             if (i > 0) append(" ")
             if (i == s.speaking) withStyle(SpanStyle(background = look.highlight)) { append(line.text) } else append(line.text)
             line.sources.forEachIndexed { k, n ->
-                append(if (k == 0) "\u2009" else ",")
+                if (k == 0) append("\u2009") else withStyle(mark.style!!) { append(",") }
                 withLink(LinkAnnotation.Clickable("source-$n", mark) { onSource(n) }) { append(n.toString()) }
             }
         }
