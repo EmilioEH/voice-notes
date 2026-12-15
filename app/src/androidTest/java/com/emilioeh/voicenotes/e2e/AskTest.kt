@@ -61,6 +61,8 @@ class AskTest {
         runCatching { app.listener.close() }
         runCatching { scenario?.close() }
         runCatching { app.reads.reads.value.forEach { app.reads.delete(it.id) } }
+        // Back to the usual (focus mode), so the tests that run after this one see the app as before.
+        runCatching { app.getSharedPreferences("listen", android.content.Context.MODE_PRIVATE).edit().remove("focus_mode").commit() }
         E2e.clearAll()
         runCatching { runBlocking { app.knowledge.clear() } }
     }
