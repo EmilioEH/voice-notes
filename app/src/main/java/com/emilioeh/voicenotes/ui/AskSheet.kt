@@ -274,7 +274,7 @@ private fun Listening(s: Asker.State, a: AskActions) {
     Text("Ask your question", style = MaterialTheme.typography.headlineSmall)
     Spacer(Modifier.height(4.dp))
     Text(
-        s.mic?.let { "Listening with $it. I'll stop when you pause." } ?: "I'll stop when you pause.",
+        s.mic?.let { "Listening through $it. I'll stop when you pause." } ?: "I'll stop when you pause.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

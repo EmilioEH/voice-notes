@@ -62,7 +62,7 @@ class AskSheetScreenshotTest {
     )
 
     @Test @Config(qualifiers = "+notnight") fun askListeningLight() =
-        draw("ask-listening-light", base.copy(phase = Phase.LISTENING, level = 0.5f, mic = "your earbuds"))
+        draw("ask-listening-light", base.copy(phase = Phase.LISTENING, level = 0.5f, mic = "Galaxy Buds3 Pro"))
 
     @Test @Config(qualifiers = "+notnight") fun askAnswerLight() = draw("ask-answer-light", answered)
 

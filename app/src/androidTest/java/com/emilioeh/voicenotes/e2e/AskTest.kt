@@ -7,7 +7,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -66,6 +68,9 @@ class AskTest {
         compose.waitUntil(timeoutMs) { tagged(tag) }
     }
 
+    private fun click(tag: String) =
+        compose.onNodeWithTag(tag, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+
     private fun snap(name: String) {
         runCatching { compose.waitForIdle() }
         shot(name)
@@ -76,14 +81,15 @@ class AskTest {
         compose.onNodeWithTag("ask").performClick()
         waitTag("ask-sheet")
         assertTrue("Still playing while asking", !app.listener.state.value.playing)
-        // On the emulator there's nobody to speak: type instead.
-        if (tagged("ask-listening")) {
-            snap("ask-listening")
-            compose.onNodeWithTag("ask-type").performClick()
+        // On the emulator there's nobody to speak: type instead. The panel is a sheet that slides
+        // in while the mic animates, so press its buttons by their click action, not by a touch.
+        if (app.asker.state.value.phase == Asker.Phase.LISTENING) {
+            shot("ask-listening")
+            if (tagged("ask-type")) click("ask-type")
         }
         waitTag("ask-input")
         compose.onNodeWithTag("ask-input").performTextInput(question)
-        compose.onNodeWithTag("ask-send").performClick()
+        click("ask-send")
         val t0 = System.currentTimeMillis()
         var firstSentence = -1L
         // The answer is written and spoken on the app's own threads: poll its state.
@@ -166,7 +172,7 @@ class AskTest {
         snap("ask-03-answer-from-folder")
         // It wasn't playing when asked, so it waits; Keep listening plays it.
         assertTrue("Picked up by itself though it was paused", !app.listener.state.value.playing)
-        compose.onNodeWithTag("ask-keep-listening").performClick()
+        click("ask-keep-listening")
         E2e.waitFor(20_000, "Keep listening to play") { app.listener.state.value.playing }
         snap("ask-04-kept-listening")
     }

@@ -78,6 +78,7 @@ class Asker(private val app: VoiceNotesApp) {
         val error: String? = null,
         /** Mic loudness 0..1 while listening. */
         val level: Float = 0f,
+        /** The earbuds listening for the question, or null for the phone's own mic. */
         val mic: String? = null,
         /** When listening picks up again by itself (clock millis), or null. */
         val resumeAt: Long? = null,
@@ -257,7 +258,7 @@ class Asker(private val app: VoiceNotesApp) {
             val rec = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate / 5 * 2))
             check(rec.state == AudioRecord.STATE_INITIALIZED) { "mic not ready" }
             if (buds != null) rec.setPreferredDevice(buds)
-            _state.update { it.copy(mic = EarbudsMic.label(buds)) }
+            _state.update { it.copy(mic = buds?.let { b -> EarbudsMic.label(b) }) }
             val frame = rate / 50 // 20 ms
             val shorts = ShortArray(frame)
             val out = FloatArray(rate * 31)
