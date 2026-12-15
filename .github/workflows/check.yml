@@ -25,6 +25,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Get sherpa-onnx and ONNX Runtime
         run: .github/get-native.sh
+      - name: Get the search model's word list (for the tokenizer check)
+        run: .github/search-vocab.sh || echo "::warning::Couldn't get the word list; the tokenizer check is skipped."
       - name: Compile
         run: ./gradlew --no-daemon :app:compileReleaseKotlin :app:processReleaseResources
       - name: Fast checks (screens and widget, no emulator)

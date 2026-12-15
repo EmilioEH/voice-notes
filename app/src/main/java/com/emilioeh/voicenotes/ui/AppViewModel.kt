@@ -35,6 +35,8 @@ sealed class Screen {
     data class Reading(val id: String) : Screen()
     /** Focus mode: listening to a saved page with big controls. */
     data class Focus(val id: String) : Screen()
+    /** Test screen for the knowledge index: search everything by meaning. */
+    data object SearchTest : Screen()
 }
 
 /** What the screen hands to the activity: things that need Android's own pickers or permissions. */

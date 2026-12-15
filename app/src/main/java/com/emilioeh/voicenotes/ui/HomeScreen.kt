@@ -190,6 +190,11 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                                         vm.importFromNotra(pluggedIn = false)
                                     })
                                 }
+                                DropdownMenuItem(
+                                    text = { Text("Search everything (test)") },
+                                    onClick = { menu = false; vm.navigate(Screen.SearchTest) },
+                                    modifier = Modifier.testTag("menuSearchTest"),
+                                )
                                 // Storage and BOYA Notra live in Settings, so there's one way in to each.
                                 DropdownMenuItem(text = { Text("Models and settings") }, onClick = { menu = false; vm.navigate(Screen.Models()) })
                             } else {

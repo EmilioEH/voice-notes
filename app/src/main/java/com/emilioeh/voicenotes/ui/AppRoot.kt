@@ -51,6 +51,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             Screen.Runs -> RunsScreen(vm, host)
             is Screen.Reading -> ReadingScreen(vm, screen.id, host)
             is Screen.Focus -> FocusScreen(vm, screen.id, host)
+            Screen.SearchTest -> SearchTestScreen(vm, host)
         }
         }
         val report by vm.crashReport.collectAsStateWithLifecycle()

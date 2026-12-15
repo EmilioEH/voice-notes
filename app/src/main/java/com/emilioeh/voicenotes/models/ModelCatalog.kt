@@ -2,7 +2,7 @@ package com.emilioeh.voicenotes.models
 
 import org.json.JSONObject
 
-enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice") }
+enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice"), SEARCH("search") }
 
 /** Which engine runs a speech model. */
 enum class SpeechEngine(val label: String) {
@@ -65,6 +65,8 @@ object ModelCatalog {
     const val NEMOTRON_REPO = "NealCaren/Nemotron-3-Diarization-ONNX"
     /** The pyannote model speaker labels used before Nemotron; deleted once Nemotron is in place. */
     const val OLD_SPEAKER_SEGMENTATION = "model.onnx"
+    /** The meaning model behind search, Ask and folder suggestions (the knowledge index). */
+    const val SEARCH_ID = "arctic-embed-m"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
@@ -132,6 +134,17 @@ object ModelCatalog {
             61_774_240L + 208_456_512L,
             extraFiles = listOf("mmproj-Kokoro-82M-F16.gguf"),
             subdir = "kokoro-82m",
+        ),
+
+        // The knowledge index: turns passages and questions into meaning vectors, so search finds
+        // what was meant, not only the same words. Downloaded inside the app when search first needs it.
+        ModelInfo(
+            SEARCH_ID, ModelKind.SEARCH, "Arctic Embed M (search)",
+            "Snowflake's English search model. Lets search find passages by meaning across your recordings, notes and reading.",
+            "Snowflake/snowflake-arctic-embed-m-v1.5", "onnx/model_int8.onnx",
+            110_145_162L + 231_508L,
+            extraFiles = listOf("vocab.txt"),
+            subdir = "arctic-embed-m-v1.5",
         ),
 
         ModelInfo(

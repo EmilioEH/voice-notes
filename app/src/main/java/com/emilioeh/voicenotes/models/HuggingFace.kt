@@ -35,7 +35,7 @@ object HuggingFace {
                 ModelKind.LLM -> name.endsWith(".gguf") && !name.startsWith("mmproj") &&
                     !name.startsWith("mtp-") && !Regex("-\\d{5}-of-\\d{5}").containsMatchIn(name)
                 ModelKind.WHISPER -> name.endsWith(".bin") && name.startsWith("ggml")
-                ModelKind.SPEAKER, ModelKind.VOICE -> false
+                ModelKind.SPEAKER, ModelKind.VOICE, ModelKind.SEARCH -> false
             }
             if (!usable) return@mapNotNull null
             val size = o.optJSONObject("lfs")?.optLong("size") ?: o.optLong("size")

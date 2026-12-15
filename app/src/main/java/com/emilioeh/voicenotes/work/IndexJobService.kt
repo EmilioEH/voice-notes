@@ -1,0 +1,67 @@
+package com.emilioeh.voicenotes.work
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import com.emilioeh.voicenotes.VoiceNotesApp
+import com.emilioeh.voicenotes.diag.CrashReporter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Builds the knowledge index while the phone charges. Android starts it once the charger is in
+ * and stops it when the charger comes out; the work picks up where it left off next time.
+ */
+class IndexJobService : JobService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var stopped = false
+    private var job: Job? = null
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        stopped = false
+        val app = application as VoiceNotesApp
+        job = scope.launch {
+            var left = 0
+            try {
+                left = app.knowledge.indexPending(shouldStop = { stopped })
+            } catch (t: Throwable) {
+                CrashReporter.crumb("index job: $t")
+            } finally {
+                if (!stopped) jobFinished(params, left > 0)
+            }
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        stopped = true
+        // Ask to run again next time the conditions hold, if anything is left.
+        return true
+    }
+
+    override fun onDestroy() {
+        job?.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val JOB_ID = 4201
+
+        /** Asks Android to run the indexing the next time the phone is charging. */
+        fun schedule(context: Context) {
+            val js = context.getSystemService(JobScheduler::class.java) ?: return
+            if (js.getPendingJob(JOB_ID) != null) return
+            val info = JobInfo.Builder(JOB_ID, ComponentName(context, IndexJobService::class.java))
+                .setRequiresCharging(true)
+                .setRequiresBatteryNotLow(true)
+                .build()
+            runCatching { js.schedule(info) }
+        }
+    }
+}

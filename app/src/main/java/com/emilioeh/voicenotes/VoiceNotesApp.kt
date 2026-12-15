@@ -38,6 +38,9 @@ class VoiceNotesApp : Application() {
     /** Web pages saved to listen to. */
     val reads by lazy { com.emilioeh.voicenotes.listen.ReadStore(this) }
 
+    /** Passages of every recording and reading with their meaning, for search, Ask and folder suggestions. */
+    val knowledge by lazy { com.emilioeh.voicenotes.data.KnowledgeIndex(this) }
+
     /** Reads a saved page aloud with Kokoro. */
     val listener by lazy { com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads) }
 
@@ -76,6 +79,40 @@ class VoiceNotesApp : Application() {
         })
         createChannels()
         watchForQuickActions()
+        keepIndexUpToDate()
+    }
+
+    /**
+     * Adds new and changed recordings and pages to the knowledge index. Without a charger only small
+     * items from the last day are added right away; the rest wait for the charger (IndexJobService).
+     * Nothing runs while a recording is being transcribed or summarized.
+     */
+    private fun keepIndexUpToDate() {
+        appScope.launchCatching {
+            kotlinx.coroutines.flow.combine(
+                store.version,
+                reads.reads,
+                models.installed,
+                jobs.current.map { it == null }.distinctUntilChanged(),
+            ) { v, r, m, idle -> listOf(v, r.size, r.sumOf { it.blocks.size }, m.size, idle) }
+                .debounce(10_000)
+                .collect {
+                    val k = knowledge
+                    k.refreshStatus()
+                    if (!k.modelReady || k.status.value.waiting == 0) return@collect
+                    com.emilioeh.voicenotes.work.IndexJobService.schedule(this@VoiceNotesApp)
+                    if (jobs.current.value != null || k.status.value.running) return@collect
+                    val now = System.currentTimeMillis()
+                    if (k.isCharging) {
+                        k.indexPending(shouldStop = { jobs.current.value != null })
+                    } else {
+                        k.indexPending(
+                            which = { now - it.createdAt < com.emilioeh.voicenotes.data.KnowledgeIndex.RECENT_MS && it.words <= com.emilioeh.voicenotes.data.KnowledgeIndex.SMALL_WORDS },
+                            shouldStop = { jobs.current.value != null },
+                        )
+                    }
+                }
+        }
     }
 
     /** Keeps the widget, the record tile and the "latest recording" shortcut up to date. */

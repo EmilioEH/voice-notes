@@ -175,6 +175,12 @@
                 android:value="On-device speech transcription and text summaries of the user's own recordings" />
         </service>
 
+        <!-- Builds the search index while the phone charges. -->
+        <service
+            android:name=".work.IndexJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
