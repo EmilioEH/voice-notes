@@ -92,11 +92,48 @@ class AskPartsTest {
         assertEquals(listOf("Nothing here covers that."), stream("<think>\n\n</think>\n\nNothing here covers that."))
     }
 
-    @Test fun markdownAndCitationsAreTidied() {
+    @Test fun markdownIsTidiedAndSourceMarksStay() {
         assertEquals(
-            listOf("The main point is that sleep helps memory.", "Two studies show it."),
+            listOf("The main point is that sleep helps memory [2].", "Two studies show it."),
             stream("**The main point** is that *sleep* helps memory [2].\n- Two studies show it."),
         )
+        assertEquals("It was in March [2,3].", SentenceStream.tidy("It was in March [Passage 2, 3]."))
+    }
+
+    @Test fun aSourceMarkAfterTheFullStopStaysWithItsSentence() {
+        val s = SentenceStream()
+        assertEquals(emptyList<String>(), s.feed("Ana sends the slides on Friday. ["))
+        assertEquals(listOf("Ana sends the slides on Friday. [2]"), s.feed("2] Then the team reviews them. [3"))
+        assertEquals(emptyList<String>(), s.feed("]"))
+        assertEquals(listOf("Then the team reviews them. [3]"), s.finish())
+    }
+
+    @Test fun sourceMarksComeOffTheSentenceAsNumbers() {
+        assertEquals(AnswerLine("It was in March.", listOf(2, 3)), AskPrompt.parse("It was in March [2,3]."))
+        assertEquals(AnswerLine("Ana sends the slides on Friday.", listOf(2)), AskPrompt.parse("Ana sends the slides on Friday. [2]"))
+        assertEquals(AnswerLine("No marks here.", emptyList()), AskPrompt.parse("No marks here."))
+    }
+
+    @Test fun anUnmarkedSentenceIsMatchedToThePassageItsWordsCameFrom() {
+        val passages = listOf(
+            AskPassage("James lived with his two horrible aunts, Sponge and Spiker.", "James", AskPrompt.JUST_HEARD),
+            AskPassage("Inside the peach he met the Centipede, the Earthworm and the Grasshopper.", "James", AskPrompt.THIS_PIECE),
+        )
+        assertEquals(2, AskPrompt.guessSource("He meets the Centipede, the Earthworm and an old Grasshopper.", passages))
+        assertEquals(1, AskPrompt.guessSource("His aunts are called Sponge and Spiker.", passages))
+        assertEquals(null, AskPrompt.guessSource("This doesn't seem to cover it.", passages))
+    }
+
+    @Test fun theSourceShowsTheSentenceTheAnswerLeanedOn() {
+        val parts = AskPrompt.sentencesOf("The peach grew huge. Inside it lived the Centipede and the Earthworm! Then it rolled away.")
+        assertEquals(3, parts.size)
+        assertEquals(1, AskPrompt.bestSentence(parts, "Who are the insects? The Centipede and the Earthworm."))
+    }
+
+    @Test fun spokenAndWrittenAnswersAreAskedForDifferently() {
+        assertTrue(AskPrompt.system(true).contains("out loud"))
+        assertTrue(!AskPrompt.system(false).contains("out loud"))
+        assertTrue(AskPrompt.system(false).contains("[2]"))
     }
 
     @Test fun unfinishedThinkingLeavesNothing() {
@@ -112,19 +149,23 @@ class AskPartsTest {
             AskPassage("Ana said the beta ships Friday.", "Launch notes", AskPrompt.THIS_PIECE, 0.8f, block = 3),
             AskPassage("The budget is 40 thousand.", "Q3 planning", "Work", 0.5f, readId = "x"),
         )
-        val (p, kept) = AskPrompt.build("When does the beta ship?", "Launch notes", "We talked about dates.", passages, count)
-        assertEquals(passages, kept)
+        val (p, kept) = AskPrompt.build("When does the beta ship?", "Launch notes", listOf("We talked about dates."), passages, count, recentAt = 12)
+        assertEquals(AskPrompt.JUST_HEARD, kept[0].where)
+        assertEquals(12, kept[0].sentence)
+        assertEquals(passages, kept.drop(1))
         assertTrue(p.indexOf("We talked about dates.") < p.indexOf("Ana said the beta ships Friday."))
-        assertTrue(p.contains("From this piece:"))
-        assertTrue(p.contains("From \"Q3 planning\" (Work):"))
+        assertTrue(p.contains("[1] What they just heard in \"Launch notes\""))
+        assertTrue(p.contains("[2] From this piece:"))
+        assertTrue(p.contains("[3] From \"Q3 planning\" (Work):"))
         assertTrue(p.trimEnd().endsWith("Question: When does the beta ship?"))
     }
 
     @Test fun passagesStopAtTheBudget() {
         val big = AskPassage(List(500) { "word" }.joinToString(" "), "Long", AskPrompt.THIS_PIECE)
         val small = AskPassage("Small fact here.", "Short", "Work")
-        val (p, kept) = AskPrompt.build("q?", "T", "", listOf(big, big, small), count, budget = 700)
+        val (p, kept) = AskPrompt.build("q?", "T", emptyList(), listOf(big, big, small), count, budget = 700)
         assertEquals(listOf(big, small), kept)
+        assertTrue(p.contains("[2] From \"Short\" (Work):"))
         assertTrue(count(p) < 760)
     }
 

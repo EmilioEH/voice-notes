@@ -6,6 +6,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import com.emilioeh.voicenotes.listen.AnswerLine
 import com.emilioeh.voicenotes.listen.AskPassage
 import com.emilioeh.voicenotes.listen.AskPrompt
 import com.emilioeh.voicenotes.listen.Asker
@@ -45,32 +46,41 @@ class AskSheetScreenshotTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
+    private val sources = listOf(
+        AskPassage(
+            "", "Why we sleep, chapter 3", AskPrompt.JUST_HEARD, sentence = 41,
+            snippet = "Those who slept a full eight hours recalled about 40 percent more of the word pairs.",
+        ),
+        AskPassage(
+            "", "Why we sleep, chapter 3", AskPrompt.THIS_PIECE, 0.8f, block = 4, readId = "r1", section = "The second test",
+            snippet = "The group kept awake all night scored lowest when tested again two days later.",
+        ),
+        AskPassage("", "Nap study notes", "Sleep research", 0.5f, readId = "r2", snippet = "A 20 minute nap helped, but not as much as a full night."),
+    )
+
     private val answered = base.copy(
         phase = Phase.DONE,
         question = "What did the study find about memory?",
-        sentences = listOf(
-            "People who slept eight hours remembered about 40 percent more the next day.",
-            "The ones kept awake did worst on the second test.",
+        lines = listOf(
+            AnswerLine("People who slept eight hours remembered about 40 percent more the next day.", listOf(1)),
+            AnswerLine("The ones kept awake did worst on the second test, and a nap only helped a little.", listOf(2, 3)),
         ),
-        speaking = 1,
-        sources = listOf(
-            AskPassage("Participants who slept...", "Why we sleep, chapter 3", AskPrompt.THIS_PIECE, 0.8f, block = 4, readId = "r1"),
-            AskPassage("Memory and naps.", "Nap study notes", "Sleep research", 0.5f, readId = "r2"),
-        ),
-        resumeAt = System.currentTimeMillis() + 3_000,
-        wasPlaying = true,
+        sources = sources,
     )
 
     @Test @Config(qualifiers = "+notnight") fun askListeningLight() =
-        draw("ask-listening-light", base.copy(phase = Phase.LISTENING, level = 0.5f, mic = "Galaxy Buds3 Pro"))
+        draw("ask-listening-light", base.copy(phase = Phase.LISTENING, spoken = true, level = 0.5f, mic = "Galaxy Buds3 Pro"))
 
-    @Test @Config(qualifiers = "+notnight") fun askAnswerLight() = draw("ask-answer-light", answered)
+    @Test @Config(qualifiers = "+notnight") fun askSpokenAnswerLight() =
+        draw("ask-answer-spoken-light", answered.copy(spoken = true, wasPlaying = true, resumeAt = System.currentTimeMillis() + 3_000))
 
-    @Test @Config(qualifiers = "+night") fun askAnswerDark() = draw("ask-answer-dark", answered)
+    @Test @Config(qualifiers = "+night") fun askWrittenAnswerDark() = draw("ask-answer-written-dark", answered)
 
-    @Test @Config(qualifiers = "+night") fun askLookingDark() =
-        draw("ask-looking-dark", base.copy(phase = Phase.LOOKING, question = "Who funded this?"))
+    @Test @Config(qualifiers = "+night") fun askThinkingDark() =
+        draw("ask-thinking-dark", base.copy(phase = Phase.ANSWERING, question = "Who funded this?"))
 
-    @Test @Config(qualifiers = "+notnight") fun askTypingLight() =
-        draw("ask-typing-light", base.copy(phase = Phase.IDLE, canHear = false, note = "Speaking a question needs the microphone, which is turned off for this app. You can type it for now."))
+    @Test @Config(qualifiers = "+notnight") fun askTypingLight() = draw("ask-typing-light", base.copy(phase = Phase.IDLE))
+
+    @Test @Config(qualifiers = "+notnight") fun askTypingNoMicLight() =
+        draw("ask-typing-nomic-light", base.copy(phase = Phase.IDLE, canHear = false))
 }

@@ -16,8 +16,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,15 +52,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
@@ -81,21 +86,26 @@ internal class AskActions(
     val doneSpeaking: () -> Unit = {},
     val typeInstead: () -> Unit = {},
     val ask: (String) -> Unit = {},
+    val stop: () -> Unit = {},
     val holdResume: () -> Unit = {},
     val keepListening: () -> Unit = {},
+    val close: () -> Unit = {},
     val gemini: () -> Unit = {},
     val openSource: (AskPassage) -> Unit = {},
 )
 
-/** The Ask panel over the player: listens for a question, then shows and speaks the answer. */
+/**
+ * The Ask panel over the player. Typed questions get written answers; spoken ones are answered out
+ * loud. Each sentence of the answer is marked with where it came from; tapping a mark or a source
+ * goes there, and the Ask pill (now "Answer") brings the panel back.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AskSheet(vm: AppViewModel) {
     val asker = vm.core.asker
     val s by asker.state.collectAsStateWithLifecycle()
-    if (!s.open) return
+    if (!s.open || !s.shown) return
     val ctx = LocalContext.current
-    val listener = vm.core.listener
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val actions = remember(asker) {
         AskActions(
@@ -103,21 +113,18 @@ internal fun AskSheet(vm: AppViewModel) {
             doneSpeaking = asker::doneSpeaking,
             typeInstead = asker::typeInstead,
             ask = asker::ask,
+            stop = asker::stop,
             holdResume = asker::holdResume,
             keepListening = asker::keepListening,
+            close = { asker.close(resume = asker.state.value.wasPlaying) },
             gemini = { asker.askGemini(ctx)?.let(vm::message) },
             openSource = { p ->
-                val here = p.readId != null && p.readId == asker.state.value.readId
-                val at = if (here && p.block >= 0) listener.sentenceOfBlock(p.block) else null
-                if (here && at != null) {
-                    asker.close(resume = false)
-                    listener.seek(at)
-                } else {
-                    val jump = Jump(atMs = p.startMs, section = p.section, block = p.block, text = p.text)
-                    asker.close(resume = false)
+                if (!asker.peek(p)) {
+                    val jump = Jump(atMs = p.startMs, section = p.section, block = p.block, text = p.snippet ?: p.text)
                     when {
                         p.recordingId != null -> vm.navigate(Screen.Detail(p.recordingId, jump))
                         p.readId != null -> vm.navigate(Screen.Reading(p.readId, jump))
+                        else -> asker.show() // nowhere to go
                     }
                 }
             },
@@ -132,15 +139,13 @@ internal fun AskSheet(vm: AppViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modifier) {
-    val look = LocalLook.current
     var typed by remember(s.question) { mutableStateOf(if (s.phase == Phase.IDLE) s.question else "") }
     Column(
         modifier
             .fillMaxWidth()
-            .heightIn(min = 320.dp)
+            .heightIn(min = 280.dp)
             .imePadding()
             .navigationBarsPadding()
             // Any touch means the person is reading: don't go back to listening under them.
@@ -154,19 +159,24 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
                 }
             }
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .padding(horizontal = 24.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            if (s.title.isNotBlank()) "Ask about “${s.title}”" else "Ask about what you're hearing",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (s.title.isNotBlank()) "Ask about “${s.title}”" else "Ask about what you're hearing",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (s.phase != Phase.DONE) TextButton(onClick = a.close, modifier = Modifier.testTag("ask-close")) { Text("Close") }
+            else Spacer(Modifier.height(48.dp))
+        }
+        Spacer(Modifier.height(8.dp))
 
-        if (s.question.isNotBlank() && s.phase != Phase.LISTENING && s.phase != Phase.HEARING) {
+        if (s.question.isNotBlank() && s.phase != Phase.LISTENING && s.phase != Phase.HEARING && s.phase != Phase.IDLE) {
             QuestionBubble(s.question)
             Spacer(Modifier.height(16.dp))
         }
@@ -179,11 +189,11 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
         ) { phase ->
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (phase) {
-                    Phase.LISTENING -> Listening(s, a)
+                    Phase.LISTENING -> Listening(s)
                     Phase.HEARING -> Working("Working out your question")
                     Phase.LOOKING -> Working("Looking in this piece and its folder")
-                    Phase.ANSWERING, Phase.DONE -> Answer(s)
-                    Phase.IDLE -> Typing(s, typed, { typed = it }, a)
+                    Phase.ANSWERING, Phase.DONE -> Answer(s) { n -> s.sources.getOrNull(n - 1)?.let(a.openSource) }
+                    Phase.IDLE -> Typing(typed, { typed = it }, a)
                 }
             }
         }
@@ -197,36 +207,56 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().testTag("ask-note"))
         }
 
-        if (s.sources.isNotEmpty() && (s.phase == Phase.ANSWERING || s.phase == Phase.DONE)) {
-            Spacer(Modifier.height(16.dp))
-            Text("Where this came from", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
+        if (s.phase == Phase.DONE && s.sources.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text("Sources", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.sources.forEachIndexed { i, p -> SourceChip(p, look.speakers[i % look.speakers.size]) { a.holdResume(); a.openSource(p) } }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.sources.forEachIndexed { i, p -> SourceRow(i + 1, p) { a.holdResume(); a.openSource(p) } }
             }
         }
 
-        if (s.phase == Phase.DONE) {
-            Spacer(Modifier.height(20.dp))
-            s.resumeAt?.let { ResumeCountdown(it, a) }
-            ActionPill("Keep listening", a.keepListening, Modifier.fillMaxWidth().testTag("ask-keep-listening"), icon = R.drawable.ic_play)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (s.canHear) {
-                    ActionPill("Ask again", { a.holdResume(); a.listen() }, Modifier.weight(1f).testTag("ask-again"), icon = R.drawable.ic_mic, main = false)
-                } else {
-                    ActionPill("Type again", { a.holdResume(); a.typeInstead() }, Modifier.weight(1f).testTag("ask-again"), main = false)
-                }
-                ActionPill("Ask Gemini", a.gemini, Modifier.weight(1f).testTag("ask-gemini"), main = false)
+        // Buttons: the one to press next is always the big one at bottom right, under the thumb.
+        Spacer(Modifier.height(20.dp))
+        when (s.phase) {
+            Phase.IDLE -> {
+                val ask: @Composable (Modifier) -> Unit = { ActionPill("Ask", { a.ask(typed) }, it.testTag("ask-send"), enabled = typed.isNotBlank()) }
+                if (s.canHear) ButtonRow(second = { ActionPill("Speak instead", a.listen, it.testTag("ask-speak"), icon = R.drawable.ic_mic, main = false) }, main = ask)
+                else ButtonRow(second = null, main = ask)
             }
-        } else if (s.phase == Phase.ANSWERING || s.phase == Phase.IDLE) {
-            Spacer(Modifier.height(20.dp))
-            ActionPill(
-                if (s.phase == Phase.ANSWERING) "Stop and keep listening" else "Keep listening",
-                a.keepListening, Modifier.fillMaxWidth().testTag("ask-keep-listening"), main = false,
+            Phase.LISTENING -> ButtonRow(
+                second = { ActionPill("Type instead", a.typeInstead, it.testTag("ask-type"), main = false) },
+                main = { ActionPill("Done", a.doneSpeaking, it.testTag("ask-done")) },
             )
+            Phase.HEARING, Phase.LOOKING, Phase.ANSWERING -> ButtonRow(
+                second = null,
+                main = { ActionPill("Stop", a.stop, it.testTag("ask-stop"), icon = R.drawable.ic_stop, main = false) },
+            )
+            Phase.DONE -> {
+                s.resumeAt?.let { ResumeCountdown(it, a) }
+                Row(Modifier.fillMaxWidth()) {
+                    TextButton(onClick = a.gemini, modifier = Modifier.testTag("ask-gemini")) { Text("Not enough? Ask Gemini") }
+                }
+                Spacer(Modifier.height(6.dp))
+                ButtonRow(
+                    second = {
+                        if (s.spoken && s.canHear) ActionPill("Ask another", { a.holdResume(); a.listen() }, it.testTag("ask-again"), icon = R.drawable.ic_mic, main = false)
+                        else ActionPill("Ask another", { a.holdResume(); a.typeInstead() }, it.testTag("ask-again"), main = false)
+                    },
+                    main = { ActionPill("Keep listening", a.keepListening, it.testTag("ask-keep-listening"), icon = R.drawable.ic_play) },
+                )
+            }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Two buttons in reading order: the other choice on the left, the main one on the right. */
+@Composable
+private fun ButtonRow(second: (@Composable (Modifier) -> Unit)?, main: @Composable (Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (second != null) second(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+        main(Modifier.weight(1f))
     }
 }
 
@@ -246,9 +276,9 @@ private fun QuestionBubble(text: String) {
     }
 }
 
-/** Listening: rings of color that swell with the voice, and a way to finish early or type. */
+/** Listening: rings of color that swell with the voice. */
 @Composable
-private fun Listening(s: Asker.State, a: AskActions) {
+private fun Listening(s: Asker.State) {
     val look = LocalLook.current
     val level by animateFloatAsState(s.level, spring(dampingRatio = 0.55f, stiffness = 380f), label = "ask-level")
     val t = rememberInfiniteTransition(label = "ask-breathe")
@@ -278,11 +308,6 @@ private fun Listening(s: Asker.State, a: AskActions) {
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    Spacer(Modifier.height(20.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionPill("Done", a.doneSpeaking, Modifier.weight(1f).testTag("ask-done"))
-        ActionPill("Type instead", a.typeInstead, Modifier.weight(1f).testTag("ask-type"), main = false)
-    }
 }
 
 /** A short wait, with three bouncing dots in the look's colors. */
@@ -303,18 +328,26 @@ private fun Working(text: String) {
     Spacer(Modifier.height(24.dp))
 }
 
-/** The answer, with the sentence being spoken lit up. */
+/**
+ * The answer. Each sentence ends with small numbers for its sources; tapping one goes there. When
+ * the answer is spoken, the sentence being heard is lit up.
+ */
 @Composable
-private fun Answer(s: Asker.State) {
+private fun Answer(s: Asker.State, onSource: (Int) -> Unit) {
     val look = LocalLook.current
-    if (s.sentences.isEmpty()) {
+    if (s.lines.isEmpty()) {
         if (s.phase == Phase.ANSWERING) Working("Thinking about it")
         return
     }
+    val mark = TextLinkStyles(SpanStyle(color = look.action, fontWeight = FontWeight.Bold, fontSize = 13.sp, baselineShift = BaselineShift(0.35f)))
     val text = buildAnnotatedString {
-        s.sentences.forEachIndexed { i, sentence ->
+        s.lines.forEachIndexed { i, line ->
             if (i > 0) append(" ")
-            if (i == s.speaking) withStyle(SpanStyle(background = look.highlight)) { append(sentence) } else append(sentence)
+            if (i == s.speaking) withStyle(SpanStyle(background = look.highlight)) { append(line.text) } else append(line.text)
+            line.sources.forEachIndexed { k, n ->
+                append(if (k == 0) "\u2009" else ",")
+                withLink(LinkAnnotation.Clickable("source-$n", mark) { onSource(n) }) { append(n.toString()) }
+            }
         }
     }
     Surface(
@@ -326,20 +359,35 @@ private fun Answer(s: Asker.State) {
     }
 }
 
-/** A place the answer drew on. Tapping it goes there. */
+/** One place the answer came from: its number, where it is, and the words the answer leaned on. */
 @Composable
-private fun SourceChip(p: AskPassage, color: Color, onClick: () -> Unit) {
+private fun SourceRow(n: Int, p: AskPassage, onClick: () -> Unit) {
     val look = LocalLook.current
-    val bg = lerp(MaterialTheme.colorScheme.surfaceContainerHighest, color, if (look.dark) 0.22f else 0.16f)
-    Surface(onClick = onClick, shape = CircleShape, color = bg, modifier = Modifier.testTag("ask-source")) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(10.dp)) { drawCircle(color) }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().testTag("ask-source").semantics { contentDescription = "Source $n: ${p.label}. Tap to go there." },
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
+            Surface(shape = CircleShape, color = look.action, contentColor = look.onAction, modifier = Modifier.size(26.dp)) {
+                Box(contentAlignment = Alignment.Center) { Text(n.toString(), style = MaterialTheme.typography.labelLarge) }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(p.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                p.snippet?.let {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "“$it”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Spacer(Modifier.width(8.dp))
-            Text(
-                if (p.fromThisPiece) "This piece" else "${p.title} · ${p.where}",
-                style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                modifier = Modifier.widthIn(max = 260.dp),
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            androidx.compose.material3.Icon(
+                androidx.compose.ui.res.painterResource(if (p.fromThisPiece) R.drawable.ic_play else R.drawable.ic_link), null,
+                Modifier.padding(top = 2.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -353,7 +401,7 @@ private fun ResumeCountdown(at: Long, a: AskActions) {
         while (System.currentTimeMillis() < at) { now = System.currentTimeMillis(); delay(200) }
     }
     val left = ceil((at - now).coerceAtLeast(0) / 1000.0).toInt()
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "Back to listening in $left",
             style = MaterialTheme.typography.bodyMedium,
@@ -364,22 +412,19 @@ private fun ResumeCountdown(at: Long, a: AskActions) {
     }
 }
 
-/** Typing a question, or the way back to speaking one. */
+/** Typing a question. The keyboard comes up by itself. */
 @Composable
-private fun Typing(s: Asker.State, typed: String, onTyped: (String) -> Unit, a: AskActions) {
+private fun Typing(typed: String, onTyped: (String) -> Unit, a: AskActions) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     OutlinedTextField(
         value = typed,
         onValueChange = onTyped,
         placeholder = { Text("Type your question") },
-        modifier = Modifier.fillMaxWidth().testTag("ask-input"),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("ask-input"),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { a.ask(typed) }),
         shape = RoundedCornerShape(20.dp),
         minLines = 2,
     )
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ActionPill("Ask", { a.ask(typed) }, Modifier.weight(1f).testTag("ask-send"), enabled = typed.isNotBlank())
-        if (s.canHear) ActionPill("Speak it", a.listen, Modifier.weight(1f).testTag("ask-speak"), icon = R.drawable.ic_mic, main = false)
-    }
 }

@@ -51,12 +51,13 @@ import kotlin.math.sqrt
 /**
  * Ask: a question about what's being heard, answered on the phone and spoken back.
  *
- * Tapping Ask pauses the piece and listens for a spoken question (the earbuds' mic when earbuds are
- * in). The selected speech model turns it into text. The answer comes from what was just heard and
- * the knowledge index: this piece first, then its folder, and only when those don't cover it, the
- * other folders. The summary model writes a short answer; each sentence is spoken as soon as it's
- * written. Then the piece carries on by itself. Nothing leaves the phone unless the user taps
- * Ask Gemini.
+ * Tapping Ask pauses the piece. In the player it opens for typing; in focus mode it listens for a
+ * spoken question (the earbuds' mic when earbuds are in), which the selected speech model turns into
+ * text. The answer comes back the way the question was asked: written for a typed question, spoken
+ * for a spoken one (then the piece carries on by itself). It comes from what was just heard and the
+ * knowledge index: this piece first, then its folder, and only when those don't cover it, the other
+ * folders. Each sentence shows which of those it came from; tapping one goes there, and the Ask pill
+ * brings the question and answer back. Nothing leaves the phone unless the user taps Ask Gemini.
  */
 class Asker(private val app: VoiceNotesApp) {
 
@@ -68,11 +69,20 @@ class Asker(private val app: VoiceNotesApp) {
         val title: String = "",
         val phase: Phase = Phase.IDLE,
         val question: String = "",
-        /** The answer, sentence by sentence, as it's written. */
-        val sentences: List<String> = emptyList(),
+        /** The question was spoken, so the answer is spoken too. A typed question gets a written answer. */
+        val spoken: Boolean = false,
+        /** The answer, sentence by sentence, as it's written, each with the sources it came from. */
+        val lines: List<AnswerLine> = emptyList(),
         /** The answer sentence being heard now, or -1. */
         val speaking: Int = -1,
+        /** The places the answer came from, in the order its sentences first name them (number = index + 1). */
         val sources: List<AskPassage> = emptyList(),
+        /** The panel is showing. It's hidden (with the question kept) while a source is being looked at. */
+        val shown: Boolean = true,
+        /** A source in another note or page is open; coming back to the player brings the answer back. */
+        val away: Boolean = false,
+        /** A source in this piece was looked at, so listening moved from where the question was asked. */
+        val peeked: Boolean = false,
         /** A plain line about how the answer was found, e.g. that other folders were searched. */
         val note: String? = null,
         val error: String? = null,
@@ -88,6 +98,7 @@ class Asker(private val app: VoiceNotesApp) {
         /** A summary model is on the phone, so questions can be answered here. */
         val canAnswer: Boolean = true,
     ) {
+        val sentences: List<String> get() = lines.map { it.text }
         val answer: String get() = sentences.joinToString(" ")
         val busy: Boolean get() = phase == Phase.HEARING || phase == Phase.LOOKING || phase == Phase.ANSWERING
     }
@@ -103,40 +114,78 @@ class Asker(private val app: VoiceNotesApp) {
     private var job: Job? = null
     private var resumeJob: Job? = null
     @Volatile private var stopEar = false
-    /** What was just heard when the question was asked (for the prompt and for Gemini). */
-    private var recent = ""
+    /** What was just heard when the question was asked, sentence by sentence (for the prompt and for Gemini). */
+    private var recent: List<String> = emptyList()
+    /** The piece's sentence that [recent] starts at. */
+    private var recentAt = -1
+    /** Where listening was when Ask opened, to go back there after looking at a source. */
+    private var askedAt = -1
     /** The passages found for the last question, including ones that didn't fit the prompt. */
     private var found: List<AskPassage> = emptyList()
+    /** The passages in the model's prompt, numbered from 1 in this order. */
+    private var numbered: List<AskPassage> = emptyList()
+    /** A passage's number in the prompt to its number as shown. */
+    private val shownAs = HashMap<Int, Int>()
 
     // ---------------------------------------------------------------- what the screen calls
 
-    /** Opens Ask for the piece being listened to: pauses it and listens for the question. */
-    fun open(readId: String) {
+    /**
+     * Opens Ask for the piece being listened to and pauses it. With [speak] (focus mode) it listens
+     * for a spoken question; otherwise the question is typed.
+     */
+    fun open(readId: String, speak: Boolean) {
         val ls = listener.state.value
         if (ls.readId != readId) return
         cancelWork()
         val wasPlaying = ls.playing
+        askedAt = ls.sentence
         listener.pause()
         val hasModel = app.models.selected(ModelKind.WHISPER) != null
         val micAllowed = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val canHear = hasModel && micAllowed
         _state.value = State(
             open = true, readId = readId, title = ls.title, wasPlaying = wasPlaying,
-            canHear = canHear, canAnswer = listener.canAnswer,
+            canHear = canHear, canAnswer = listener.canAnswer, spoken = speak && canHear,
             note = when {
+                !speak -> null
                 !hasModel -> "Speaking a question needs a speech model (Models, then Speech). You can type it for now."
                 !micAllowed -> "Speaking a question needs the microphone, which is turned off for this app. You can type it for now."
                 else -> null
             },
         )
-        if (canHear) listen()
+        if (speak && canHear) listen()
+    }
+
+    /** Brings back the question and answer after looking at a source. */
+    fun show() {
+        if (!_state.value.open) return
+        _state.update { it.copy(shown = true, away = false) }
+    }
+
+    /**
+     * Goes to a source of the answer and hides the panel, keeping the question and answer for the Ask
+     * pill to bring back. A source in this piece moves listening there (still paused) and returns true;
+     * for one elsewhere it returns false and the screen opens it.
+     */
+    fun peek(p: AskPassage): Boolean {
+        holdResume()
+        val s = _state.value
+        val here = p.readId == null && p.fromThisPiece || p.readId == s.readId
+        if (here && p.sentence >= 0 && listener.state.value.readId == s.readId) {
+            listener.pause()
+            listener.seek(p.sentence)
+            _state.update { it.copy(shown = false, peeked = true) }
+            return true
+        }
+        _state.update { it.copy(shown = false, away = true) }
+        return false
     }
 
     /** Listens for a spoken question (again). */
     fun listen() {
         if (!_state.value.open || !_state.value.canHear) return
         cancelWork()
-        _state.update { it.copy(phase = Phase.LISTENING, error = null, note = null, level = 0f, question = "", sentences = emptyList(), speaking = -1, sources = emptyList(), resumeAt = null) }
+        _state.update { it.copy(phase = Phase.LISTENING, spoken = true, error = null, note = null, level = 0f, question = "", lines = emptyList(), speaking = -1, sources = emptyList(), resumeAt = null) }
         job = scope.launch { hear() }
     }
 
@@ -146,15 +195,28 @@ class Asker(private val app: VoiceNotesApp) {
     /** Stops listening so the question can be typed. */
     fun typeInstead() {
         cancelWork()
-        _state.update { it.copy(phase = Phase.IDLE, level = 0f, error = null, resumeAt = null) }
+        _state.update { it.copy(phase = Phase.IDLE, spoken = false, level = 0f, error = null, resumeAt = null) }
     }
 
-    /** Answers a typed question. */
+    /** Answers a typed question, in writing. */
     fun ask(question: String) {
         val q = question.trim()
         if (q.isEmpty() || !_state.value.open) return
         cancelWork()
+        _state.update { it.copy(spoken = false) }
         job = scope.launch { answer(q) }
+    }
+
+    /** Stops the answer where it is. */
+    fun stop() {
+        if (!_state.value.busy) return
+        cancelWork()
+        _state.update {
+            it.copy(
+                phase = Phase.DONE, speaking = -1, level = 0f,
+                note = if (it.lines.isEmpty()) "Stopped before there was an answer." else it.note,
+            )
+        }
     }
 
     /** The user is looking at the answer: don't go back to listening by itself. */
@@ -163,8 +225,12 @@ class Asker(private val app: VoiceNotesApp) {
         _state.update { it.copy(resumeAt = null) }
     }
 
-    /** Closes Ask and goes back to listening. */
-    fun keepListening() = close(resume = true)
+    /** Closes Ask and goes back to listening, from where the question was asked. */
+    fun keepListening() {
+        val was = _state.value
+        if (was.peeked && askedAt >= 0 && listener.state.value.readId == was.readId) listener.seek(askedAt)
+        close(resume = true)
+    }
 
     /** Closes Ask; listening carries on only when [resume]. */
     fun close(resume: Boolean = false) {
@@ -183,7 +249,7 @@ class Asker(private val app: VoiceNotesApp) {
         holdResume()
         val s = _state.value
         if (s.question.isBlank()) return "Ask your question first."
-        val text = AskPrompt.forGemini(s.question, s.title, recent, found.take(5))
+        val text = AskPrompt.forGemini(s.question, s.title, recent.joinToString(" "), found.take(5))
         runCatching {
             ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Question for Gemini", text))
         }
@@ -235,6 +301,7 @@ class Asker(private val app: VoiceNotesApp) {
             _state.update { it.copy(phase = Phase.IDLE, error = "I couldn't make out the question. Try again, or type it.") }
             return
         }
+        _state.update { it.copy(spoken = true) }
         answer(text)
     }
 
@@ -337,8 +404,18 @@ class Asker(private val app: VoiceNotesApp) {
 
     private suspend fun answer(question: String) {
         val readId = _state.value.readId ?: return
-        _state.update { it.copy(phase = Phase.LOOKING, question = question, error = null, note = null, sentences = emptyList(), speaking = -1, sources = emptyList(), resumeAt = null) }
-        recent = listener.recentText(RECENT_SENTENCES)
+        _state.update { it.copy(phase = Phase.LOOKING, question = question, error = null, note = null, lines = emptyList(), speaking = -1, sources = emptyList(), resumeAt = null) }
+        val ls = listener.state.value
+        if (ls.sentences.isNotEmpty()) {
+            val end = ls.sentence.coerceIn(0, ls.sentences.size - 1)
+            recentAt = maxOf(0, end - RECENT_SENTENCES + 1)
+            recent = ls.sentences.subList(recentAt, end + 1).toList()
+        } else {
+            recentAt = -1
+            recent = emptyList()
+        }
+        numbered = emptyList()
+        shownAs.clear()
         val passages = try {
             findPassages(question, readId)
         } catch (e: CancellationException) {
@@ -348,7 +425,6 @@ class Asker(private val app: VoiceNotesApp) {
             emptyList()
         }
         found = passages
-        _state.update { it.copy(sources = passages.take(MAX_SOURCES)) }
 
         if (!listener.canAnswer) {
             _state.update {
@@ -357,15 +433,16 @@ class Asker(private val app: VoiceNotesApp) {
             return
         }
 
+        val spoken = _state.value.spoken
         _state.update { it.copy(phase = Phase.ANSWERING) }
         val title = _state.value.title
         val voices = listener.state.value.voices
         val voice = AskPrompt.answerVoice(listener.state.value.voice, voices)
         val toSay = Channel<String>(Channel.UNLIMITED)
-        var spoke = true
+        var spoke = spoken
         val t0 = System.currentTimeMillis()
         val written = try { coroutineScope {
-            val speaker = launch {
+            val speaker = if (!spoken) null else launch {
                 try {
                     listener.speakAside(toSay, voice) { i -> _state.update { it.copy(speaking = i) } }
                 } catch (e: CancellationException) {
@@ -377,22 +454,37 @@ class Asker(private val app: VoiceNotesApp) {
             }
             val stream = SentenceStream()
             fun add(list: List<String>) {
-                for (s in list) {
-                    toSay.trySend(s)
-                    _state.update { it.copy(sentences = it.sentences + s) }
+                for (raw in list) {
+                    val line = AskPrompt.parse(raw)
+                    var nums = line.sources.filter { it in 1..numbered.size }
+                    if (line.text.isEmpty()) {
+                        // A source mark on its own belongs to the sentence before it.
+                        val last = _state.value.lines.lastOrNull()
+                        if (nums.isNotEmpty() && last != null) {
+                            val more = nums.map { shownNumber(it, last.text, question) }
+                            _state.update { st ->
+                                st.copy(lines = st.lines.dropLast(1) + st.lines.last().let { l -> l.copy(sources = (l.sources + more).distinct()) })
+                            }
+                        }
+                        continue
+                    }
+                    if (nums.isEmpty()) AskPrompt.guessSource(line.text, numbered)?.let { nums = listOf(it) }
+                    val shown = nums.map { shownNumber(it, line.text, question) }.distinct()
+                    if (spoken) toSay.trySend(line.text)
+                    _state.update { it.copy(lines = it.lines + AnswerLine(line.text, shown)) }
                 }
             }
             val out = try {
                 listener.withAnswerModel { llm ->
-                    val (prompt, kept) = AskPrompt.build(question, title, recent, passages, llm::countTokens)
-                    _state.update { st -> st.copy(sources = (kept + passages).distinct().take(MAX_SOURCES)) }
-                    llm.generate(AskPrompt.system, prompt, MAX_ANSWER_TOKENS, 0.2f, { _, _ -> }, { add(stream.feed(it)) })
+                    val (prompt, kept) = AskPrompt.build(question, title, recent, passages, llm::countTokens, recentAt = recentAt)
+                    numbered = kept
+                    llm.generate(AskPrompt.system(spoken), prompt, MAX_ANSWER_TOKENS, 0.2f, { _, _ -> }, { add(stream.feed(it)) })
                 }
             } finally {
                 add(stream.finish())
                 toSay.close()
             }
-            speaker.join()
+            speaker?.join()
             out
         } } catch (e: CancellationException) {
             throw e
@@ -402,18 +494,19 @@ class Asker(private val app: VoiceNotesApp) {
             _state.update { it.copy(phase = Phase.DONE, speaking = -1, error = "The summary model couldn't answer (${t.message ?: "error"}). Try again, or use Ask Gemini.") }
             return
         }
-        note("answered in ${System.currentTimeMillis() - t0} ms (${_state.value.sentences.size} sentences, spoken=$spoke)")
-        if (written == null && _state.value.sentences.isEmpty()) {
+        note("answered in ${System.currentTimeMillis() - t0} ms (${_state.value.lines.size} sentences, ${_state.value.sources.size} sources, spoken=$spoke)")
+        if (written == null && _state.value.lines.isEmpty()) {
             _state.update { it.copy(phase = Phase.DONE, error = "No answer came back. Try asking again, or use Ask Gemini.") }
             return
         }
         _state.update {
             it.copy(
                 phase = Phase.DONE, speaking = -1,
-                note = it.note ?: if (!spoke) "The reading voice isn't ready, so the answer is only shown." else null,
+                note = it.note ?: if (spoken && !spoke) "The reading voice isn't ready, so the answer is only shown." else null,
             )
         }
-        if (_state.value.wasPlaying) {
+        // A spoken answer goes back to listening by itself; a written one waits to be read.
+        if (spoken && _state.value.wasPlaying) {
             val at = System.currentTimeMillis() + RESUME_MS
             _state.update { it.copy(resumeAt = at) }
             resumeJob = scope.launch {
@@ -421,6 +514,42 @@ class Asker(private val app: VoiceNotesApp) {
                 if (_state.value.resumeAt == at) close(resume = true)
             }
         }
+    }
+
+    /**
+     * The number a source shows with: the next free one the first time a sentence names it. Also
+     * works out the words shown for it and the sentence of the piece a tap goes to.
+     */
+    private fun shownNumber(n: Int, sentence: String, question: String): Int {
+        shownAs[n]?.let { return it }
+        val p = numbered[n - 1]
+        val about = "$sentence $question"
+        val sentences = listener.state.value.sentences
+        val src = when {
+            p.where == AskPrompt.JUST_HEARD && p.sentence >= 0 -> {
+                val window = recent.drop((p.sentence - recentAt).coerceAtLeast(0))
+                val i = AskPrompt.bestSentence(window, about)
+                p.copy(snippet = window.getOrNull(i), sentence = p.sentence + i)
+            }
+            else -> {
+                val parts = AskPrompt.sentencesOf(p.text)
+                val snippet = parts.getOrNull(AskPrompt.bestSentence(parts, about)) ?: p.text
+                val base = if (p.readId != null && p.readId == _state.value.readId && p.block >= 0) listener.sentenceOfBlock(p.block) else null
+                val at = base?.let { b -> b + AskPrompt.bestSentence(sentences.subList(b, minOf(sentences.size, b + 40)), snippet) } ?: -1
+                p.copy(snippet = snippet, sentence = at)
+            }
+        }
+        val shown = _state.value.sources.size + 1
+        shownAs[n] = shown
+        _state.update { it.copy(sources = it.sources + src.copy(snippet = src.snippet?.let(::short))) }
+        return shown
+    }
+
+    private fun short(t: String): String {
+        val s = t.trim().replace(Regex("\\s+"), " ")
+        if (s.length <= SNIPPET_CHARS) return s
+        val cut = s.lastIndexOf(' ', SNIPPET_CHARS).takeIf { it > SNIPPET_CHARS / 2 } ?: SNIPPET_CHARS
+        return s.substring(0, cut).trimEnd(',', ';', ':') + "…"
     }
 
     /** What the answer may use: this piece first, then its folder, then (only if needed) everything else. */
@@ -488,7 +617,7 @@ class Asker(private val app: VoiceNotesApp) {
         const val GEMINI = "com.google.android.apps.bard"
         private const val RATE = 16_000
         private const val RECENT_SENTENCES = 8
-        private const val MAX_SOURCES = 5
+        private const val SNIPPET_CHARS = 180
         private const val MAX_ANSWER_TOKENS = 220
         private const val MIN_SCORE = 0.15f
         /** A piece not yet in the index is added right away when it's at most this long (about 3 hours of listening). */

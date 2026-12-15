@@ -23,6 +23,7 @@ import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.models.ModelCatalog
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -30,8 +31,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Ask a question while listening (backlog item 2): in the player, tap Ask, type a question,
- * get an answer written on the phone from this piece and spoken back, and listening carries on.
+ * Ask a question while listening (backlog item 2): in the player, tap Ask and type a question;
+ * the answer is written (not spoken) on the phone from this piece, with its sources, which open
+ * where they are and come back to the answer.
  * A second question is only answered by another piece in the same folder.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -47,6 +49,8 @@ class AskTest {
         app.reads.reads.value.forEach { app.reads.delete(it.id) }
         runBlocking { app.knowledge.clear() }
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+        // The player, not focus mode, so Ask opens for typing.
+        app.getSharedPreferences("listen", android.content.Context.MODE_PRIVATE).edit().putBoolean("focus_mode", false).commit()
     }
 
     @After fun tearDown() {
@@ -81,31 +85,57 @@ class AskTest {
         compose.onNodeWithTag("ask").performClick()
         waitTag("ask-sheet")
         assertTrue("Still playing while asking", !app.listener.state.value.playing)
-        // On the emulator there's nobody to speak: type instead. The panel is a sheet that slides
-        // in while the mic animates, so press its buttons by their click action, not by a touch.
-        if (app.asker.state.value.phase == Asker.Phase.LISTENING) {
-            shot("ask-listening")
-            if (tagged("ask-type")) click("ask-type")
-        }
+        // In the player (not focus mode) Ask opens for typing, without listening first.
+        assertEquals("Ask should open for typing in the player", Asker.Phase.IDLE, app.asker.state.value.phase)
         waitTag("ask-input")
+        shot("ask-typing")
         compose.onNodeWithTag("ask-input").performTextInput(question)
         click("ask-send")
         val t0 = System.currentTimeMillis()
         var firstSentence = -1L
-        // The answer is written and spoken on the app's own threads: poll its state.
+        var spokeOutLoud = false
+        // The answer is written on the app's own threads: poll its state.
         E2e.waitFor(600_000, "the answer to '$question'") {
             val s = app.asker.state.value
-            if (firstSentence < 0 && s.sentences.isNotEmpty()) firstSentence = System.currentTimeMillis() - t0
+            if (firstSentence < 0 && s.lines.isNotEmpty()) firstSentence = System.currentTimeMillis() - t0
+            if (s.speaking >= 0) spokeOutLoud = true
             s.phase == Asker.Phase.DONE
         }
         val s = app.asker.state.value
         log("asked '$question': first sentence after ${firstSentence} ms, done after ${System.currentTimeMillis() - t0} ms")
-        log("answer: ${s.answer}")
+        s.lines.forEach { log("answer line: ${it.text} ${it.sources}") }
         log("note: ${s.note}; error: ${s.error}")
-        s.sources.forEach { log("  source: ${it.where} / ${it.title} (${"%.2f".format(it.score)}): ${it.text.take(80)}") }
+        s.sources.forEachIndexed { i, it -> log("  source ${i + 1}: ${it.label} (sentence ${it.sentence}, read ${it.readId}): ${it.snippet}") }
         assertTrue("Ask failed: ${s.error}", s.error == null)
-        assertTrue("No answer", s.sentences.isNotEmpty())
+        assertTrue("No answer", s.lines.isNotEmpty())
+        // A typed question gets a written answer: nothing is spoken, and listening doesn't restart by itself.
+        assertTrue("A typed question was answered out loud", !s.spoken && !spokeOutLoud)
+        assertEquals(null, s.resumeAt)
+        // Every answer shows where it came from.
+        assertTrue("No sentence of the answer names a source", s.lines.any { it.sources.isNotEmpty() })
+        assertTrue("No sources listed", s.sources.isNotEmpty())
         return s
+    }
+
+    /** Taps source [i] (from 0) in the list under the answer. */
+    private fun openSource(i: Int) {
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("ask-source", useUnmergedTree = true)[i].performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    /** The Ask pill, which reads "Answer" while a source is open, brings back the same question and answer. */
+    private fun backToAnswer(asked: Asker.State) {
+        waitTag("ask")
+        compose.waitUntil(10_000) {
+            runCatching { compose.onAllNodesWithText("Answer", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
+        compose.onNodeWithTag("ask").performClick()
+        waitTag("ask-sheet")
+        val now = app.asker.state.value
+        assertEquals(asked.question, now.question)
+        assertEquals(asked.answer, now.answer)
+        assertEquals(asked.sources, now.sources)
     }
 
     @Test fun t01_askWhileListening_answersFromThePieceThenItsFolder() {
@@ -154,26 +184,46 @@ class AskTest {
         // Now that it plays, file it in the Sleep folder, beside the caffeine piece.
         app.reads.save(app.reads.get(nap.id)!!.copy(folderId = sleep.id))
 
-        // 1. Answered by this piece.
+        // 1. Answered by this piece, in writing, with its sources.
+        val heardAt = app.listener.state.value.sentence
         val a = ask("How long should a nap be?")
         assertTrue("Answer doesn't give the nap length: ${a.answer}", Regex("twenty|20", RegexOption.IGNORE_CASE).containsMatchIn(a.answer))
-        assertTrue("This piece isn't the first source", a.sources.firstOrNull()?.fromThisPiece == true)
+        assertTrue("This piece isn't the first source", a.sources.first().fromThisPiece)
         snap("ask-01-answer")
-        // Listening picks up by itself after the countdown.
-        E2e.waitFor(30_000, "listening to pick up again") { app.listener.state.value.playing && !app.asker.state.value.open }
-        snap("ask-02-listening-again")
+        // Tapping a source in this piece goes there in the player (still paused) and hides the panel.
+        val first = a.sources.first()
+        openSource(0)
+        E2e.waitFor(10_000, "the panel to step aside") { !app.asker.state.value.shown }
+        assertTrue("Playing after opening a source", !app.listener.state.value.playing)
+        if (first.sentence >= 0) assertEquals(first.sentence, app.listener.state.value.sentence)
+        snap("ask-02-source-in-piece")
+        backToAnswer(a)
+        snap("ask-03-back-to-answer")
+        // Keep listening goes back to where the question was asked and plays.
+        click("ask-keep-listening")
+        E2e.waitFor(20_000, "Keep listening to play") { app.listener.state.value.playing && !app.asker.state.value.open }
+        assertTrue("Didn't go back to where the question was asked", app.listener.state.value.sentence >= heardAt)
 
         // 2. Only the other piece in the folder knows this one.
-        app.listener.pause()
-        compose.waitForIdle()
         val b = ask("How long does caffeine stay in the body?")
         assertTrue("Answer doesn't give the caffeine time: ${b.answer}", Regex("five|5", RegexOption.IGNORE_CASE).containsMatchIn(b.answer))
-        assertTrue("The caffeine piece isn't a source", b.sources.any { it.readId == caffeine.id })
-        snap("ask-03-answer-from-folder")
-        // It wasn't playing when asked, so it waits; Keep listening plays it.
-        assertTrue("Picked up by itself though it was paused", !app.listener.state.value.playing)
+        val other = b.sources.indexOfFirst { it.readId == caffeine.id }
+        assertTrue("The caffeine piece isn't a source", other >= 0)
+        snap("ask-04-answer-from-folder")
+        // Tapping it opens that piece; coming back brings the answer back.
+        openSource(other)
+        E2e.waitFor(10_000, "the caffeine piece to open") { app.asker.state.value.away }
+        compose.waitUntil(15_000) {
+            runCatching { compose.onAllNodesWithText(caffeine.title, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+        }
+        snap("ask-05-source-elsewhere")
+        E2e.device.pressBack()
+        E2e.waitFor(15_000, "the answer to come back") { app.asker.state.value.shown && !app.asker.state.value.away }
+        assertEquals(b.question, app.asker.state.value.question)
+        assertTrue("Playing after coming back from a source", !app.listener.state.value.playing)
+        snap("ask-06-back-from-source")
         click("ask-keep-listening")
         E2e.waitFor(20_000, "Keep listening to play") { app.listener.state.value.playing }
-        snap("ask-04-kept-listening")
+        snap("ask-07-kept-listening")
     }
 }

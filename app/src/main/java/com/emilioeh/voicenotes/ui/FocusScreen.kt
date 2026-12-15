@@ -163,9 +163,18 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    // Leaving the player ends a question in progress (the piece stays paused).
+    // Leaving the player ends a question in progress (the piece stays paused), unless the player
+    // was left to look at a source of the answer: coming back brings the answer back.
+    val asked by vm.core.asker.state.collectAsStateWithLifecycle()
     DisposableEffect(id) {
-        onDispose { if (vm.core.asker.state.value.readId == id) vm.core.asker.close(resume = false) }
+        onDispose {
+            val a = vm.core.asker.state.value
+            if (a.readId == id && !a.away) vm.core.asker.close(resume = false)
+        }
+    }
+    LaunchedEffect(id) {
+        val a = vm.core.asker.state.value
+        if (a.open && a.readId == id && a.away) vm.core.asker.show()
     }
 
     var focus by rememberSaveable { mutableStateOf(prefs.getBoolean(PREF_FOCUS, false)) }
@@ -239,7 +248,10 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     navigationIcon = { BackButton { if (focus) setFocus(false) else vm.back() } },
                     actions = {
                         if (s.sentences.isNotEmpty()) OutlinePill(s, big = f, words = roomy) { outlineOpen = true }
-                        AskPill(big = f, words = roomy) { vm.core.asker.open(id) }
+                        val back = asked.open && asked.readId == id && !asked.shown
+                        AskPill(big = f, words = roomy, back = back) {
+                            if (back) vm.core.asker.show() else vm.core.asker.open(id, speak = focus)
+                        }
                         Box {
                             OverflowButton { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -1052,17 +1064,23 @@ private fun VoiceChip(s: ListenState, onPick: (String) -> Unit) {
     }
 }
 
-/** The Ask pill at top right. It grows in focus mode. Tapping it pauses and listens for a question. */
+/**
+ * The Ask pill at top right. It grows in focus mode. Tapping it pauses and asks: by typing in the
+ * player, out loud in focus mode. While a source of an answer is being looked at it reads "Answer"
+ * and brings the question and answer back.
+ */
 @Composable
-private fun AskPill(big: Float, words: Boolean, onClick: () -> Unit) {
+private fun AskPill(big: Float, words: Boolean, back: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
+    val look = LocalLook.current
     Surface(
         onClick = onClick,
         interactionSource = source,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.squish(source).padding(end = 4.dp).testTag("ask").semantics { contentDescription = "Ask a question" },
+        color = if (back) look.action else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if (back) look.onAction else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.squish(source).padding(end = 4.dp).testTag("ask")
+            .semantics { contentDescription = if (back) "Back to your answer" else "Ask a question" },
     ) {
         Row(
             Modifier.padding(horizontal = if (words) lerpDp(12.dp, 16.dp, big) else lerpDp(10.dp, 12.dp, big), vertical = lerpDp(8.dp, 11.dp, big)),
@@ -1071,7 +1089,7 @@ private fun AskPill(big: Float, words: Boolean, onClick: () -> Unit) {
             IconRes(R.drawable.ic_question, null, Modifier.size(lerpDp(20.dp, 24.dp, big)))
             if (words) {
                 Spacer(Modifier.width(6.dp))
-                Text("Ask", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
+                Text(if (back) "Answer" else "Ask", style = MaterialTheme.typography.titleMedium, maxLines = 1, softWrap = false)
             }
         }
     }

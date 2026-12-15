@@ -139,6 +139,17 @@ class SentenceStream {
                     var j = i + 1
                     while (j < b.length && b[j].isWhitespace()) j++
                     if (j >= b.length) return null // wait to see what comes next
+                    // "…a giant peach. [2] Next…": the source mark belongs to the sentence before it.
+                    if (b[j] == '[') {
+                        val close = b.indexOf(']', j)
+                        // A mark still being written: wait for it (unless it's long, so not a mark).
+                        if (close < 0 && b.length - j <= 24) return null
+                        if (close >= 0 && CITE.matches(b.subSequence(j, close + 1))) {
+                            j = close + 1
+                            while (j < b.length && b[j].isWhitespace()) j++
+                            if (j >= b.length) return null
+                        }
+                    }
                     val words = b.substring(0, i + 1).trim().split(Regex("\\s+")).count { it.isNotBlank() }
                     if (c == '\n' || words >= 4) return j
                 }
@@ -147,9 +158,12 @@ class SentenceStream {
             return null
         }
 
-        /** Plain spoken text: no Markdown, list marks or source numbers like [2]. */
+        /** A source mark the model puts after a sentence: [2], [2, 3] or [Passage 2]. */
+        internal val CITE = Regex("\\[(?:passage\\s*)?\\d+(?:\\s*,\\s*(?:passage\\s*)?\\d+)*]", RegexOption.IGNORE_CASE)
+
+        /** Plain text: no Markdown or list marks. Source marks stay, written the same way: [2] or [2,3]. */
         fun tidy(s: String): String = s
-            .replace(Regex("\\[\\d+(,\\s*\\d+)*]"), "")
+            .replace(CITE) { m -> "[" + Regex("\\d+").findAll(m.value).joinToString(",") { it.value } + "]" }
             .replace(Regex("[*_#`>]"), "")
             .replace(Regex("^\\s*([-•]|\\d+[.)])\\s+", RegexOption.MULTILINE), "")
             .replace(Regex("\\s+"), " ")
@@ -162,7 +176,7 @@ class SentenceStream {
 data class AskPassage(
     val text: String,
     val title: String,
-    /** "This piece", the folder's name, or "Another folder". */
+    /** "Just heard", "This piece", the folder's name, or "Another folder". */
     val where: String,
     val score: Float = 0f,
     /** The paragraph of the open piece it starts at (to jump there), or -1. */
@@ -171,54 +185,120 @@ data class AskPassage(
     val readId: String? = null,
     val startMs: Long = -1,
     val section: String? = null,
+    /** The sentence of the open piece to jump to, or -1. */
+    val sentence: Int = -1,
+    /** The few words shown for it as a source: the part the answer leaned on. */
+    val snippet: String? = null,
 ) {
-    val fromThisPiece: Boolean get() = where == AskPrompt.THIS_PIECE
+    val fromThisPiece: Boolean get() = where == AskPrompt.THIS_PIECE || where == AskPrompt.JUST_HEARD
+
+    /** How it's named in the list of sources. */
+    val label: String get() = when (where) {
+        AskPrompt.JUST_HEARD -> "What you just heard"
+        AskPrompt.THIS_PIECE -> section?.takeIf { it.isNotBlank() }?.let { "This piece · $it" } ?: "This piece"
+        else -> "$title · $where"
+    }
 }
+
+/** One sentence of an answer, with the sources it came from (numbered from 1, as shown). */
+data class AnswerLine(val text: String, val sources: List<Int> = emptyList())
 
 object AskPrompt {
     const val THIS_PIECE = "This piece"
+    const val JUST_HEARD = "Just heard"
     const val ELSEWHERE = "Another folder"
 
-    val system = "You answer questions out loud for someone who is listening to something on their phone: " +
-        "an article, a study, a book or a recording. Answer only from the text you are given. " +
-        "Reply in one to three short sentences of plain spoken English, the way a friend would say it, " +
-        "with the answer itself first. No lists, no headings, no Markdown, no source numbers. " +
-        "If the text doesn't answer the question, say in one short sentence that this doesn't seem to cover it. " +
-        "Never make up facts, names or numbers."
+    /** What the model is told. A spoken answer is short; a written one can be a little longer. */
+    fun system(spoken: Boolean): String =
+        "You answer questions for someone who is listening to something on their phone: " +
+            "an article, a study, a book or a recording. Answer only from the numbered passages you are given. " +
+            (if (spoken) "Your answer is read out loud, so reply in one to three short sentences of plain spoken English, the way a friend would say it, "
+            else "Reply in two to four short sentences of plain English, ") +
+            "with the answer itself first. No lists, no headings, no Markdown. " +
+            "End every sentence with the number of the passage it came from in square brackets, like [2]. " +
+            "If the passages don't answer the question, say in one short sentence that this doesn't seem to cover it. " +
+            "Never make up facts, names or numbers."
 
     /**
-     * The model's prompt. [recent] is what was just heard; [passages] the best matches, best first.
-     * Passages are added until [budget] tokens (as [count] measures them) are used.
+     * The model's prompt, and the passages in it, numbered from 1 in that order. [recent] is what was
+     * just heard (sentence by sentence, the first being sentence [recentAt] of the piece); it's passage 1.
+     * Then [passages], best first, while they fit in [budget] tokens (as [count] measures them).
      */
     fun build(
         question: String,
         title: String,
-        recent: String,
+        recent: List<String>,
         passages: List<AskPassage>,
         count: (String) -> Int,
         budget: Int = 2300,
+        recentAt: Int = -1,
     ): Pair<String, List<AskPassage>> {
         val sb = StringBuilder()
-        var used = 0
-        if (recent.isNotBlank()) {
-            val r = trimToTokens(recent, count, budget / 3)
-            sb.append("What they just heard in \"").append(title).append("\":\n\"\"\"\n").append(r).append("\n\"\"\"\n\n")
-            used += count(r)
-        }
         val kept = ArrayList<AskPassage>()
-        val lines = StringBuilder()
+        var used = 0
+        if (recent.isNotEmpty()) {
+            var r = recent
+            while (r.size > 1 && count(r.joinToString(" ")) > budget / 3) r = r.drop(1)
+            val text = trimToTokens(r.joinToString(" "), count, budget / 3)
+            sb.append("[1] What they just heard in \"").append(title).append("\":\n").append(text).append("\n\n")
+            used += count(text)
+            kept += AskPassage(
+                text, title, JUST_HEARD,
+                sentence = if (recentAt >= 0) recentAt + (recent.size - r.size) else -1,
+            )
+        }
         for (p in passages) {
-            val head = if (p.fromThisPiece) "From this piece" else "From \"${p.title}\" (${p.where})"
+            val n = kept.size + 1
+            val head = if (p.fromThisPiece) "[$n] From this piece" else "[$n] From \"${p.title}\" (${p.where})"
             val line = "$head:\n${p.text.trim()}\n\n"
             val t = count(line)
             if (used + t > budget) continue
-            lines.append(line)
+            sb.append(line)
             used += t
             kept += p
         }
-        if (lines.isNotEmpty()) sb.append("More passages that may help:\n\n").append(lines)
         sb.append("Question: ").append(question.trim())
         return sb.toString() to kept
+    }
+
+    /** [line] without its source marks, and the numbers in them. */
+    fun parse(line: String): AnswerLine {
+        val nums = SentenceStream.CITE.findAll(line).flatMap { m -> Regex("\\d+").findAll(m.value).map { it.value.toInt() } }.distinct().toList()
+        val text = line.replace(SentenceStream.CITE, "").replace(Regex("\\s+([,.!?;:])"), "$1").replace(Regex("\\s+"), " ").trim()
+        return AnswerLine(text, nums)
+    }
+
+    /**
+     * Which passage (numbered from 1) a sentence of the answer most likely came from, by the words
+     * they share, for when the model didn't say. Null when none shares at least two words.
+     */
+    fun guessSource(sentence: String, passages: List<AskPassage>): Int? {
+        val terms = VectorSearch.terms(sentence).toSet()
+        if (terms.isEmpty()) return null
+        return passages.indices
+            .map { i -> i to shared(terms, passages[i].text) }
+            .filter { it.second >= 2 }
+            .maxByOrNull { it.second }
+            ?.first?.plus(1)
+    }
+
+    /** The sentence in [sentences] that shares the most words with [about] (0 if none does). */
+    fun bestSentence(sentences: List<String>, about: String): Int {
+        val terms = VectorSearch.terms(about).toSet()
+        if (sentences.isEmpty() || terms.isEmpty()) return 0
+        var best = 0
+        var most = 0
+        sentences.forEachIndexed { i, s -> val n = shared(terms, s); if (n > most) { most = n; best = i } }
+        return best
+    }
+
+    /** A passage cut into sentences. */
+    fun sentencesOf(text: String): List<String> =
+        text.trim().split(Regex("(?<=[.!?…])[\"”’)]?\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+
+    private fun shared(terms: Set<String>, text: String): Int {
+        val words = VectorSearch.terms(text).toSet()
+        return terms.count { t -> t in words || words.any { w -> w.length >= 5 && t.length >= 5 && w.take(5) == t.take(5) } }
     }
 
     /** The end of [text] that fits in [max] tokens, cut at a word. */
@@ -254,10 +334,11 @@ object AskPrompt {
     fun forGemini(question: String, title: String, recent: String, passages: List<AskPassage>): String = buildString {
         append(question.trim()).append("\n\n")
         append("I'm listening to \"").append(title).append("\" in my notes app. Here's what I just heard")
-        if (passages.isNotEmpty()) append(" and the passages that seem related")
+        val more = passages.filter { it.where != JUST_HEARD }
+        if (more.isNotEmpty()) append(" and the passages that seem related")
         append(". Please answer using these first, then what you know, and say which is which.\n\n")
         if (recent.isNotBlank()) append("Just heard:\n").append(recent.trim()).append("\n\n")
-        passages.forEachIndexed { i, p ->
+        more.forEachIndexed { i, p ->
             append("Passage ").append(i + 1).append(" (")
             append(if (p.fromThisPiece) "this piece" else "\"${p.title}\", ${p.where}")
             append("):\n").append(p.text.trim()).append("\n\n")
