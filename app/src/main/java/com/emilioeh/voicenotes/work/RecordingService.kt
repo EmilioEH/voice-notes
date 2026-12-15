@@ -38,6 +38,8 @@ data class RecorderUiState(
     val error: String? = null,
     /** Moments marked so far, in milliseconds from the start. */
     val bookmarks: List<Long> = emptyList(),
+    /** The mic in use: the earbuds' name, or "Phone mic". Empty when not recording. */
+    val mic: String = "",
 ) {
     val active: Boolean get() = recordingId != null
 }
@@ -74,7 +76,7 @@ class RecordingService : Service() {
 
         Foreground.start(this, NOTIFICATION_ID, notification(false), listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE))
 
-        val r = WavRecorder(app.store.audioFile(rec))
+        val r = WavRecorder(app.store.audioFile(rec), this)
         try {
             r.start()
         } catch (t: Throwable) {
@@ -84,12 +86,12 @@ class RecordingService : Service() {
             return
         }
         recorder = r
-        _state.value = RecorderUiState(recordingId = rec.id)
+        _state.value = RecorderUiState(recordingId = rec.id, mic = r.mic)
 
         scope.launch {
             while (isActive) {
                 val cur = recorder ?: break
-                _state.value = _state.value.copy(elapsedMs = cur.durationMs, level = cur.level, paused = cur.paused)
+                _state.value = _state.value.copy(elapsedMs = cur.durationMs, level = cur.level, paused = cur.paused, mic = cur.mic)
                 delay(100)
             }
         }

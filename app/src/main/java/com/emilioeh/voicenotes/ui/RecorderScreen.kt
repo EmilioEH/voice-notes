@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
+import com.emilioeh.voicenotes.audio.EarbudsMic
 import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.delay
 
@@ -112,6 +113,10 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             s.bookmarks.forEach { at -> FactChip("★ " + formatDuration(at)) }
                         }
+                    }
+                    if (s.mic.isNotEmpty()) {
+                        Spacer(Modifier.height(16.dp))
+                        FactChip(if (s.mic == EarbudsMic.PHONE) "Recording from the phone mic" else "Recording from ${s.mic}")
                     }
                     Spacer(Modifier.height(16.dp))
                     Text(

@@ -1,7 +1,10 @@
 package com.emilioeh.voicenotes.audio
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import java.io.File
@@ -14,8 +17,12 @@ import kotlin.math.sqrt
 /**
  * Records 16 kHz mono 16-bit PCM straight into a WAV file. 16 kHz is exactly what
  * Whisper uses, so recordings need no conversion before transcription.
+ *
+ * With Bluetooth earbuds connected, it records from the earbuds' mic (see [EarbudsMic]), which is
+ * next to the mouth and out of the wind and the pocket. If the earbuds disconnect or Android won't
+ * route their mic, it goes on with the phone's mic without a gap. [mic] says which one is in use.
  */
-class WavRecorder(private val file: File) {
+class WavRecorder(private val file: File, context: Context? = null) {
 
     @Volatile var paused = false
     @Volatile var level = 0f          // 0..1, for the level meter
@@ -24,28 +31,71 @@ class WavRecorder(private val file: File) {
         private set
     @Volatile var error: String? = null
         private set
+    /** The mic being recorded from, for the recorder screen: the earbuds' name or "Phone mic". */
+    @Volatile var mic: String = EarbudsMic.PHONE
+        private set
 
     @Volatile private var running = false
     private var worker: Thread? = null
+    private val audio: AudioManager? = context?.getSystemService(AudioManager::class.java)
+    private var earbuds: AudioDeviceInfo? = null
+
+    private val bufSize: Int by lazy {
+        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        maxOf(minBuf, SAMPLE_RATE / 5 * 2) // at least 200 ms
+    }
 
     @SuppressLint("MissingPermission") // checked by the caller before starting
-    fun start() {
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-        val bufSize = maxOf(minBuf, SAMPLE_RATE / 5 * 2) // at least 200 ms
-        val record = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
-            SAMPLE_RATE,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufSize * 2,
-        )
+    private fun open(source: Int, device: AudioDeviceInfo?): AudioRecord? {
+        val record = runCatching {
+            AudioRecord(source, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufSize * 2)
+        }.getOrNull() ?: return null
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
+            return null
+        }
+        if (device != null) record.setPreferredDevice(device)
+        return record
+    }
+
+    /** Opens the earbuds' mic when there are earbuds, else the phone's. */
+    private fun openBest(): AudioRecord? {
+        val am = audio
+        val buds = am?.let { EarbudsMic.connect(it) }
+        if (buds != null) {
+            val r = open(MediaRecorder.AudioSource.MIC, buds)
+            if (r != null) {
+                earbuds = buds
+                mic = EarbudsMic.label(buds)
+                return r
+            }
+            EarbudsMic.release(am)
+        }
+        earbuds = null
+        mic = EarbudsMic.PHONE
+        return open(MediaRecorder.AudioSource.MIC, null)
+    }
+
+    /** Back to the phone's mic, after the earbuds went away. */
+    private fun openPhone(): AudioRecord? {
+        audio?.let { EarbudsMic.release(it) }
+        earbuds = null
+        mic = EarbudsMic.PHONE
+        return open(MediaRecorder.AudioSource.MIC, null)
+    }
+
+    /** What the recording really hears from, once Android has routed it. */
+    private fun routedLabel(r: AudioRecord): String? = runCatching { r.routedDevice }.getOrNull()?.let { EarbudsMic.label(it) }
+
+    fun start() {
+        val first = openBest() ?: run {
+            audio?.let { EarbudsMic.release(it) }
             throw IllegalStateException("The microphone could not be opened")
         }
 
         running = true
         worker = thread(name = "wav-recorder") {
+            var record: AudioRecord = first
             val raf = RandomAccessFile(file, "rw")
             try {
                 raf.setLength(0)
@@ -53,9 +103,41 @@ class WavRecorder(private val file: File) {
                 val shorts = ShortArray(bufSize / 2)
                 val bytes = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 record.startRecording()
+                val startedAt = System.currentTimeMillis()
+                var checkedRoute = earbuds == null
+                var failures = 0
                 while (running) {
                     val n = record.read(shorts, 0, shorts.size)
-                    if (n <= 0) continue
+                    if (n < 0) {
+                        // The mic went away (earbuds out of range or switched off): carry on with the phone's.
+                        if (++failures >= 2) {
+                            runCatching { record.stop() }
+                            record.release()
+                            record = openPhone() ?: throw IllegalStateException("The microphone stopped working")
+                            record.startRecording()
+                            failures = 0
+                            checkedRoute = true
+                        } else Thread.sleep(20)
+                        continue
+                    }
+                    failures = 0
+                    if (n == 0) continue
+                    if (!checkedRoute && System.currentTimeMillis() - startedAt > ROUTE_CHECK_MS) {
+                        // Some phones keep recording from their own mic even when asked for the earbuds.
+                        // Say so instead of claiming the earbuds, and give the earbuds back to music.
+                        checkedRoute = true
+                        if (routedLabel(record) == EarbudsMic.PHONE) {
+                            audio?.let { EarbudsMic.release(it) }
+                            earbuds = null
+                            mic = EarbudsMic.PHONE
+                        }
+                    }
+                    if (earbuds != null && routedLabel(record) == EarbudsMic.PHONE && checkedRoute) {
+                        // Earbuds disconnected and Android moved the recording to the phone by itself.
+                        audio?.let { EarbudsMic.release(it) }
+                        earbuds = null
+                        mic = EarbudsMic.PHONE
+                    }
                     var sum = 0.0
                     for (i in 0 until n) sum += shorts[i].toDouble() * shorts[i]
                     level = (sqrt(sum / n) / 6000.0).toFloat().coerceIn(0f, 1f)
@@ -70,6 +152,7 @@ class WavRecorder(private val file: File) {
             } finally {
                 runCatching { record.stop() }
                 record.release()
+                audio?.let { EarbudsMic.release(it) }
                 runCatching {
                     raf.seek(0)
                     raf.write(wavHeader(recordedSamples * 2))
@@ -90,6 +173,8 @@ class WavRecorder(private val file: File) {
 
     companion object {
         const val SAMPLE_RATE = 16000
+        /** How long Android gets to move the recording to the earbuds before we check. */
+        private const val ROUTE_CHECK_MS = 1500L
 
         fun wavHeader(dataBytes: Long): ByteArray {
             val b = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
