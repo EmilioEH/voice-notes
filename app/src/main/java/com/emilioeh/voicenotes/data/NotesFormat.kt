@@ -16,7 +16,13 @@ object NotesFormat {
         fun render(): String = "[$n] " + (who?.let { "$it: " } ?: "") + text
     }
 
-    data class Decision(val who: String?, val what: String)
+    data class Decision(val who: String?, val what: String, val line: Int? = null)
+
+    /** A key point treated as a theme: what it says, and the transcript lines that bear on it. */
+    data class Theme(val text: String, val lines: List<Int>)
+
+    /** A key point read back from a note: its words and the moments behind it (when, and "Who: words"). */
+    data class KeyPoint(val text: String, val moments: List<Pair<Long, String>>)
 
     /** A to-do the model found: who, what, when (only when it was said) and the line it points at. */
     data class Todo(val who: String?, val what: String, val by: String?, val line: Int?)
@@ -91,14 +97,44 @@ object NotesFormat {
     }
 
     /** "- Who: what was decided" lines. */
-    fun decisions(raw: String): List<Decision> = bullets(pairUp(raw)).mapNotNull { line ->
+    fun decisions(raw: String): List<Decision> = bullets(pairUp(raw)).mapNotNull { full ->
+        val (line, ref) = lineRef(full)
         val colon = line.indexOf(':')
         if (colon in 1..40 && line.substring(0, colon).trim().split(' ').size <= 4) {
             val who = line.substring(0, colon).trim()
-            val what = line.substring(colon + 1).trim()
-            if (what.isEmpty() || nameOnly(what)) null else Decision(who.takeUnless { blankWho(it) }, what)
-        } else if (nameOnly(line)) null else Decision(null, line)
+            val what = line.substring(colon + 1).trim().trimEnd('|').trim()
+            if (what.isEmpty() || nameOnly(what)) null else Decision(who.takeUnless { blankWho(it) }, what, ref.firstOrNull())
+        } else if (nameOnly(line)) null else Decision(null, line, ref.firstOrNull())
     }.distinctBy { NoteItems.key(it.what) }
+
+    /** "- theme | 3, 7, 12" lines: each key point with the lines that bear on it. */
+    fun themes(raw: String): List<Theme> = bullets(raw).mapNotNull { full ->
+        val (text, refs) = lineRef(full)
+        val t = text.trim().trimEnd('|').trim()
+        if (t.isEmpty() || isNone(t)) null else Theme(t, refs)
+    }.distinctBy { NoteItems.key(it.text) }
+
+    /**
+     * Splits line numbers off the end of a model's line: "what | 4, 9", "what (line 4)", "what [4]".
+     * Returns the words without them and the numbers found.
+     */
+    fun lineRef(s: String): Pair<String, List<Int>> {
+        val bar = s.lastIndexOf('|')
+        if (bar > 0) {
+            val tail = s.substring(bar + 1)
+            if (TAIL_REFS.matches(tail) && tail.any { it.isDigit() }) return s.substring(0, bar).trim() to numbers(tail)
+        }
+        val m = PAREN_REFS.find(s)
+        if (m != null && m.range.first > 0) return s.substring(0, m.range.first).trim() to numbers(m.groupValues[1])
+        return s to emptyList()
+    }
+
+    private val TAIL_REFS = Regex("""^[\s\d,;&\-\[\]]*(?:lines?)?[\s\d,;&\-\[\]and]*\.?$""", RegexOption.IGNORE_CASE)
+    // "(line 4)" or "[4]"; a bare "(2024)" stays part of the words.
+    private val PAREN_REFS = Regex("""\s*(?:\(\s*lines?\s*|\[\s*(?:lines?\s*)?)(\d+(?:\s*(?:,|and|&)\s*\d+)*)\s*[)\]]\s*\.?\s*$""", RegexOption.IGNORE_CASE)
+
+    private fun numbers(s: String): List<Int> =
+        Regex("""\d+""").findAll(s).mapNotNull { it.value.toIntOrNull() }.distinct().toList()
 
     /**
      * Splits the numbered lines, in order, into parts of at most [budget] tokens, so a transcript
@@ -208,6 +244,17 @@ object NotesFormat {
         return out
     }
 
+    /** The lines a theme points at that are in [lines], or the best-matching line when it points at none. */
+    fun linesFor(theme: Theme, lines: List<Line>, max: Int = 5): List<Line> {
+        val byN = lines.associateBy { it.n }
+        val given = theme.lines.mapNotNull { byN[it] }.distinct().take(max)
+        if (given.isNotEmpty()) return given
+        return listOfNotNull(lineFor(Todo(null, theme.text, null, null), lines))
+    }
+
+    /** The line a decision points at, or the line whose words match it best. */
+    fun lineFor(d: Decision, lines: List<Line>): Line? = lineFor(Todo(d.who, d.what, null, d.line), lines)
+
     /** The line a to-do points at, or the line whose words match it best when it points nowhere. */
     fun lineFor(todo: Todo, lines: List<Line>): Line? {
         todo.line?.let { n -> lines.firstOrNull { it.n == n }?.let { return it } }
@@ -218,8 +265,11 @@ object NotesFormat {
     }
 
     /** The sentence in [line] that matches the to-do best, with when it starts. */
-    fun source(todo: Todo, line: Line): Source {
-        val want = words(todo.what)
+    fun source(todo: Todo, line: Line): Source = source(todo.what, line)
+
+    /** The sentence in [line] that matches [text] best, with when it starts. */
+    fun source(text: String, line: Line): Source {
+        val want = words(text)
         val seg = line.segments.maxByOrNull { overlap(want, words(it.text)) } ?: line.segments.first()
         var said = seg.text.trim()
         if (said.length < 40 && line.segments.size > 1) {
@@ -245,11 +295,38 @@ object NotesFormat {
 
     // ------------------------------------------------------------------ writing and reading the files
 
-    fun summaryMarkdown(overview: String, keyPoints: List<String>): String = buildString {
+    fun summaryMarkdown(overview: String, keyPoints: List<String>): String =
+        summaryWithMoments(overview, keyPoints.map { it to emptyList() })
+
+    /** The summary file, each key point followed by the moments behind it as "  > m:ss Who: words" lines. */
+    fun summaryWithMoments(overview: String, keyPoints: List<Pair<String, List<Source>>>): String = buildString {
         append(OVERVIEW).append('\n').append(overview.trim()).append("\n\n")
         append(KEY_POINTS).append('\n')
-        if (keyPoints.isEmpty()) append("- Nothing stood out.\n") else keyPoints.forEach { append("- ").append(it).append('\n') }
+        if (keyPoints.isEmpty()) append("- Nothing stood out.\n")
+        else keyPoints.forEach { (p, moments) ->
+            append("- ").append(p).append('\n')
+            moments.forEach { append(sourceLine(it)).append('\n') }
+        }
     }.trimEnd()
+
+    private fun sourceLine(src: Source) =
+        "  > " + Speakers.stamp(src.atMs) + " " + (src.who?.let { "$it: " } ?: "") + src.said.replace('\n', ' ')
+
+    /** The key points of a summary's Key points part, each with the moments listed under it. */
+    fun keyPoints(pointsMd: String): List<KeyPoint> {
+        val out = mutableListOf<KeyPoint>()
+        for (raw in pointsMd.lines()) {
+            if (raw.isBlank()) continue
+            val src = readSource(raw)
+            if (src != null) {
+                if (out.isNotEmpty()) out[out.size - 1] = out.last().let { it.copy(moments = it.moments + src) }
+                continue
+            }
+            val t = raw.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim()
+            if (t.isNotEmpty()) out += KeyPoint(t, emptyList())
+        }
+        return out
+    }
 
     /** Overview and key points from a summary in the new shape, or null for an older summary. */
     fun splitSummary(md: String?): Pair<String, String>? {
@@ -265,17 +342,21 @@ object NotesFormat {
 
     fun isNewShape(summaryMd: String?) = splitSummary(summaryMd) != null
 
-    fun decisionsMarkdown(list: List<Decision>): String =
+    fun decisionsMarkdown(list: List<Decision>): String = decisionsWithSources(list.map { it to null })
+
+    /** The decisions file, each decision followed by the line it came from when known. */
+    fun decisionsWithSources(list: List<Pair<Decision, Source?>>): String =
         if (list.isEmpty()) NO_DECISIONS
-        else list.joinToString("\n") { d -> "- " + (d.who?.let { "$it: " } ?: "") + d.what }
+        else list.joinToString("\n") { (d, src) ->
+            "- " + (d.who?.let { "$it: " } ?: "") + d.what + (src?.let { "\n" + sourceLine(it) } ?: "")
+        }
 
     fun todosMarkdown(list: List<Pair<Todo, Source?>>): String =
         if (list.isEmpty()) NO_TODOS
         else list.joinToString("\n") { (t, src) ->
             val meta = listOfNotNull(t.who?.let { "who: $it" }, t.by?.let { "by: $it" })
             val head = "- [ ] " + t.what + if (meta.isEmpty()) "" else " (" + meta.joinToString("; ") + ")"
-            if (src == null) head
-            else head + "\n  > " + Speakers.stamp(src.atMs) + " " + (src.who?.let { "$it: " } ?: "") + src.said.replace('\n', ' ')
+            if (src == null) head else head + "\n" + sourceLine(src)
         }
 
     /** A source line "  > 4:12 Name: words" read back: when, and the words with the name. */

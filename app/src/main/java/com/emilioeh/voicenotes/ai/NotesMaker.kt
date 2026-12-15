@@ -22,8 +22,10 @@ class NotesMaker(
 ) {
     data class Result(
         val overview: String,
-        val keyPoints: List<String>,
-        val decisions: List<Decision>,
+        /** Each key point (a theme) with the moments behind it. */
+        val keyPoints: List<Pair<String, List<Source>>>,
+        /** Each decision with the moment it was made, when found. */
+        val decisions: List<Pair<Decision, Source?>>,
         val todos: List<Pair<Todo, Source?>>,
         /** Prompt tokens the model carried on from instead of reading again, over all questions. */
         val reused: Int,
@@ -34,7 +36,9 @@ class NotesMaker(
 
     private val system = "You are a careful assistant that writes notes from transcripts of voice recordings " +
         "such as meetings, calls, appointments and personal notes. The transcript was made by speech recognition, " +
-        "so it may contain misheard words; use context to interpret them. Only use what is in the transcript. " +
+        "so it may contain misheard words; use context to interpret them, and leave out what still doesn't make " +
+        "sense rather than guessing. It may also catch background voices and announcements, which are not part " +
+        "of the conversation. Only use what is in the transcript. " +
         "Never invent names, numbers, dates or facts. Lines start with a number in brackets and, when known, " +
         "the name of the person talking. Answer in the same language as the transcript."
 
@@ -55,8 +59,8 @@ class NotesMaker(
         val n = parts.size
 
         val overviews = mutableListOf<String>()
-        val points = mutableListOf<String>()
-        val decisions = mutableListOf<Decision>()
+        val points = mutableListOf<Pair<String, List<Source>>>()
+        val decisions = mutableListOf<Pair<Decision, Source?>>()
         val todos = mutableListOf<Pair<Todo, Source?>>()
 
         parts.forEachIndexed { i, part ->
@@ -65,33 +69,40 @@ class NotesMaker(
             val where = if (n > 1) " (part ${i + 1} of $n)" else ""
             val prefix = prefix(part, i, n)
             val ask = { step: Int, label: String, question: String, max: Int, temp: Float ->
-                generate(prefix, question, max, temp, label + where, base + span * step / 5f, span / 5f)
+                generate(prefix, question, max, temp, label + where, base + span * step / 6f, span / 6f)
             }
+            // A check quotes each item's line, so with many items it is asked in batches that fit
+            // in the room left after the transcript part.
+            val room = ctx - sysTokens - engine.countTokens(prefix) - 120
 
             val overviewRaw = ask(0, "Reading the transcript", overviewAsk(n), 260, temperature)
             overviews += NotesFormat.overview(overviewRaw)
 
-            val pointsRaw = ask(1, "Writing key points", POINTS, 500, temperature)
-            points += NotesFormat.bullets(pointsRaw)
+            // Key points are themes, each with the lines behind it, so the note can play those moments.
+            val pointsRaw = ask(1, "Writing key points", POINTS, 600, temperature)
+            for (t in NotesFormat.themes(pointsRaw)) {
+                points += t.text to NotesFormat.linesFor(t, part).map { NotesFormat.source(t.text, it) }
+            }
 
             val structured = temperature.coerceAtMost(0.2f)
             val decisionsRaw = ask(2, "Writing decisions", DECISIONS, 400, structured)
             trace.append("part ${i + 1}: decisions\n").append(decisionsRaw.trim()).append('\n')
-            decisions += NotesFormat.decisions(decisionsRaw)
-
-            val todosRaw = ask(3, "Finding to-dos", TODOS, 600, structured)
-            val candidates = NotesFormat.todos(todosRaw)
-            // The check quotes each to-do's line, so with many to-dos it is asked in batches that fit
-            // in the room left after the transcript part.
-            val room = ctx - sysTokens - engine.countTokens(prefix) - 120
-            val kept = checkBatches(candidates, part, room).flatMap { batch ->
-                val verdictRaw = ask(4, "Checking to-dos", checkAsk(batch, part), 30 + batch.size * 8, 0f)
-                val verdicts = NotesFormat.verdicts(verdictRaw)
-                trace.append("check: ").append(verdictRaw.trim().replace('\n', ' ')).append('\n')
-                // If the check gave nothing readable, keep what the model listed rather than lose it.
-                if (verdicts.isEmpty()) batch
-                else batch.filterIndexed { k, _ -> verdicts[k + 1] != false }
+            val found = NotesFormat.decisions(decisionsRaw).map { it to NotesFormat.lineFor(it, part) }
+            val decided = confirm("decisions", found.map { (d, line) -> "${d.who ?: "Someone"}: ${d.what}" to line }, DECISION_RULE, room) { q, max ->
+                ask(3, "Checking decisions", q, max, 0f)
             }
+            found.forEachIndexed { k, (d, line) ->
+                if (decided[k]) decisions += d.copy(line = line?.n) to line?.let { NotesFormat.source(d.what, it) }
+            }
+            trace.append("kept ${decided.count { it }} of ${found.size} decisions\n")
+
+            val todosRaw = ask(4, "Finding to-dos", TODOS, 600, structured)
+            val candidates = NotesFormat.todos(todosRaw)
+            val items = candidates.map { t ->
+                "${t.who ?: "Someone"} will ${t.what.replaceFirstChar { it.lowercase() }}" to NotesFormat.lineFor(t, part)
+            }
+            val promised = confirm("to-dos", items, TODO_RULE, room) { q, max -> ask(5, "Checking to-dos", q, max, 0f) }
+            val kept = candidates.filterIndexed { k, _ -> promised[k] }
             trace.append("part ${i + 1}: to-do candidates\n").append(todosRaw.trim()).append('\n')
             for (t in kept) {
                 val line = NotesFormat.lineFor(t, part)
@@ -108,7 +119,7 @@ class NotesMaker(
         }
 
         var overview = overviews.first()
-        var keyPoints = points.distinctBy { NoteItems.key(it) }
+        var keyPoints = points.distinctBy { NoteItems.key(it.first) }
         if (n > 1) {
             onPhase("Putting it all together", 0.97f)
             overview = combine(
@@ -117,23 +128,13 @@ class NotesMaker(
                     "sense on its own to someone who wasn't there. Plain text, no heading, no list.",
                 overviews, 300,
             ).let { NotesFormat.overview(it) }.ifBlank { overviews.joinToString(" ") }
-            if (keyPoints.size > 8) {
-                val merged = NotesFormat.bullets(
-                    combine(
-                        "Below are key points from consecutive parts of one recording. Combine them into 4 to 10 " +
-                            "short bullet lines that start with '- ', keeping important facts, numbers, dates and names " +
-                            "and removing repetition. No heading.",
-                        listOf(keyPoints.joinToString("\n") { "- $it" }), 700,
-                    ),
-                )
-                if (merged.isNotEmpty()) keyPoints = merged
-            }
+            if (keyPoints.size > 8) keyPoints = mergeThemes(keyPoints)
         }
 
         return Result(
             overview = overview,
             keyPoints = keyPoints,
-            decisions = decisions.distinctBy { NoteItems.key(it.what) },
+            decisions = decisions.distinctBy { NoteItems.key(it.first.what) },
             todos = todos.distinctBy { NoteItems.key(it.first.what) },
             reused = reused,
             asks = asks,
@@ -165,33 +166,62 @@ class NotesMaker(
         "Write an overview of this recording in 2 or 3 sentences: what it was, who took part, and how it ended. " +
             "It should make sense on its own to someone who wasn't there. Plain text, no heading, no list."
 
-    private fun checkAsk(candidates: List<Todo>, part: List<Line>): String {
-        val list = candidates.mapIndexed { k, t ->
-            val line = NotesFormat.lineFor(t, part)
+    private fun checkAsk(kind: String, items: List<Pair<String, Line?>>, rule: String): String {
+        val list = items.mapIndexed { k, (text, line) ->
             val said = line?.let { "\n   Line [${it.n}]: ${it.render().substringAfter("] ")}" }.orEmpty()
-            "${k + 1}. ${t.who ?: "Someone"} will ${t.what.replaceFirstChar { it.lowercase() }}$said"
+            "${k + 1}. $text$said"
         }.joinToString("\n")
-        return "Here are possible to-dos found in the transcript above.\n\n$list\n\n" +
-            "For each one, read the transcript where it came from. Answer yes only if a speaker, or the group, " +
-            "clearly committed to doing it after this conversation: they said they will do it, or agreed when asked. " +
-            "Answer no if it is something they usually do or describe doing, a suggestion or idea nobody took on, " +
-            "something done right there in the conversation (like answering a question or giving their details), " +
-            "or something already done.\n\n" +
+        return "Here are possible $kind found in the transcript above.\n\n$list\n\n" +
+            "For each one, read the transcript where it came from. $rule\n\n" +
             "Reply with one line per item, like:\n1: yes\n2: no"
     }
 
-    /** Splits the to-dos into groups whose check question and answer fit in [room] tokens. */
-    private fun checkBatches(candidates: List<Todo>, part: List<Line>, room: Int): List<List<Todo>> {
-        val batches = mutableListOf<MutableList<Todo>>()
-        for (t in candidates) {
+    /**
+     * Asks the model whether each item really belongs, quoting the line it came from, in batches whose
+     * question and answer fit in [room] tokens. Returns one yes or no per item. When a batch's answer
+     * can't be read, its items are kept rather than lost.
+     */
+    private fun confirm(
+        kind: String, items: List<Pair<String, Line?>>, rule: String, room: Int,
+        ask: (String, Int) -> String,
+    ): List<Boolean> {
+        if (items.isEmpty()) return emptyList()
+        val batches = mutableListOf<MutableList<Pair<String, Line?>>>()
+        for (item in items) {
             val last = batches.lastOrNull()
             if (last != null) {
-                val tried = last + t
-                if (engine.countTokens(checkAsk(tried, part)) + 30 + tried.size * 8 <= room) { last += t; continue }
+                val tried = last + item
+                if (engine.countTokens(checkAsk(kind, tried, rule)) + 30 + tried.size * 8 <= room) { last += item; continue }
             }
-            batches += mutableListOf(t)
+            batches += mutableListOf(item)
         }
-        return batches
+        val out = mutableListOf<Boolean>()
+        for (batch in batches) {
+            val raw = ask(checkAsk(kind, batch, rule), 30 + batch.size * 8)
+            val verdicts = NotesFormat.verdicts(raw)
+            trace.append("check $kind: ").append(raw.trim().replace('\n', ' ')).append('\n')
+            batch.indices.forEach { k -> out += verdicts.isEmpty() || verdicts[k + 1] != false }
+        }
+        return out
+    }
+
+    /**
+     * Combines many themes from a long recording's parts into fewer. The model lists which of the
+     * numbered themes each new one covers, so the new theme keeps their moments.
+     */
+    private fun mergeThemes(themes: List<Pair<String, List<Source>>>): List<Pair<String, List<Source>>> {
+        val raw = combine(
+            "Below are numbered key points from consecutive parts of one recording. Combine them into 4 to 10 " +
+                "themes, keeping important facts, numbers, dates and names and removing repetition. Write one line " +
+                "per theme: '- theme | numbers of the key points it covers'. For example:\n" +
+                "- The launch moves to May | 1, 4\nNo heading, no other text.",
+            listOf(themes.mapIndexed { k, (t, _) -> "${k + 1}. $t" }.joinToString("\n")), 800,
+        )
+        val merged = NotesFormat.themes(raw).map { t ->
+            val from = t.lines.mapNotNull { themes.getOrNull(it - 1) }
+            t.text to from.flatMap { it.second }.distinctBy { it.atMs }.sortedBy { it.atMs }.take(8)
+        }
+        return merged.ifEmpty { themes }
     }
 
     private fun combine(task: String, items: List<String>, max: Int): String {
@@ -217,19 +247,37 @@ class NotesMaker(
 
 
     companion object {
-        const val POINTS = "List the key points of this recording as 3 to 8 short bullet lines that start with '- '. " +
-            "Include important facts, numbers, dates and names. No heading, no other text."
+        const val POINTS = "List the key points of this recording as 3 to 8 themes: what was talked about, with " +
+            "important facts, numbers, dates and names. After each theme write a bar and the numbers of the lines " +
+            "where it comes up. For example:\n" +
+            "- The launch moves to May | 4, 9, 15\n- The budget is 12,000 dollars | 21\n" +
+            "Leave out background voices, announcements, and passing asides that aren't part of the conversation, " +
+            "like items read off a shopping list. Leave out phrases that don't make sense rather than guessing " +
+            "what they meant. No heading, no other text."
 
-        const val DECISIONS = "List the decisions made in this recording: things that were settled or chosen, " +
-            "not ideas still being discussed and not things someone will do later. Write one line per decision: " +
-            "the name of the person who decided, as written in the transcript, or 'Everyone' when it was decided " +
-            "together, then a colon and what was decided. For example:\n" +
-            "- Ana: Go with the Austin venue\n- Everyone: Meet again in May\n" +
+        const val DECISIONS = "List the decisions made in this recording: things that were settled or chosen and " +
+            "still hold after this conversation. Leave out requests or instructions in the moment (like 'hand me " +
+            "that' or 'sit down'), questions, ideas someone is only thinking about, plain facts, and things someone " +
+            "will do later. Write one line per decision: the name of the person who decided, as written in the " +
+            "transcript, or 'Everyone' when it was decided together, then a colon, what was decided, a bar and " +
+            "the number of the line where it was decided. For example:\n" +
+            "- Ana: Go with the Austin venue | 14\n- Everyone: Meet again in May | 30\n" +
             "If nothing was decided, reply exactly: None."
+
+        const val DECISION_RULE = "Answer yes only if it is something settled or chosen that still holds after " +
+            "this moment. Answer no if it is a request or instruction in the moment (like 'hand me that' or " +
+            "'sit down'), a question, an idea someone is only thinking about, or a plain fact."
+
+        const val TODO_RULE = "Answer yes only if a speaker, or the group, clearly committed to doing it after " +
+            "this conversation: they said they will do it, or agreed when asked. Answer no if it is something they " +
+            "usually do or describe doing, a suggestion or idea nobody took on, an idea someone is only wondering " +
+            "about or thinking aloud (like 'maybe it could...' or 'it would be cool if...'), something done right " +
+            "there in the conversation (like answering a question or giving their details), or something already done."
 
         const val TODOS = "List the to-dos from this recording. A to-do is something a speaker, or the group, " +
             "committed to doing after this conversation: they said they will do it, or agreed when asked.\n" +
-            "Leave out: things people usually do or describe doing, suggestions or ideas nobody took on, questions " +
+            "Leave out: things people usually do or describe doing, suggestions or ideas nobody took on, ideas " +
+            "someone is only wondering about or thinking aloud (like 'maybe it could...' or 'it would be cool if...'), questions " +
             "answered or details given during the conversation (like a date of birth or a phone number), and things " +
             "already done.\n" +
             "Write one line per to-do: '- Who | what they will do | when | line number'.\n" +

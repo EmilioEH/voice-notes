@@ -178,6 +178,12 @@ class MainFlowsTest {
         check("Decisions section", seen("Decisions"))
         check("To-dos section", seen("To-dos"))
         check("to-do source line", seen("▶ 0:09", substring = true))
+        check("decision source line", seen("▶ 0:22", substring = true))
+        check("theme shows how many moments", seen("2 moments"))
+        check("theme moments start closed", !seen("▶ 0:00", substring = true))
+        runCatching { compose.onNodeWithText(E2e.KEY_POINT_1, useUnmergedTree = true).performScrollTo().performClick() }
+        runCatching { waitText("▶ 0:00", 5_000, substring = true) }
+        check("tapping a theme shows its moments", seen("▶ 0:00", substring = true))
         check("no old Agreements section", !seen("Agreements"))
         check("Transcript section", seen("Transcript"))
         check("transcript line", seen("we can ship the beta", substring = true))
@@ -447,6 +453,10 @@ class MainFlowsTest {
         assertTrue("The summary should have an Overview and Key points: $summary", split != null)
         assertTrue("The overview should not be empty", split!!.first.isNotBlank())
         assertTrue("Decisions should be saved", store.output(rec.id, OutputType.DECISIONS) != null)
+        val themes = NotesFormat.keyPoints(split.second)
+        assertTrue("Key points should be themes with moments behind them: $themes", themes.any { it.moments.isNotEmpty() })
+        val decided = NoteItems.decisions(store.output(rec.id, OutputType.DECISIONS))
+        assertTrue("Each decision should point at where it was said: $decided", decided.isEmpty() || decided.any { it.atMs != null })
         assertNull("Agreements are replaced by Decisions", store.output(rec.id, OutputType.AGREEMENTS))
         val (asks, reused) = app.jobs.lastNotesStats!!
         assertTrue("Later questions should carry on from the first read ($reused tokens over $asks questions)", reused > 0)
@@ -519,7 +529,7 @@ class MainFlowsTest {
         log("decisions:\n${store.output(rec.id, OutputType.DECISIONS)}")
         log("to-dos:\n$todosMd")
         val (asks, _) = app.jobs.lastNotesStats!!
-        assertTrue("A transcript this long should be read in more than one part ($asks questions)", asks > 6)
+        assertTrue("A transcript this long should be read in more than one part ($asks questions)", asks > 7)
         val split = NotesFormat.splitSummary(summary)
         assertTrue("The summary should have an Overview and Key points: $summary", split != null && split.first.isNotBlank())
         val todos = NoteItems.todos(todosMd)

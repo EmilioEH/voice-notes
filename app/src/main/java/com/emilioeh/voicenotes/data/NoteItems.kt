@@ -52,13 +52,23 @@ object NoteItems {
     /** The decisions in a note's Decisions text: "- Name: what was decided". */
     fun decisions(markdown: String?): List<NoteItem> = agreements(markdown)
 
-    /** The agreements in a note's Agreements text: "- Name: what was agreed (by: when)". */
+    /**
+     * The agreements in a note's Agreements or Decisions text: "- Name: what was agreed (by: when)",
+     * each with the line it came from when the note has one ("  > 4:12 Name: words" under it).
+     */
     fun agreements(markdown: String?): List<NoteItem> {
         if (markdown.isNullOrBlank()) return emptyList()
-        return lines(markdown).mapNotNull { raw ->
-            if (!bullet.containsMatchIn(raw) && !checkbox.containsMatchIn(raw)) return@mapNotNull null
-            item(clean(raw.replace(checkbox, "").replace(bullet, "")), personFirst = true)
+        val out = mutableListOf<NoteItem>()
+        for (raw in lines(markdown)) {
+            val src = NotesFormat.readSource(raw)
+            if (src != null) {
+                if (out.isNotEmpty() && out.last().atMs == null) out[out.size - 1] = out.last().copy(atMs = src.first, said = src.second)
+                continue
+            }
+            if (!bullet.containsMatchIn(raw) && !checkbox.containsMatchIn(raw)) continue
+            item(clean(raw.replace(checkbox, "").replace(bullet, "")), personFirst = true)?.let { out += it }
         }
+        return out
     }
 
     private fun lines(markdown: String) = markdown

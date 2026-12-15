@@ -595,8 +595,8 @@ class JobManager(private val context: Context) {
         app.store.saveOutputs(
             rec.id,
             mapOf(
-                OutputType.SUMMARY to header + NotesFormat.summaryMarkdown(notes.overview, notes.keyPoints),
-                OutputType.DECISIONS to header + NotesFormat.decisionsMarkdown(notes.decisions),
+                OutputType.SUMMARY to header + NotesFormat.summaryWithMoments(notes.overview, notes.keyPoints),
+                OutputType.DECISIONS to header + NotesFormat.decisionsWithSources(notes.decisions),
                 OutputType.TODOS to header + NotesFormat.todosMarkdown(notes.todos),
             ),
             remove = setOf(OutputType.AGREEMENTS),
@@ -607,7 +607,7 @@ class JobManager(private val context: Context) {
             val latest = app.store.get(rec.id)
             if (latest != null && latest.needsTitle) {
                 update(JobProgress(job, "Writing a title"))
-                val t = runCatching { maker.title(notes.overview, notes.keyPoints) }.getOrNull()
+                val t = runCatching { maker.title(notes.overview, notes.keyPoints.map { it.first }) }.getOrNull()
                 if (!t.isNullOrBlank()) {
                     app.store.save(latest.copy(title = t, titleBy = com.emilioeh.voicenotes.data.Recording.TITLE_AI))
                     title = t

@@ -1,6 +1,9 @@
 package com.emilioeh.voicenotes.ui
 
 import android.content.Context
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.animation.animateContentSize
 import android.content.Intent
 import android.media.MediaPlayer
 import android.webkit.MimeTypeMap
@@ -494,14 +497,20 @@ private fun NotesSections(
     Panel(Modifier.fillMaxWidth()) { Text(split.first, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
 
     SectionHeader("Key points")
-    Panel(Modifier.fillMaxWidth()) { MarkdownText(split.second, Modifier.padding(16.dp)) }
+    val points = remember(split.second) { NotesFormat.keyPoints(split.second) }
+    if (points.none { it.moments.isNotEmpty() }) Panel(Modifier.fillMaxWidth()) { MarkdownText(split.second, Modifier.padding(16.dp)) }
+    else Panel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+            points.forEachIndexed { i, point -> ThemeLine(rec.id, i, point, onSeek) }
+        }
+    }
 
     val decisions = remember(rec.id, version) { NoteItems.decisions(store.output(rec.id, OutputType.DECISIONS)?.let { Notifier.stripMadeWith(it) }) }
     SectionHeader("Decisions")
     if (decisions.isEmpty()) Hint("Nothing was decided in this one.")
     else Panel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            decisions.forEach { AgreementLine(it, people) }
+            decisions.forEach { AgreementLine(it, people, onSource = onSeek) }
         }
     }
 
@@ -584,10 +593,55 @@ private fun ItemsSection(
     }
 }
 
-/** One agreement: who, in their color, then what they agreed and by when. */
+/**
+ * One key point, as a theme: a tap opens the moments in the recording behind it, and a tap on a
+ * moment plays the recording from there.
+ */
+@Composable
+private fun ThemeLine(recId: String, index: Int, point: NotesFormat.KeyPoint, onSeek: (Long) -> Unit) {
+    var open by rememberSaveable(recId, index) { mutableStateOf(false) }
+    val count = point.moments.size
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).animateContentSize()) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .then(if (count > 0) Modifier.clickable(onClickLabel = if (open) "Hide moments" else "Show moments") { open = !open } else Modifier)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(if (count == 0) "•" else if (open) "▾" else "▸", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            Text(point.text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            if (count > 0) FactChip(if (count == 1) "1 moment" else "$count moments")
+        }
+        if (open) {
+            Column(Modifier.fillMaxWidth().padding(start = 30.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                point.moments.forEach { (at, said) -> MomentRow(at, said, onSeek) }
+            }
+        }
+    }
+}
+
+/** "▶ 4:12  Who: words", which plays the recording from that moment. */
+@Composable
+private fun MomentRow(at: Long, said: String, onSeek: (Long) -> Unit) {
+    val stamp = Speakers.stamp(at)
+    Text(
+        "▶ $stamp  $said",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = "Play from here") { onSeek(at) }
+            .semantics { contentDescription = "Said at $stamp: $said" }
+            .padding(vertical = 6.dp),
+    )
+}
+
+/** One agreement or decision: who, in their color, then what, by when, and where it was said. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgreementLine(item: NoteItem, people: List<Person>) {
+private fun AgreementLine(item: NoteItem, people: List<Person>, onSource: ((Long) -> Unit)? = null) {
     val k = NoteItems.speakerFor(item.who, people)
     val color = if (k != null) speakerColor(k) else MaterialTheme.colorScheme.outline
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
@@ -602,6 +656,8 @@ private fun AgreementLine(item: NoteItem, people: List<Person>) {
                 }
             }
             Text(item.text, style = MaterialTheme.typography.bodyLarge)
+            val at = item.atMs
+            if (onSource != null && at != null && item.said != null) MomentRow(at, item.said, onSource)
         }
     }
 }

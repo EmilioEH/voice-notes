@@ -145,4 +145,45 @@ class NotesFormatTest {
         val decisions = NoteItems.decisions(NotesFormat.decisionsMarkdown(listOf(NotesFormat.Decision("Ana", "Go with Austin"))))
         assertEquals("Ana", decisions.single().who)
     }
+
+    @Test fun readsLineNumbersOffTheEnd() {
+        assertEquals("The launch moves to May" to listOf(4, 9), NotesFormat.lineRef("The launch moves to May | 4, 9"))
+        assertEquals("Go with Austin" to listOf(12), NotesFormat.lineRef("Go with Austin (line 12)"))
+        assertEquals("Go with Austin" to listOf(3), NotesFormat.lineRef("Go with Austin [3]"))
+        // A year in brackets is part of the words, not a line number.
+        assertEquals("The lease ends (2027)" to emptyList<Int>(), NotesFormat.lineRef("The lease ends (2027)"))
+        assertEquals("Budget | Q3 plan" to emptyList<Int>(), NotesFormat.lineRef("Budget | Q3 plan"))
+    }
+
+    @Test fun keyPointsAreThemesWithTheirMoments() {
+        val lines = NotesFormat.lines(meeting, mapOf(0 to "Ana"))
+        val themes = NotesFormat.themes("- The tour dates come by Friday | 1, 2\n- The Austin venue is chosen | 3\n- A theme with no lines")
+        assertEquals(listOf(1, 2), themes[0].lines)
+        assertEquals(listOf(1, 2), NotesFormat.linesFor(themes[0], lines).map { it.n })
+        // With no line numbers, the best-matching line stands in.
+        assertEquals(1, NotesFormat.linesFor(NotesFormat.Theme("Austin venue", emptyList()), lines).size)
+
+        val withMoments = themes.map { t -> t.text to NotesFormat.linesFor(t, lines).map { NotesFormat.source(t.text, it) } }
+        val md = NotesFormat.summaryWithMoments("A planning call.", withMoments)
+        val split = NotesFormat.splitSummary(md)!!
+        val back = NotesFormat.keyPoints(split.second)
+        assertEquals(3, back.size)
+        assertEquals("The tour dates come by Friday", back[0].text)
+        assertEquals(listOf(2000L, 5000L), back[0].moments.map { it.first })
+        assertEquals(12000L, back[1].moments.single().first)
+        assertTrue(back[1].moments.single().second.startsWith("Ana: "))
+    }
+
+    @Test fun decisionsKeepWhereTheyWereSaid() {
+        val lines = NotesFormat.lines(meeting, mapOf(0 to "Ana"))
+        val d = NotesFormat.decisions("- Ana: Go with the Austin venue | 3").single()
+        assertEquals("Go with the Austin venue", d.what)
+        assertEquals(3, d.line)
+        val line = NotesFormat.lineFor(d, lines)!!
+        val md = NotesFormat.decisionsWithSources(listOf(d to NotesFormat.source(d.what, line)))
+        val items = NoteItems.decisions(md)
+        assertEquals("Ana", items.single().who)
+        assertEquals("Go with the Austin venue", items.single().text)
+        assertEquals(12000L, items.single().atMs)
+    }
 }

@@ -132,9 +132,13 @@ object E2e {
         store.saveOutput(
             rec.id, OutputType.SUMMARY,
             "## Overview\nAna and the team planned the launch. The beta ships on Friday, and the launch notes live in one shared doc.\n\n" +
-                "## Key points\n- $KEY_POINT_1\n- Launch notes go in one shared doc",
+                "## Key points\n- $KEY_POINT_1\n  > 0:00 Ana: Okay, let's talk about the launch.\n" +
+                "  > 0:04 Speaker 2: I think we can ship the beta on Friday.\n- Launch notes go in one shared doc",
         )
-        store.saveOutput(rec.id, OutputType.DECISIONS, "- Speaker 2: $AGREEMENT_1\n- Everyone: $AGREEMENT_2")
+        store.saveOutput(
+            rec.id, OutputType.DECISIONS,
+            "- Speaker 2: $AGREEMENT_1\n- Everyone: $AGREEMENT_2\n  > 0:22 Ana: Let's keep all the launch notes in one shared doc.",
+        )
         store.saveOutput(
             rec.id, OutputType.TODOS,
             "- [ ] $TODO_1 (who: Ana; by: tomorrow)\n  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.\n" +
