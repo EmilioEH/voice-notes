@@ -196,12 +196,13 @@ METHODS = {
     "centroid": lambda v: v["centroid"],
     "name only": lambda v: v["name"],
     "best member, name for empty": lambda v: v["best"] if v["best"] is not None else (v["name"] + 0.35),
+    "app (best member, name + 0.20 for empty)": lambda v: v["best"] if v["best"] is not None else (v["name"] + 0.20),
     "best + 0.5*name": lambda v: (v["best"] if v["best"] is not None else v["name"] + 0.35) + 0.5 * v["name"],
 }
 
 print("\n## Per item (best member method, then name score)\n")
 for lab, true, sc in rows:
-    (f1, s1), (f2, s2) = pick(sc, METHODS["best member, name for empty"])
+    (f1, s1), (f2, s2) = pick(sc, METHODS["app (best member, name + 0.20 for empty)"])
     tn = f"{sc[true]['name']:.3f}" if true else "-"
     tb = sc[true]["best"] if true else None
     print(f"{lab:45s} true={str(true):17s} pick={f1:17s} {s1:.3f}  2nd={str(f2):17s} {s2:.3f}  true-best={tb if tb is None else round(tb,3)} true-name={tn}")
