@@ -416,6 +416,7 @@ class Asker(private val app: VoiceNotesApp) {
         }
         numbered = emptyList()
         shownAs.clear()
+        val tAsked = System.currentTimeMillis()
         val passages = try {
             findPassages(question, readId)
         } catch (e: CancellationException) {
@@ -441,6 +442,7 @@ class Asker(private val app: VoiceNotesApp) {
         val toSay = Channel<String>(Channel.UNLIMITED)
         var spoke = spoken
         val t0 = System.currentTimeMillis()
+        var tModel = -1L; var tRead = -1L; var tFirst = -1L; var promptTokens = 0
         val written = try { coroutineScope {
             val speaker = if (!spoken) null else launch {
                 try {
@@ -476,9 +478,15 @@ class Asker(private val app: VoiceNotesApp) {
             }
             val out = try {
                 listener.withAnswerModel { llm ->
+                    tModel = System.currentTimeMillis()
                     val (prompt, kept) = AskPrompt.build(question, title, recent, passages, llm::countTokens, recentAt = recentAt)
                     numbered = kept
-                    llm.generate(AskPrompt.system(spoken), prompt, MAX_ANSWER_TOKENS, 0.2f, { _, _ -> }, { add(stream.feed(it)) })
+                    promptTokens = llm.countTokens(prompt)
+                    llm.generate(
+                        AskPrompt.system(spoken), prompt, MAX_ANSWER_TOKENS, 0.2f,
+                        { done, total -> if (done >= total && tRead < 0) tRead = System.currentTimeMillis() },
+                        { if (tFirst < 0) tFirst = System.currentTimeMillis(); add(stream.feed(it)) },
+                    )
                 }
             } finally {
                 add(stream.finish())
@@ -494,7 +502,13 @@ class Asker(private val app: VoiceNotesApp) {
             _state.update { it.copy(phase = Phase.DONE, speaking = -1, error = "The summary model couldn't answer (${t.message ?: "error"}). Try again, or use Ask Gemini.") }
             return
         }
-        note("answered in ${System.currentTimeMillis() - t0} ms (${_state.value.lines.size} sentences, ${_state.value.sources.size} sources, spoken=$spoke)")
+        val tEnd = System.currentTimeMillis()
+        fun since(a: Long, b: Long) = if (a < 0 || b < 0) "?" else "${(b - a) / 1000.0}s"
+        note(
+            "answered in ${tEnd - t0} ms (${_state.value.lines.size} sentences, ${_state.value.sources.size} sources, spoken=$spoke): " +
+                "search ${since(tAsked, t0)}, waited for the model ${since(t0, tModel)}, read $promptTokens tokens in ${since(tModel, tRead)}, " +
+                "first words ${since(tRead, tFirst)}, wrote ${since(tFirst, tEnd)}",
+        )
         if (written == null && _state.value.lines.isEmpty()) {
             _state.update { it.copy(phase = Phase.DONE, error = "No answer came back. Try asking again, or use Ask Gemini.") }
             return
@@ -562,13 +576,13 @@ class Asker(private val app: VoiceNotesApp) {
         if (k.modelReady) {
             indexed = k.isIndexed(key)
             if (!indexed && rd.words <= INDEX_NOW_WORDS) {
-                _state.update { it.copy(note = "Adding this piece to your search first. That only happens once.") }
+                _state.update { it.copy(note = "Adding this to your search first, so it can be searched by meaning. That only happens once.") }
                 k.indexPending(which = { it.key == key })
                 indexed = k.isIndexed(key)
                 _state.update { it.copy(note = null) }
             }
             val near = k.scopeFor(key, rd.folderId, onlyInScope = true)
-            var hits = k.search(question, near, limit = 8, minScore = MIN_SCORE)
+            var hits = k.search(question, near, limit = 6, minScore = MIN_SCORE)
             if (hits.none { it.hit.score >= VectorSearch.RELEVANT }) {
                 val wide = k.search(question, Scope(key, near.folderIds), limit = 6, minScore = VectorSearch.RELEVANT)
                     .filter { it.hit.tier == Tier.ELSEWHERE }
@@ -627,7 +641,7 @@ class Asker(private val app: VoiceNotesApp) {
         private const val MAX_ANSWER_TOKENS = 220
         private const val MIN_SCORE = 0.15f
         /** A piece not yet in the index is added right away when it's at most this long (about 3 hours of listening). */
-        private const val INDEX_NOW_WORDS = 30_000
+        private const val INDEX_NOW_WORDS = 250_000
         const val RESUME_MS = 3_000L
         private const val SPEECH_IDLE_MS = 120_000L
     }

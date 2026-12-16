@@ -394,8 +394,15 @@ class Listener(
         try {
             return withContext(scriptThread) {
                 // Same settings as the script step, so neither has to load the model again.
-                director.load(models.file(llm).absolutePath, 4096, maxOf(2, settings.current.threads / 2))
-                block(director)
+                val shared = maxOf(2, settings.current.threads / 2)
+                director.load(models.file(llm).absolutePath, 4096, shared)
+                // The voice waits while a question is answered, so the answer can have all the cores.
+                director.setThreads(maxOf(shared, settings.current.threads))
+                try {
+                    block(director)
+                } finally {
+                    director.setThreads(shared)
+                }
             }
         } finally {
             askHold = false
@@ -497,7 +504,9 @@ class Listener(
         while (voiceHandle == 0L && isActive) delay(100)
         val dir = File(cacheRoot, _state.value.readId ?: "x").apply { mkdirs() }
         while (isActive) {
-            if (asideBusy) { delay(60); continue }
+            // Making the piece's voice ahead waits while a question is answered or its answer spoken,
+            // so the answer gets the phone's full power.
+            if (asideBusy || askHold) { delay(60); continue }
             val cur = cursor
             val i = (cur until minOf(pairs.size, cur + AHEAD)).firstOrNull { !made.containsKey(it) }
             _state.update { it.copy(ahead = (cur until pairs.size).takeWhile { made.containsKey(it) }.count()) }

@@ -242,7 +242,7 @@ object AskPrompt {
         recent: List<String>,
         passages: List<AskPassage>,
         count: (String) -> Int,
-        budget: Int = 2300,
+        budget: Int = 1500,
         recentAt: Int = -1,
     ): Pair<String, List<AskPassage>> {
         val sb = StringBuilder()
@@ -334,10 +334,15 @@ object AskPrompt {
         val terms = VectorSearch.terms(question)
         if (terms.isEmpty()) return emptyList()
         val rx = terms.map { Regex("\\b" + Regex.escape(it)) }
+        val lower = blocks.map { it.lowercase() }
+        val has = rx.map { r -> lower.map { r.containsMatchIn(it) } }
+        // A word on nearly every page (a book's own subject, like "peach") says little about where the
+        // answer is; a rare one ("magic") says a lot. So each word counts by how rare it is.
+        val weight = has.map { col -> val n = col.count { it }; if (n == 0) 0.0 else Math.log(1.0 + blocks.size.toDouble() / n) }
         return blocks.indices
-            .map { i -> i to rx.count { it.containsMatchIn(blocks[i].lowercase()) } }
-            .filter { it.second > 0 }
-            .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
+            .map { i -> i to rx.indices.sumOf { t -> if (has[t][i]) weight[t] else 0.0 } }
+            .filter { it.second > 0.0 }
+            .sortedWith(compareByDescending<Pair<Int, Double>> { it.second }.thenBy { it.first })
             .take(limit)
             .map { it.first }
     }

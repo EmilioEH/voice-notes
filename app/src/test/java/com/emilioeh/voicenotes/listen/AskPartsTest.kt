@@ -246,4 +246,14 @@ class AskPartsTest {
         assertEquals(7, pages["The peach began to grow and grow."])
         assertTrue(a.blocks.none { it.text == "7" })
     }
+
+    @Test fun keywordBlocksWeighRareWordsOverTheBooksSubject() {
+        val blocks = listOf(
+            "The peach grew bigger than a house, a huge peach on the hill.",
+            "James climbed into the peach, and the peach was warm inside.",
+            "The old man gave James a bag of magic green things that would turn everything wonderful.",
+            "Crowds came to see the peach. Everyone talked about the peach.",
+        )
+        assertEquals(2, AskPrompt.keywordBlocks(blocks, "What are the things that turn the peach into magic?").first())
+    }
 }
