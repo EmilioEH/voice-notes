@@ -17,13 +17,23 @@ import java.io.File
 data class FolderIdea(val key: String, val folderId: String, val score: Float)
 
 /**
+ * Items on Home that seem to go together but fit no folder, offered as a new folder. [name] is the
+ * suggested name, or null when the app has none yet.
+ */
+data class NewFolderIdea(val id: String, val keys: List<String>, val name: String?)
+
+/**
  * Folder suggestions: for every recording and reading that isn't in a folder, the folder it fits best,
  * judged by meaning against what's already in each folder (see [FolderMatch]). Everything stays on the
  * phone. The user moves it with one tap, picks another folder, or says no; a "no" is remembered for that
  * folder, so the same idea doesn't come back.
  *
+ * Items on Home that are alike but fit no folder are offered as a new folder, with a name: from the
+ * subject words in [NAMES] straight away, then from the on-phone language model when one is downloaded
+ * (see JobManager's NameFolders job). A "no" to a new folder is remembered for its items.
+ *
  * Ideas are worked out again when an item changes or when folders or what's in them change.
- * Kept in filesDir/folder-ideas.json.
+ * Kept in filesDir/folder-ideas.json and folder-ideas-new.json.
  */
 class FolderIdeas(private val app: VoiceNotesApp) {
 
@@ -36,7 +46,16 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         val no: Set<String>,
     )
 
+    /** A group of items offered as a new folder. [named] means the language model has had its go at the name. */
+    private class Group(val id: String, val keys: List<String>, val name: String?, val named: Boolean)
+
     private val file = File(app.filesDir, "folder-ideas.json")
+    private val newFile = File(app.filesDir, "folder-ideas-new.json")
+    private val groups = ArrayList<Group>()
+    /** Items the user said no to a new folder for. */
+    private val noNew = HashSet<String>()
+    /** What the groups were worked out from, so they're only worked out again when that changes. */
+    private var groupSig = 0L
     private val lock = Mutex()
     private val entries = HashMap<String, Entry>()
     private val nameVectors = HashMap<String, FloatArray>()
@@ -44,6 +63,10 @@ class FolderIdeas(private val app: VoiceNotesApp) {
     private val _ideas = MutableStateFlow<Map<String, FolderIdea>>(emptyMap())
     /** The suggestion for each item on Home that has one. */
     val ideas: StateFlow<Map<String, FolderIdea>> = _ideas.asStateFlow()
+
+    private val _newFolders = MutableStateFlow<List<NewFolderIdea>>(emptyList())
+    /** New folders to suggest, biggest first. */
+    val newFolders: StateFlow<List<NewFolderIdea>> = _newFolders.asStateFlow()
 
     init {
         runCatching {
@@ -58,6 +81,21 @@ class FolderIdeas(private val app: VoiceNotesApp) {
                     (0 until no.length()).map { no.getString(it) }.toSet(),
                 )
             }
+        }
+        runCatching {
+            val o = JSONObject(newFile.readText())
+            groupSig = o.optLong("sig")
+            val gs = o.optJSONArray("groups") ?: JSONArray()
+            for (i in 0 until gs.length()) {
+                val g = gs.getJSONObject(i)
+                val keys = g.getJSONArray("keys")
+                groups += Group(
+                    g.getString("id"), (0 until keys.length()).map { keys.getString(it) },
+                    g.optString("name").ifBlank { null }, g.optBoolean("named"),
+                )
+            }
+            val no = o.optJSONArray("no") ?: JSONArray()
+            for (i in 0 until no.length()) noNew += no.getString(i)
         }
         publish()
     }
@@ -78,6 +116,93 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         }
         save()
         publish()
+    }
+
+    /** The new folder an item is offered in, if any. */
+    fun newFolderFor(key: String): NewFolderIdea? = _newFolders.value.firstOrNull { key in it.keys }
+
+    /** The user said no to a new folder: its items aren't offered in a new folder again. */
+    fun declineNewFolder(id: String) {
+        synchronized(entries) {
+            val g = groups.firstOrNull { it.id == id } ?: return
+            noNew += g.keys
+            groups.remove(g)
+        }
+        saveNew()
+        publish()
+    }
+
+    /** The new folder was made: drop the idea now (its items are filed, so refresh would too). */
+    fun madeNewFolder(id: String) {
+        synchronized(entries) { groups.removeAll { it.id == id } }
+        saveNew()
+        publish()
+    }
+
+    /** What the language model is told about a group it names: each item's title and a little of what it says. */
+    class ToName(val id: String, val items: List<Pair<String, String>>)
+
+    /** Groups the language model hasn't named yet. */
+    fun groupsToName(): List<ToName> {
+        val todo = synchronized(entries) { groups.filter { !it.named }.map { it.id to it.keys } }
+        val (ok, gone) = todo.map { (id, keys) -> ToName(id, keys.mapNotNull { gist(it) }) }.partition { it.items.size >= 2 }
+        gone.forEach { setGroupName(it.id, null) }
+        return ok
+    }
+
+    /** The language model's name for a group, or null when it gave nothing usable (the old name stays). */
+    fun setGroupName(id: String, name: String?) {
+        synchronized(entries) {
+            val i = groups.indexOfFirst { it.id == id }
+            if (i < 0) return
+            val g = groups[i]
+            groups[i] = Group(g.id, g.keys, name ?: g.name, true)
+        }
+        saveNew()
+        publish()
+    }
+
+    /** Folder names in use now, so a suggested name doesn't repeat one. */
+    fun folderNames(): List<String> = app.folders.folders.value.map { it.name }
+
+    private fun gist(key: String): Pair<String, String>? {
+        val id = key.substringAfter(':')
+        return if (key.startsWith("rec:")) {
+            val r = app.store.get(id) ?: return null
+            val summary = app.store.output(id, OutputType.SUMMARY)?.replace(Regex("^_Made with [^\n]*_\\s*"), "")
+            val text = summary?.takeIf { it.isNotBlank() }
+                ?: app.store.transcript(id).orEmpty().joinToString(" ") { it.text.trim() }
+            r.title to text.replace(Regex("\\s+"), " ").take(300)
+        } else {
+            val rd = app.reads.get(id) ?: return null
+            rd.title to rd.blocks.joinToString(" ") { it.text }.replace(Regex("\\s+"), " ").take(300)
+        }
+    }
+
+    /**
+     * A suggested name for a new folder for one item, from the subject words in [NAMES]; null when none
+     * fits well. Used by "New folder…" in the folder picker.
+     */
+    suspend fun suggestName(key: String): String? = withContext(Dispatchers.Default) {
+        val k = app.knowledge
+        if (!k.modelReady) return@withContext null
+        val s = k.sources().firstOrNull { it.key == key } ?: return@withContext null
+        val c = k.vectorsOf(s)?.spread(FolderMatch.SAMPLE) ?: return@withContext null
+        lock.withLock { subjectName(k, listOf(c)) }
+    }
+
+    /** The subject word that fits all of [items] best, if it fits well enough and isn't a folder already. */
+    private suspend fun subjectName(k: KnowledgeIndex, items: List<Vectors>): String? {
+        val taken = folderNames().map { it.lowercase() }.toSet()
+        var best: String? = null
+        var bestScore = SUBJECT_MIN
+        for (n in NAMES) {
+            if (n.lowercase() in taken) continue
+            val v = nameVectors[n] ?: k.queryVector(n)?.also { nameVectors[n] = it } ?: return null
+            val score = items.map { FolderMatch.nameScore(it, v) }.average().toFloat()
+            if (score > bestScore) { best = n; bestScore = score }
+        }
+        return best
     }
 
     /** Works out ideas for items that are new or changed, or all of them when folders changed. */
@@ -106,21 +231,38 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         sources.filter { folderOf[it.key] in live }.sortedBy { it.key }.forEach { profile = profile * 31 + it.key.hashCode() + it.stamp + folderOf[it.key].hashCode() }
 
         val keys = sources.map { it.key }.toSet()
-        synchronized(entries) { entries.keys.retainAll(keys) }
-        if (folders.isEmpty()) { save(); return }
+        synchronized(entries) {
+            entries.keys.retainAll(keys)
+            noNew.retainAll(keys)
+        }
 
         val todo = sources.filter { folderOf[it.key] == null }.filter { s ->
             val e = synchronized(entries) { entries[s.key] }
             e == null || e.stamp != s.stamp || e.profile != profile
         }.sortedByDescending { it.createdAt }
-        if (todo.isEmpty()) { save(); return }
+        if (todo.isNotEmpty()) matchFolders(k, folders, sources, folderOf, todo, live, profile)
+        regroup(k, sources, folderOf, live)
+        k.doneWithSamples(keys)
+        save()
+        saveNew()
+    }
 
+    private suspend fun matchFolders(
+        k: KnowledgeIndex,
+        folders: List<Folder>,
+        sources: List<KnowledgeIndex.Source>,
+        folderOf: Map<String, String?>,
+        todo: List<KnowledgeIndex.Source>,
+        live: Set<String>,
+        profile: Long,
+    ) {
         // Each folder: what's directly in it, and its name's meaning.
         val sides = folders.map { f ->
             val members = sources.filter { folderOf[it.key] == f.id }.mapNotNull { s ->
                 k.vectorsOf(s)?.spread(FolderMatch.MEMBER_SAMPLE)
             }
-            val name = nameVectors[f.name] ?: k.queryVector(f.name)?.also { nameVectors[f.name] = it }
+            // A name like "Test" says nothing about a subject: an empty folder with one gets no ideas.
+            val name = if (FolderMatch.vagueName(f.name)) null else nameVectors[f.name] ?: k.queryVector(f.name)?.also { nameVectors[f.name] = it }
             FolderSide(f.id, members, name)
         }
         for (s in todo) {
@@ -132,8 +274,48 @@ class FolderIdeas(private val app: VoiceNotesApp) {
             }
             publish()
         }
-        k.doneWithSamples(keys)
-        save()
+    }
+
+    /**
+     * Finds items on Home that go together but fit no folder (see [FolderMatch.groups]) and names each
+     * group. A group that mostly matches one offered before keeps its id and name.
+     */
+    private suspend fun regroup(k: KnowledgeIndex, sources: List<KnowledgeIndex.Source>, folderOf: Map<String, String?>, live: Set<String>) {
+        val folderCount = live.size
+        // Items that already have a clear folder get that folder, not a new one.
+        val cands = synchronized(entries) {
+            sources.filter { s ->
+                folderOf[s.key] == null && s.key !in noNew &&
+                    entries[s.key]?.let { e -> FolderMatch.pick(e.top.filter { it.first in live }, e.no, folderCount) } == null
+            }
+        }.sortedByDescending { it.createdAt }.take(GROUP_POOL)
+        val fit = synchronized(entries) {
+            cands.associate { s -> s.key to (entries[s.key]?.top?.firstOrNull { it.first in live }?.second ?: 0f) }
+        }
+        var sig = 23L
+        cands.sortedBy { it.key }.forEach { s -> sig = sig * 31 + s.key.hashCode() + s.stamp + (fit[s.key]!! * 100).toInt() }
+        if (sig == groupSig && synchronized(entries) { groups.all { g -> g.keys.all { it in fit } } }) return
+
+        val items = cands.mapNotNull { s -> k.vectorsOf(s)?.spread(FolderMatch.SAMPLE)?.let { Triple(s.key, it, fit[s.key]!!) } }
+        val vectors = items.associate { it.first to it.second }
+        val found = FolderMatch.groups(items).take(MAX_GROUPS)
+        val old = synchronized(entries) { groups.toList() }
+        val next = found.map { g ->
+            val same = old.firstOrNull { o -> o.keys.count { it in g } * 2 >= maxOf(o.keys.size, g.size) }
+            if (same != null) Group(same.id, g, same.name, same.named && same.keys.toSet() == g.toSet())
+                .let { if (it.name == null) Group(it.id, g, subjectName(k, g.mapNotNull { vectors[it] }), it.named) else it }
+            else Group("g" + java.lang.Long.toString(System.nanoTime(), 36), g, subjectName(k, g.mapNotNull { vectors[it] }), false)
+        }
+        synchronized(entries) {
+            groups.clear()
+            groups += next
+            groupSig = sig
+        }
+        publish()
+        // The language model names them better, if one is downloaded.
+        if (next.any { !it.named } && app.models.selected(com.emilioeh.voicenotes.models.ModelKind.LLM) != null) {
+            app.jobs.nameFolderIdeas()
+        }
     }
 
     /** Shows the ideas again from what's kept (after Undo, or when items moved). */
@@ -141,19 +323,34 @@ class FolderIdeas(private val app: VoiceNotesApp) {
 
     private fun publish() {
         val out = HashMap<String, FolderIdea>()
+        val news = ArrayList<NewFolderIdea>()
+        val folderCount = app.folders.folders.value.size
         synchronized(entries) {
+            for (g in groups) {
+                val keys = g.keys.filter { currentFolder(it) == null && it !in noNew && exists(it) }
+                if (keys.size >= 2) news += NewFolderIdea(g.id, keys, g.name)
+            }
+            // An item offered in a new folder doesn't also get an existing folder.
+            val grouped = news.flatMap { it.keys }.toSet()
             for ((key, e) in entries) {
-                if (currentFolder(key) != null) continue
+                if (key in grouped || currentFolder(key) != null) continue
                 val live = e.top.filter { app.folders.get(it.first) != null }
-                FolderMatch.pick(live, e.no)?.let { (id, score) -> out[key] = FolderIdea(key, id, score) }
+                FolderMatch.pick(live, e.no, folderCount)?.let { (id, score) -> out[key] = FolderIdea(key, id, score) }
             }
         }
         _ideas.value = out
+        _newFolders.value = news.sortedByDescending { it.keys.size }
+    }
+
+    private fun exists(key: String): Boolean {
+        val id = key.substringAfter(':')
+        return if (key.startsWith("rec:")) app.store.get(id) != null else app.reads.get(id) != null
     }
 
     /** Hides an idea right away once its item is filed (refresh catches up later). */
     fun filed(key: String) {
         if (key in _ideas.value) _ideas.value = _ideas.value - key
+        if (_newFolders.value.any { key in it.keys }) publish()
     }
 
     private fun currentFolder(key: String): String? {
@@ -171,11 +368,56 @@ class FolderIdeas(private val app: VoiceNotesApp) {
                     .put("no", JSONArray(e.no.toList())))
             }
         }
-        runCatching {
-            val tmp = File(file.path + ".tmp")
-            tmp.writeText(o.toString())
-            file.delete()
-            tmp.renameTo(file)
+        write(file, o)
+    }
+
+    private fun saveNew() {
+        val o = JSONObject()
+        synchronized(entries) {
+            o.put("sig", groupSig)
+            o.put("groups", JSONArray().apply {
+                groups.forEach { g ->
+                    put(JSONObject().put("id", g.id).put("keys", JSONArray(g.keys)).put("name", g.name ?: "").put("named", g.named))
+                }
+            })
+            o.put("no", JSONArray(noNew.toList()))
         }
+        write(newFile, o)
+    }
+
+    private fun write(f: File, o: JSONObject) {
+        runCatching {
+            val tmp = File(f.path + ".tmp")
+            tmp.writeText(o.toString())
+            f.delete()
+            tmp.renameTo(f)
+        }
+    }
+
+    companion object {
+        /** How many of the newest items on Home are looked at for new folders. */
+        const val GROUP_POOL = 60
+        /** New folders offered at once. */
+        const val MAX_GROUPS = 3
+        /** A subject word needs at least this score to be suggested as a name (see [FolderMatch.NAME_MIN]). */
+        const val SUBJECT_MIN = 0.24f
+
+        /** Subject words a new folder can be named with when the language model isn't there. */
+        val NAMES = listOf(
+            "Family", "Kids", "Parenting", "Baby", "Home", "House projects", "Garden", "Pets", "Friends",
+            "Relationships", "Health", "Doctor visits", "Fitness", "Sleep", "Nutrition", "Mental health",
+            "Work", "Meetings", "Projects", "Clients", "Career", "Job search", "Team", "Hiring", "Sales",
+            "Marketing", "Business", "Startup", "Product ideas", "Ideas", "Journal", "Goals", "Habits",
+            "Money", "Budget", "Taxes", "Investing", "Bills", "Insurance", "Shopping", "Groceries",
+            "Cooking", "Recipes", "Food", "Restaurants", "Travel", "Trips", "Cars", "Commute",
+            "School", "Learning", "Classes", "Books", "Reading", "Writing", "Language learning",
+            "Science", "Space", "Physics", "Biology", "Chemistry", "Medicine", "Psychology",
+            "History", "Politics", "News", "Economics", "Philosophy", "Religion", "Faith",
+            "Technology", "AI", "Programming", "Gadgets", "Design", "Art", "Photography",
+            "Music", "Movies", "TV shows", "Podcasts", "Games", "Sports", "Football", "Basketball",
+            "Outdoors", "Hiking", "Nature", "Weather", "Events", "Holidays", "Birthdays", "Wedding",
+            "Church", "Volunteering", "Community", "Legal", "Real estate", "Moving", "Repairs",
+            "Calls", "Errands", "Plans", "Memories", "Stories", "Funny moments",
+        )
     }
 }

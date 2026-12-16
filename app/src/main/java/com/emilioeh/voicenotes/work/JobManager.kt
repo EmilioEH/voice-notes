@@ -14,6 +14,7 @@ import com.emilioeh.voicenotes.diag.RunSampler
 import com.emilioeh.voicenotes.diag.TranscriptRun
 import com.emilioeh.voicenotes.models.SpeechEngine
 import com.emilioeh.voicenotes.audio.AudioDecoder
+import com.emilioeh.voicenotes.data.FolderNaming
 import com.emilioeh.voicenotes.data.NotesFormat
 import com.emilioeh.voicenotes.data.OutputType
 import com.emilioeh.voicenotes.data.Segment
@@ -44,6 +45,12 @@ sealed class Job {
         val auto: Boolean = false,
         val last: Boolean = false,
     ) : Job()
+    /** Names the new folders the app suggests on Home, with the language model. Not about one recording. */
+    data class NameFolders(override val id: Long, override val recordingId: String = FOLDER_IDEAS) : Job()
+
+    companion object {
+        const val FOLDER_IDEAS = "folder-ideas"
+    }
 }
 
 data class JobProgress(
@@ -124,6 +131,9 @@ class JobManager(private val context: Context) {
     fun generate(recordingId: String, type: OutputType, question: String? = null) =
         enqueue(Job.Generate(ids.getAndIncrement(), recordingId, type, question))
 
+    /** Names suggested new folders with the language model (see FolderIdeas). */
+    fun nameFolderIdeas() = enqueue(Job.NameFolders(ids.getAndIncrement()))
+
     private fun enqueue(job: Job) {
         val dup = (_queue.value + listOfNotNull(_current.value?.job)).any { it.sameWorkAs(job) }
         if (dup) return
@@ -143,6 +153,7 @@ class JobManager(private val context: Context) {
     private fun Job.sameWorkAs(other: Job) = when {
         this is Job.Transcribe && other is Job.Transcribe -> recordingId == other.recordingId
         this is Job.Speakers && other is Job.Speakers -> recordingId == other.recordingId
+        this is Job.NameFolders && other is Job.NameFolders -> true
         this is Job.Generate && other is Job.Generate ->
             recordingId == other.recordingId && (type == other.type || (type.isNotes && other.type.isNotes)) && question == other.question
         else -> false
@@ -194,6 +205,7 @@ class JobManager(private val context: Context) {
                     is Job.Transcribe -> runTranscribe(job, update)
                     is Job.Speakers -> runSpeakers(job, update)
                     is Job.Generate -> runGenerate(job, update)
+                    is Job.NameFolders -> runNameFolders(job, update)
                 }
             } catch (c: CancelledException) {
                 _messages.tryEmit("Stopped")
@@ -229,6 +241,7 @@ class JobManager(private val context: Context) {
             is Job.Transcribe -> "Transcript with " + (app.models.selected(ModelKind.WHISPER)?.name ?: "no model")
             is Job.Speakers -> "Speaker labels"
             is Job.Generate -> (if (job.type.isNotes) "Notes" else job.type.label) + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
+            is Job.NameFolders -> return "Folder names with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
         return "$what ($audio)"
@@ -487,6 +500,41 @@ class JobManager(private val context: Context) {
             )
         } finally {
             pcm.delete()
+        }
+    }
+
+    /**
+     * Names each suggested new folder from its items' titles and a little of what they say. A failure
+     * only leaves the name the app picked from its subject words.
+     */
+    private fun runNameFolders(job: Job.NameFolders, update: (JobProgress) -> Unit) {
+        val app = VoiceNotesApp.instance
+        val ideas = app.folderIdeas
+        val todo = ideas.groupsToName()
+        if (todo.isEmpty()) return
+        val model = app.models.selected(ModelKind.LLM) ?: return
+        val settings = app.settings.current
+        update(JobProgress(job, "Naming folder ideas"))
+        val done = HashSet<String>()
+        try {
+            whisper.release()
+            sherpa.release()
+            llama.load(app.models.file(model).absolutePath, settings.contextSize, settings.threads)
+            for (g in todo) {
+                if (cancelCurrent) throw CancelledException()
+                val taken = ideas.folderNames()
+                val out = llama.generate(FolderNaming.SYSTEM, FolderNaming.prompt(g.items, taken), 24, 0.2f, { _, _ -> }, { })
+                    ?: throw CancelledException()
+                ideas.setGroupName(g.id, FolderNaming.tidy(out, taken))
+                done += g.id
+            }
+        } catch (c: CancelledException) {
+            throw c
+        } catch (t: Throwable) {
+            com.emilioeh.voicenotes.diag.CrashReporter.crumb("folder names failed: $t")
+        } finally {
+            // Tried once either way, so a failure doesn't start the model again and again.
+            todo.filter { it.id !in done }.forEach { ideas.setGroupName(it.id, null) }
         }
     }
 

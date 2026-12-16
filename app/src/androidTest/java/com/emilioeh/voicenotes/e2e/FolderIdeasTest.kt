@@ -32,6 +32,8 @@ import org.junit.runner.RunWith
 /**
  * Folder suggestions (backlog item 4): with a Health folder and a Work folder already holding things,
  * a new article about naps on Home gets "Move to Health", one tap moves it, and No is remembered.
+ * With only a vaguely named empty folder ("Test"), nothing is sent there; two items about the same
+ * camping trip are offered as a new folder with a name instead.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -150,6 +152,67 @@ class FolderIdeasTest {
         val moved = listOf(naps, tips).first { it.id != left.id }
         assertNotNull(app.reads.get(moved.id)?.folderId)
         assertNull(idea("read:${moved.id}"))
+    }
+
+    @Test fun t02_vagueFolderGetsNothing_alikeItemsGetANewFolder() {
+        val test = app.folders.create("Test")
+        val fire = article(
+            "Camping night by the fire",
+            "We set up the tent by the lake and built a campfire. The kids roasted marshmallows for s'mores and " +
+                "one caught fire and fell in the coals. We watched the sparks and embers float up and counted shooting " +
+                "stars until the fire burned down, then everyone climbed into sleeping bags.",
+        )
+        val morning = article(
+            "Camping trip, the next morning",
+            "In the morning at the campsite we cooked pancakes on the camp stove and the kids collected sticks for the " +
+                "fire. Everyone talked about the s'mores that caught fire and the shooting stars from the night before. " +
+                "We packed up the tent and sleeping bags and drove home from the lake.",
+        )
+        val guitar = article(
+            "Tuning a guitar by ear",
+            "Start with the low E string. Press the fifth fret and match the open A string to it. Repeat on each " +
+                "string, except the G string, where you press the fourth fret to tune the B string.",
+        )
+
+        log("step: install the search model")
+        E2e.installModel(app.models.byId(ModelCatalog.SEARCH_ID)!!)
+        assertTrue("search model not ready", app.knowledge.modelReady)
+
+        runBlocking {
+            val src = app.knowledge.sources().associateBy { it.key }
+            val v = listOf(fire, morning, guitar).associate { it.title to app.knowledge.vectorsOf(src["read:${it.id}"]!!)!!.spread(8) }
+            log("alike: camping pair ${com.emilioeh.voicenotes.data.FolderMatch.pairScore(v[fire.title]!!, v[morning.title]!!)}, " +
+                "camping and guitar ${com.emilioeh.voicenotes.data.FolderMatch.pairScore(v[fire.title]!!, v[guitar.title]!!)}")
+            app.folderIdeas.refresh()
+        }
+        log("ideas: ${app.folderIdeas.ideas.value}; new folders: ${app.folderIdeas.newFolders.value}")
+        listOf(fire, morning, guitar).forEach { assertNull("nothing goes to Test: ${it.title}", app.folderIdeas.ideaFor("read:${it.id}")) }
+        val idea = app.folderIdeas.newFolders.value.firstOrNull()
+        assertNotNull("a new folder is offered", idea)
+        assertEquals("the two camping items", setOf("read:${fire.id}", "read:${morning.id}"), idea!!.keys.toSet())
+        assertNotNull("the new folder has a name", idea.name)
+
+        log("step: Home shows the new folder card")
+        scenario = ActivityScenario.launch(E2e.openIntent())
+        compose.waitUntil(30_000) { tagged("home-list") }
+        runCatching {
+            compose.waitUntil(30_000) {
+                runCatching { compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("new-folder-card")); true }.getOrDefault(false)
+            }
+        }.onFailure { shot("folder-ideas-10-no-card"); throw it }
+        compose.waitForIdle()
+        shot("folder-ideas-11-new-folder-card")
+        assertTrue("card names the folder", seen("New folder idea: ${idea.name}"))
+
+        compose.onNodeWithTag("new-folder-make", useUnmergedTree = true).performClick()
+        E2e.waitFor(10_000, "the new folder made with both items") {
+            val made = app.folders.folders.value.firstOrNull { it.name == idea.name }
+            made != null && app.reads.get(fire.id)?.folderId == made.id && app.reads.get(morning.id)?.folderId == made.id
+        }
+        compose.waitUntil(5_000) { seen("Undo") }
+        shot("folder-ideas-12-made")
+        assertNull("guitar stays on Home", app.reads.get(guitar.id)?.folderId)
+        assertTrue("Test is still there", app.folders.get(test.id) != null)
     }
 
     private fun tagged(tag: String) = runCatching {

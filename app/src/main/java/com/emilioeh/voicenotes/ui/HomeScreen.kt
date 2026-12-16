@@ -115,6 +115,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val fetching by vm.fetching.collectAsStateWithLifecycle()
 
     val ideas by vm.core.folderIdeas.ideas.collectAsStateWithLifecycle()
+    val newFolders by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
     // The folder an item on Home seems to belong in, by its full path; only on Home and not while searching.
     val ideaName: (String) -> String? = { k ->
         ideas[k]?.takeIf { folderId == null }?.folderId?.let { fid -> folders.firstOrNull { it.id == fid }?.let { vm.core.folders.path(fid).joinToString(" › ") { f -> f.name } } }
@@ -263,6 +264,15 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
             }
 
+            // Items on Home that go together but fit no folder, offered as a new folder.
+            if (isHome && !query.narrowed) {
+                items(newFolders.take(2), key = { "nf-" + it.id }) { idea ->
+                    NewFolderCard(vm, idea, titleOf = { k ->
+                        val id = k.substringAfter(':')
+                        if (k.startsWith("rec:")) recordings.firstOrNull { it.id == id }?.title else toListen.firstOrNull { it.id == id }?.title
+                    })
+                }
+            }
 
             val showFolders = !query.narrowed
             val ids = folders.map { it.id }.toSet()
@@ -801,8 +811,10 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
 fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: () -> Unit, itemKey: String? = null, onPick: (String?) -> Unit) {
     val folders by vm.core.folders.folders.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
+    // A name for a new folder that fits this item, from the app's subject words.
+    val suggested by produceState<String?>(null, itemKey) { value = itemKey?.let { vm.core.folderIdeas.suggestName(it) } }
     if (creating) {
-        NameDialog(title = "New folder", initial = "", confirm = "Create and move", onDismiss = { creating = false }) { name ->
+        NameDialog(title = "New folder", initial = suggested.orEmpty(), confirm = "Create and move", onDismiss = { creating = false }) { name ->
             creating = false
             onPick(vm.createFolder(name))
         }
@@ -839,8 +851,8 @@ fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: ()
                         Text((if (id == currentFolderId) "✓ " else "") + name, modifier = Modifier.fillMaxWidth())
                     }
                 }
-                TextButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("New folder…", modifier = Modifier.fillMaxWidth())
+                TextButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth().testTag("new-folder-row")) {
+                    Text(suggested?.let { "New folder: $it…" } ?: "New folder…", modifier = Modifier.fillMaxWidth())
                 }
             }
         },
