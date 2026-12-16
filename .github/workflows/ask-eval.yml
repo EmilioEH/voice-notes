@@ -1,0 +1,52 @@
+name: Ask check on free books
+
+# Does the passage with the answer reach the model, and does the model use it? Runs the app's way of
+# finding passages and a few alternatives on public-domain books, then asks Qwen3 4B (llama.cpp).
+on:
+  push:
+    branches: [ask-eval]
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -q onnxruntime tokenizers numpy
+      - name: Books and the search model
+        run: |
+          mkdir -p books emb
+          get() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$1" "$2"; }
+          get books/alice.txt https://www.gutenberg.org/cache/epub/11/pg11.txt
+          get books/oz.txt https://www.gutenberg.org/cache/epub/55/pg55.txt
+          get books/peter.txt https://www.gutenberg.org/cache/epub/16/pg16.txt
+          get books/garden.txt https://www.gutenberg.org/cache/epub/113/pg113.txt
+          get emb/model_int8.onnx https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/onnx/model_int8.onnx
+          get emb/tokenizer.json https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/tokenizer.json
+          ls -l books emb
+      - name: Search only
+        run: python -I .github/bench/ask_eval.py "$PWD/books" "$PWD/emb"
+      - name: llama.cpp and Qwen3 4B
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p llama m
+          url=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[] | select(.name | test("bin-ubuntu-x64\\.(zip|tar\\.gz)$")) | .browser_download_url' | head -1)
+          echo "$url"
+          curl -fsSL --retry 4 -o llama/pkg "$url"
+          (cd llama && (unzip -q pkg 2>/dev/null || tar xzf pkg))
+          srv=$(find llama -name llama-server -type f | head -1); echo "SRV=$PWD/$srv" >> "$GITHUB_ENV"
+          curl -fsSL --retry 4 -o m/q.gguf https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+      - name: Search and answers
+        run: |
+          d=$(dirname "$SRV"); export LD_LIBRARY_PATH="$d:$LD_LIBRARY_PATH"
+          "$SRV" -m m/q.gguf -c 4096 -t 4 --port 8088 --jinja > server.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf localhost:8088/health >/dev/null && break; sleep 2; done
+          python -I .github/bench/ask_eval.py "$PWD/books" "$PWD/emb" http://localhost:8088 | tee out.md
+          cat out.md >> "$GITHUB_STEP_SUMMARY"
+      - if: failure()
+        run: tail -50 server.log || true
