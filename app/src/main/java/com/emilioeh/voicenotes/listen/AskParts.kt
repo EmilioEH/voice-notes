@@ -231,6 +231,11 @@ object AskPrompt {
             "If the passages don't answer the question, say in one short sentence that this doesn't seem to cover it. " +
             "Never make up facts, names or numbers."
 
+    /** True for the model's "this doesn't seem to cover it" sentence (in its usual wordings). */
+    fun saysNotCovered(sentence: String): Boolean =
+        Regex("\\b(this|that|it|they|the passages?)\\s+(doesn't|does not|don't|do not)\\s+(seem to\\s+)?(cover|answer)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(sentence) && sentence.length < 140
+
     /**
      * The model's prompt, and the passages in it, numbered from 1 in that order. [recent] is what was
      * just heard (sentence by sentence, the first being sentence [recentAt] of the piece); it's passage 1,

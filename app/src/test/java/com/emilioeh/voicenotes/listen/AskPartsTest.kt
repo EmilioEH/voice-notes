@@ -186,6 +186,13 @@ class AskPartsTest {
         assertFalse(AskPrompt.aboutWhatWasHeard("What are the things that turn the peach into magic?"))
     }
 
+    @Test fun knowsTheNotCoveredLine() {
+        assertTrue(AskPrompt.saysNotCovered("This doesn't seem to cover it."))
+        assertTrue(AskPrompt.saysNotCovered("The passages don't answer that."))
+        assertFalse(AskPrompt.saysNotCovered("She didn't say goodbye to her aunts [2]."))
+        assertFalse(AskPrompt.saysNotCovered("A cyclone carried the house to Oz [5]."))
+    }
+
     @Test fun whileReadingItSaysWhereItsLooking() {
         fun p(section: String?) = AskPassage("x", "James and the Giant Peach", AskPrompt.THIS_PIECE, section = section)
         assertEquals(null, com.emilioeh.voicenotes.ui.readingLine(emptyList()))

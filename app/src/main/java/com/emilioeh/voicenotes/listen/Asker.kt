@@ -482,6 +482,9 @@ class Asker(private val app: VoiceNotesApp) {
                         }
                         continue
                     }
+                    // The model sometimes answers, then adds "this doesn't seem to cover it" anyway. Once
+                    // there's an answer, that line only contradicts it.
+                    if (_state.value.lines.isNotEmpty() && AskPrompt.saysNotCovered(line.text)) continue
                     if (nums.isEmpty()) AskPrompt.guessSource(line.text, numbered)?.let { nums = listOf(it) }
                     val shown = nums.map { shownNumber(it, line.text, question) }.distinct()
                     if (spoken) toSay.trySend(line.text)
@@ -663,7 +666,7 @@ class Asker(private val app: VoiceNotesApp) {
          */
         private const val PIECE_PASSAGES = 8
         /** How much the model reads for an answer, in its own tokens: what was just heard plus passages. */
-        private const val PROMPT_TOKENS = 1500
+        private const val PROMPT_TOKENS = 1800
         /** A piece not yet in the index is added right away when it's at most this long (about 3 hours of listening). */
         private const val INDEX_NOW_WORDS = 250_000
         const val RESUME_MS = 3_000L
