@@ -332,10 +332,20 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         val found = FolderMatch.groups(items).take(MAX_GROUPS)
         val old = synchronized(entries) { groups.toList() }
         // Each item's passage that's most like the rest of its group, to show why it belongs.
+        // Only what was said or written counts: notes are a summary, and their stamps and empty
+        // sections read the same in every recording. Short scraps say too little to show why.
+        fun showable(c: Chunk, strict: Boolean) = !Chunker.isFiller(c.text) && words(c.text) >= (if (strict) 15 else 8) && (!strict || c.part != ChunkPart.NOTES)
+        fun usable(key: String, strict: Boolean): Vectors? {
+            val (chunks, v) = passages[key] ?: return null
+            return FolderMatch.rows(v) { r -> chunks.getOrNull(r)?.let { showable(it, strict) } == true }
+        }
         fun excerpts(g: List<String>): Map<String, Chunk> = g.mapNotNull { key ->
             val (chunks, v) = passages[key] ?: return@mapNotNull null
-            val row = FolderMatch.closestRow(v, g.filter { it != key }.mapNotNull { vectors[it] })
-            chunks.getOrNull(row)?.let { key to it }
+            val strict = chunks.any { showable(it, true) }
+            val others = g.filter { it != key }.mapNotNull { usable(it, true) ?: usable(it, false) }
+            if (others.isEmpty()) return@mapNotNull null
+            val row = FolderMatch.closestRow(v, others) { r -> chunks.getOrNull(r)?.let { showable(it, strict) } == true }
+            chunks.getOrNull(row)?.takeIf { showable(it, false) }?.let { key to it }
         }.toMap()
         val next = found.map { g ->
             val same = old.firstOrNull { o -> o.keys.count { it in g } * 2 >= maxOf(o.keys.size, g.size) }
@@ -476,3 +486,5 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         )
     }
 }
+
+private fun words(t: String) = t.split(Regex("\\s+")).count { it.isNotBlank() }

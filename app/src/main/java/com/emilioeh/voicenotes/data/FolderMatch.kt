@@ -184,12 +184,13 @@ object FolderMatch {
      * Which row of [item] is most like the [others] (for each row, its best match in each other item,
      * averaged): the passage to show as the reason the item belongs with them.
      */
-    fun closestRow(item: Vectors, others: List<Vectors>): Int {
+    fun closestRow(item: Vectors, others: List<Vectors>, allowed: (Int) -> Boolean = { true }): Int {
         if (item.rows == 0 || others.isEmpty()) return 0
         val d = item.dim
-        var best = 0
+        var best = -1
         var bestScore = -2f
         for (r in 0 until item.rows) {
+            if (!allowed(r)) continue
             var sum = 0f
             for (o in others) {
                 if (o.dim != d) continue
@@ -203,6 +204,15 @@ object FolderMatch {
             }
             if (sum > bestScore) { bestScore = sum; best = r }
         }
-        return best
+        return if (best < 0) 0 else best
+    }
+
+    /** Only the rows that [keep] allows, or null when none are left. */
+    fun rows(v: Vectors, keep: (Int) -> Boolean): Vectors? {
+        val idx = (0 until v.rows).filter(keep)
+        if (idx.isEmpty()) return null
+        val out = FloatArray(idx.size * v.dim)
+        idx.forEachIndexed { i, r -> System.arraycopy(v.v, r * v.dim, out, i * v.dim, v.dim) }
+        return Vectors(idx.size, v.dim, out)
     }
 }

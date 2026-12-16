@@ -24,6 +24,8 @@ data class Chunk(
  * Passages end where a speaker's turn or a paragraph ends, so each reads whole. No Android parts.
  */
 object Chunker {
+    /** Bumped when passages are cut differently, so recordings are read again. */
+    const val VERSION = 2
     const val TARGET_WORDS = 130
     const val MAX_WORDS = 220
     /** A short last turn is repeated at the start of the next passage, so an answer split over the cut is still found. */
@@ -147,6 +149,7 @@ object Chunker {
             for (raw in md.lines()) {
                 val line = raw.trim()
                 if (line.startsWith(">")) continue
+                if (isFiller(line)) continue
                 if (line.startsWith("#")) {
                     flush()
                     section = line.trimStart('#').trim().ifBlank { type.label }
@@ -157,6 +160,14 @@ object Chunker {
             flush()
         }
         return out
+    }
+
+    /** The "_Made with <model>_" stamp and "No to-dos."-style empty sections: the same in every recording. */
+    fun isFiller(line: String): Boolean {
+        val t = line.trim()
+        if (Regex("^_Made with [^_]*_$").matches(t)) return true
+        val bare = t.trimEnd('.').trim()
+        return listOf("No action items", "No agreements", "No decisions", "No to-dos").any { bare.equals(it, true) }
     }
 
     private fun packLines(lines: List<String>): List<String> {

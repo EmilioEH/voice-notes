@@ -104,7 +104,7 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
             val id = r.id
             out += Source(
                 key = "rec:$id", title = r.title, createdAt = r.createdAt,
-                stamp = text.stamp * 31 + r.title.hashCode(),
+                stamp = (text.stamp * 31 + r.title.hashCode()) * 31 + Chunker.VERSION,
                 words = text.text.length / 6,
             ) {
                 val segs = store.transcript(id).orEmpty()

@@ -60,6 +60,15 @@ class ChunkerTest {
         assertTrue(c.all { it.part == ChunkPart.NOTES })
     }
 
+    @Test fun stampsAndEmptySectionsAreLeftOut() {
+        val c = Chunker.notes(mapOf(
+            OutputType.SUMMARY to "_Made with Qwen3 4B Instruct 2507_\n\nWe compared the T-Rex and the Stegosaurus.",
+            OutputType.TODOS to "_Made with Qwen3 4B Instruct 2507_\n\nNo to-dos.",
+            OutputType.DECISIONS to "No decisions.",
+        ))
+        assertEquals(listOf("We compared the T-Rex and the Stegosaurus."), c.map { it.text })
+    }
+
     @Test fun agreementsAreSkippedWhenDecisionsExist() {
         val c = Chunker.notes(mapOf(OutputType.AGREEMENTS to "- old", OutputType.DECISIONS to "- new"))
         assertEquals(listOf("new"), c.map { it.text.removePrefix("- ") })
