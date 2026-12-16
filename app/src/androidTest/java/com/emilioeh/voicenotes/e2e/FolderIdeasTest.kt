@@ -1,0 +1,154 @@
+package com.emilioeh.voicenotes.e2e
+
+import android.Manifest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.emilioeh.voicenotes.MainActivity
+import com.emilioeh.voicenotes.data.Segment
+import com.emilioeh.voicenotes.e2e.E2e.app
+import com.emilioeh.voicenotes.e2e.E2e.log
+import com.emilioeh.voicenotes.e2e.E2e.shot
+import com.emilioeh.voicenotes.models.ModelCatalog
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Folder suggestions (backlog item 4): with a Health folder and a Work folder already holding things,
+ * a new article about naps on Home gets "Move to Health", one tap moves it, and No is remembered.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class FolderIdeasTest {
+
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private var scenario: ActivityScenario<MainActivity>? = null
+
+    @Before fun setUp() {
+        E2e.clearAll()
+        runBlocking { app.knowledge.clear() }
+        E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    @After fun tearDown() {
+        runCatching { scenario?.close() }
+        E2e.clearAll()
+        runCatching { runBlocking { app.knowledge.clear() } }
+    }
+
+    private fun article(title: String, body: String) = runBlocking { app.reads.addText("$title\n\n$body", title) }
+
+    @Test fun t01_suggestsTheRightFolder_moveAndNo() {
+        val health = app.folders.create("Health")
+        val work = app.folders.create("Work")
+
+        val meeting = E2e.seedMeeting()
+        app.store.save(app.store.get(meeting.id)!!.copy(folderId = work.id))
+
+        val call = app.store.create("Call with the dentist", "recorded", "wav", createdAt = System.currentTimeMillis() - 3_600_000)
+        E2e.writeWav(app.store.audioFile(call), 10)
+        app.store.save(call.copy(durationMs = 10_000L, folderId = health.id))
+        app.store.saveTranscript(
+            call.id,
+            listOf(
+                Segment(0, 5_000, "Your cleaning is moved to Tuesday. The dentist wants to check the sore tooth and your gums.", 1),
+                Segment(5_000, 10_000, "Keep flossing every night and come in sooner if the pain in your jaw gets worse.", 1),
+            ),
+            model = "seeded", language = "en",
+        )
+        val sleep = article(
+            "How sleep helps memory",
+            "During deep sleep the brain replays what happened during the day and moves new memories into long " +
+                "term storage. People who stay up all night before an exam remember less than people who sleep. " +
+                "Coffee late in the day cuts down deep sleep, even for people who fall asleep without trouble.",
+        )
+        app.reads.save(app.reads.get(sleep.id)!!.copy(folderId = health.id))
+
+        // New, not in a folder yet.
+        val naps = article(
+            "Why short naps help",
+            "A nap of twenty minutes leaves you more alert without the grogginess of deep sleep. Longer naps reach " +
+                "deep sleep, which helps memory but can make it harder to fall asleep at night. Doctors suggest " +
+                "napping before three in the afternoon and keeping a regular bedtime.",
+        )
+        val tips = article(
+            "Sleeping through the night",
+            "Waking up at three in the morning is common. Keep the bedroom dark and cool, skip screens in bed, " +
+                "and avoid alcohol before bed because it breaks up sleep in the second half of the night.",
+        )
+        val guitar = article(
+            "Tuning a guitar by ear",
+            "Start with the low E string. Press the fifth fret and match the open A string to it. Repeat on each " +
+                "string, except the G string, where you press the fourth fret to tune the B string.",
+        )
+
+        log("step: install the search model")
+        E2e.installModel(app.models.byId(ModelCatalog.SEARCH_ID)!!)
+        assertTrue("search model not ready", app.knowledge.modelReady)
+
+        log("step: work out folder ideas (nothing indexed yet, so new items are sampled)")
+        val started = System.currentTimeMillis()
+        runBlocking { app.folderIdeas.refresh() }
+        log("ideas in ${System.currentTimeMillis() - started} ms: ${app.folderIdeas.ideas.value}")
+        fun idea(key: String) = app.folderIdeas.ideaFor(key)
+        assertEquals("naps goes to Health", health.id, idea("read:${naps.id}")?.folderId)
+        assertEquals("night waking goes to Health", health.id, idea("read:${tips.id}")?.folderId)
+        log("guitar idea (expect none): ${idea("read:${guitar.id}")}")
+        assertTrue("Health is a best fit for naps", health.id in app.folderIdeas.bestFits("read:${naps.id}"))
+
+        log("step: Home shows the suggestions")
+        scenario = ActivityScenario.launch(E2e.openIntent())
+        compose.waitUntil(30_000) { tagged("idea-move") }
+        compose.waitForIdle()
+        shot("folder-ideas-01-home")
+        assertTrue("pill names the folder", seen("Move to Health"))
+
+        // Move the naps article with its pill.
+        val napsRow = compose.onAllNodesWithText("Why short naps help", useUnmergedTree = true)
+        assertTrue(napsRow.fetchSemanticsNodes().isNotEmpty())
+        val before = compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).fetchSemanticsNodes().size
+        compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).onFirst().performClick()
+        E2e.waitFor(10_000, "an item moved into Health") {
+            app.reads.get(naps.id)?.folderId == health.id || app.reads.get(tips.id)?.folderId == health.id
+        }
+        compose.waitUntil(5_000) { seen("Undo") }
+        shot("folder-ideas-02-moved")
+
+        // Say No to the other one: the idea goes and doesn't come back.
+        val left = listOf(naps, tips).first { app.reads.get(it.id)?.folderId == null }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).fetchSemanticsNodes().size == before - 1 }
+        compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).onFirst().performClick()
+        compose.waitUntil(10_000) { idea("read:${left.id}") == null }
+        runBlocking { app.folderIdeas.refresh() }
+        assertNull("No is remembered", idea("read:${left.id}"))
+        assertNull("still on Home", app.reads.get(left.id)?.folderId)
+        shot("folder-ideas-03-said-no")
+
+        // The idea for a moved item is gone; the folder it moved to is kept.
+        val moved = listOf(naps, tips).first { it.id != left.id }
+        assertNotNull(app.reads.get(moved.id)?.folderId)
+        assertNull(idea("read:${moved.id}"))
+    }
+
+    private fun tagged(tag: String) = runCatching {
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
+
+    private fun seen(text: String) = runCatching {
+        compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
+}

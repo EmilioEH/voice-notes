@@ -36,7 +36,7 @@ class FolderSide(val id: String, val members: List<Vectors>, val name: FloatArra
  * closest item. A folder with nothing in it yet is judged by its name.
  * Cut-offs come from .github/bench/folder_eval.py (Wikipedia articles sorted by subject, Dec 16):
  * the right folder came out on top for every item whose folder had something in it (30 of 30); items
- * that fit no folder scored at most 0.56 and never cleared both the cut and the margin.
+ * that fit no folder scored at most 0.56 and none cleared both the cut and the margin (29 of 34 right ones did).
  */
 object FolderMatch {
     /** Passages of a new item that are compared. */
@@ -45,7 +45,7 @@ object FolderMatch {
     const val MEMBER_SAMPLE = 64
 
     /** A folder needs at least this score to be suggested. */
-    const val CUT = 0.52f
+    const val CUT = 0.50f
     /** And must beat the next folder by this much, so a near tie suggests nothing. */
     const val MARGIN = 0.02f
     /** Name scores are lower than item scores; this puts an empty folder's name on the same scale. */
