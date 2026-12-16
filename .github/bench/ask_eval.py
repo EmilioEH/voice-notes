@@ -130,16 +130,15 @@ names = [i.name for i in sess.get_inputs()]
 
 
 def embed(texts, most):
-    tok.enable_truncation(most)
     vecs = []
     for i in range(0, len(texts), 16):
-        enc = tok.encode_batch(texts[i:i + 16])
-        L = max(len(e.ids) for e in enc)
+        enc = [e.ids if len(e.ids) <= most else e.ids[:most - 1] + e.ids[-1:] for e in tok.encode_batch(texts[i:i + 16])]
+        L = max(len(e) for e in enc)
         ids = np.zeros((len(enc), L), np.int64)
         mask = np.zeros((len(enc), L), np.int64)
         for j, e in enumerate(enc):
-            ids[j, :len(e.ids)] = e.ids
-            mask[j, :len(e.ids)] = 1
+            ids[j, :len(e)] = e
+            mask[j, :len(e)] = 1
         feed = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in names:
             feed["token_type_ids"] = np.zeros_like(ids)
