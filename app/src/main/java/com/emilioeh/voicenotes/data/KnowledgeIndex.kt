@@ -251,8 +251,57 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
     /** Deletes the whole index (used when the search model is removed). */
     suspend fun clear() = indexing.withLock {
         items.clear()
-        dir.listFiles().orEmpty().forEach { it.delete() }
+        samples.clear()
+        dir.listFiles().orEmpty().forEach { it.deleteRecursively() }
+        sampleDir.mkdirs()
         refreshStatus()
+    }
+
+    // ------------------------------------------------------------------ for folder suggestions
+
+    private val sampleDir = File(dir, "samples").apply { mkdirs() }
+    private val samples = ConcurrentHashMap<String, ItemIndex>()
+
+    /**
+     * The passage vectors of an item: all of them when it's indexed; otherwise a few passages spread
+     * through it, read now and kept in knowledge/samples, so a new item gets a folder idea before the
+     * charger-time indexing reaches it. Null when it has no text.
+     */
+    suspend fun vectorsOf(s: Source): Vectors? = withContext(Dispatchers.Default) {
+        ensureLoaded()
+        items[s.key]?.takeIf { isCurrent(s) && it.chunks.isNotEmpty() }?.let { return@withContext Vectors(it.chunks.size, it.dim, it.vectors) }
+        if (!modelReady) return@withContext null
+        val f = File(sampleDir, s.key.replace(':', '-') + ".idx")
+        val kept = samples[s.key] ?: ItemIndex.read(f)?.also { samples[s.key] = it }
+        if (kept != null && kept.stamp == s.stamp && kept.model == ModelCatalog.SEARCH_ID) {
+            return@withContext if (kept.chunks.isEmpty()) null else Vectors(kept.chunks.size, kept.dim, kept.vectors)
+        }
+        val all = s.chunks()
+        val n = minOf(all.size, FolderMatch.SAMPLE)
+        val pick = List(n) { i -> all[(i.toLong() * all.size / n).toInt()] }
+        val vecs = if (pick.isEmpty()) emptyList() else useModel { e -> e.passages(pick.map { embedText(s.title, it) }) }
+        val dim = vecs.firstOrNull()?.size ?: 0
+        val flat = FloatArray(vecs.size * dim)
+        vecs.forEachIndexed { i, v -> v.copyInto(flat, i * dim) }
+        val idx = ItemIndex(s.key, s.stamp, ModelCatalog.SEARCH_ID, pick, flat, dim)
+        runCatching { idx.write(f) }
+        samples[s.key] = idx
+        if (pick.isEmpty()) null else Vectors(pick.size, dim, flat)
+    }
+
+    /** The meaning of a short phrase such as a folder name, as a search question. */
+    suspend fun queryVector(text: String): FloatArray? = withContext(Dispatchers.Default) {
+        if (!modelReady || text.isBlank()) null else useModel { it.query(text.trim()) }
+    }
+
+    /** Drops kept samples of items that are gone, and lets the model go after a while. */
+    fun doneWithSamples(keys: Set<String>) {
+        samples.keys.filter { it !in keys }.forEach { samples.remove(it) }
+        sampleDir.listFiles().orEmpty().forEach { f ->
+            val key = f.name.removeSuffix(".idx").replaceFirst('-', ':')
+            if (key !in keys) f.delete()
+        }
+        closeSoon()
     }
 
     companion object {

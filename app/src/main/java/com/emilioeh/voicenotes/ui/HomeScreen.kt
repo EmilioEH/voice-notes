@@ -114,6 +114,12 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val toListen by vm.core.reads.reads.collectAsStateWithLifecycle()
     val fetching by vm.fetching.collectAsStateWithLifecycle()
 
+    val ideas by vm.core.folderIdeas.ideas.collectAsStateWithLifecycle()
+    // The folder an item on Home seems to belong in, by its full path; only on Home and not while searching.
+    val ideaName: (String) -> String? = { k ->
+        ideas[k]?.takeIf { folderId == null }?.folderId?.let { fid -> folders.firstOrNull { it.id == fid }?.let { vm.core.folders.path(fid).joinToString(" › ") { f -> f.name } } }
+    }
+
     val key = folderId ?: "home"
     val query = queries[key] ?: ListQuery()
     val folder = folders.firstOrNull { it.id == folderId }
@@ -287,7 +293,12 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     }
                 }
                 if (showFolders && here.isNotEmpty() && mixed.isNotEmpty()) {
-                    item(key = "unfiled-head") { SectionHead(if (isHome) "Not in a folder" else "In ${folder?.name ?: "this folder"}") }
+                    // On Home, when two or more items have a folder idea, one tap files them all (with Undo).
+                    val ideasHere = if (isHome) mixed.count { ideaName(if (it is ListItem) "rec:" + it.recording.id else "read:" + (it as com.emilioeh.voicenotes.listen.Read).id) != null } else 0
+                    item(key = "unfiled-head") {
+                        if (ideasHere >= 2) SectionHead("Not in a folder", action = "Move all $ideasHere") { vm.acceptAllIdeas() }
+                        else SectionHead(if (isHome) "Not in a folder" else "In ${folder?.name ?: "this folder"}")
+                    }
                 }
                 if (query.narrowed) {
                     item(key = "count") {
@@ -330,6 +341,9 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                                 onClick = { vm.navigate(Screen.Focus(any.id)) },
                                 onMove = { movingRead = any.id },
                                 onDelete = { deletingRead = any.id },
+                                idea = ideaName("read:" + any.id),
+                                onIdeaMove = { vm.acceptIdea("read:" + any.id) },
+                                onIdeaNo = { vm.declineIdea("read:" + any.id) },
                             )
                         }
                         return@forEach
@@ -353,6 +367,9 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                         onClick = { vm.navigate(Screen.Detail(r.id)) },
                         onMove = { moving = r.id },
                         onDelete = { deleting = r.id },
+                        idea = ideaName("rec:" + r.id),
+                        onIdeaMove = { vm.acceptIdea("rec:" + r.id) },
+                        onIdeaNo = { vm.declineIdea("rec:" + r.id) },
                     )
                     }
                 }
@@ -396,6 +413,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             vm = vm,
             currentFolderId = recordings.firstOrNull { it.id == id }?.folderId,
             onDismiss = { moving = null },
+            itemKey = "rec:$id",
         ) { target ->
             moving = null
             vm.moveToFolder(id, target)
@@ -406,6 +424,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
             vm = vm,
             currentFolderId = toListen.firstOrNull { it.id == id }?.folderId,
             onDismiss = { movingRead = null },
+            itemKey = "read:$id",
         ) { target ->
             movingRead = null
             vm.moveReadToFolder(id, target)
@@ -517,6 +536,9 @@ private fun ReadRow(
     onClick: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    idea: String? = null,
+    onIdeaMove: () -> Unit = {},
+    onIdeaNo: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
     Box {
@@ -537,6 +559,7 @@ private fun ReadRow(
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
+                    if (idea != null) FolderIdeaChip(idea, onIdeaMove, onIdeaNo)
                 }
             }
         }
@@ -671,6 +694,9 @@ private fun RecordingRow(
     onClick: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    idea: String? = null,
+    onIdeaMove: () -> Unit = {},
+    onIdeaNo: () -> Unit = {},
 ) {
     val r = item.recording
     var menu by remember { mutableStateOf(false) }
@@ -711,6 +737,7 @@ private fun RecordingRow(
                             modifier = Modifier.padding(top = 2.dp),
                         )
                     }
+                    if (idea != null) FolderIdeaChip(idea, onIdeaMove, onIdeaNo)
                 }
             }
         }
@@ -771,7 +798,7 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
 
 /** Pick a folder for a recording, or take it out of any folder, or make a new folder. */
 @Composable
-fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
+fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: () -> Unit, itemKey: String? = null, onPick: (String?) -> Unit) {
     val folders by vm.core.folders.folders.collectAsStateWithLifecycle()
     var creating by remember { mutableStateOf(false) }
     if (creating) {
@@ -785,6 +812,8 @@ fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: ()
     val named = remember(folders) {
         folders.map { f -> f.id to vm.core.folders.path(f.id).joinToString(" › ") { it.name } }.sortedBy { it.second.lowercase() }
     }
+    // The folders this item fits best go first.
+    val best = remember(folders, itemKey) { itemKey?.let { vm.core.folderIdeas.bestFits(it) }.orEmpty().filter { it != currentFolderId } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Move to folder") },
@@ -794,6 +823,16 @@ fun MoveToFolderDialog(vm: AppViewModel, currentFolderId: String?, onDismiss: ()
                     TextButton(onClick = { onPick(null) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Home", modifier = Modifier.fillMaxWidth())
                     }
+                }
+                if (best.isNotEmpty()) {
+                    Text("Best fits", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 4.dp))
+                    best.forEach { id ->
+                        val name = named.firstOrNull { it.first == id }?.second ?: return@forEach
+                        TextButton(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth().testTag("best-fit")) {
+                            Text(name, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                    Text("All folders", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp, top = 8.dp))
                 }
                 named.forEach { (id, name) ->
                     TextButton(onClick = { onPick(id) }, modifier = Modifier.fillMaxWidth()) {

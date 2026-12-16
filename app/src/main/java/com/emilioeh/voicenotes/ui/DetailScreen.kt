@@ -219,6 +219,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             NoteHeader(rec, people, onRename = { renaming = true }, onPerson = { renamingPerson = it }, onSeek = seek)
+            if (rec.folderId == null) FolderIdeaBanner(vm, "rec:$id", onOther = { moving = true })
             errors[id]?.let { ErrorCard(it) }
             if (progress != null) ProgressCard(progress) { vm.core.jobs.cancel(progress.job) }
             if (waiting.isNotEmpty()) {
@@ -294,7 +295,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
         }
     }
     if (moving) {
-        MoveToFolderDialog(vm = vm, currentFolderId = rec.folderId, onDismiss = { moving = false }) { target ->
+        MoveToFolderDialog(vm = vm, currentFolderId = rec.folderId, onDismiss = { moving = false }, itemKey = "rec:$id") { target ->
             moving = false
             vm.moveToFolder(id, target)
         }

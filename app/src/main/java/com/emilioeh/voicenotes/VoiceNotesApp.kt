@@ -41,6 +41,9 @@ class VoiceNotesApp : Application() {
     /** Passages of every recording and reading with their meaning, for search, Ask and folder suggestions. */
     val knowledge by lazy { com.emilioeh.voicenotes.data.KnowledgeIndex(this) }
 
+    /** The folder each item on Home seems to belong in. */
+    val folderIdeas by lazy { com.emilioeh.voicenotes.data.FolderIdeas(this) }
+
     /** Reads a saved page aloud with Kokoro. */
     val listener by lazy { com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads) }
 
@@ -80,6 +83,27 @@ class VoiceNotesApp : Application() {
         createChannels()
         watchForQuickActions()
         keepIndexUpToDate()
+        keepFolderIdeasUpToDate()
+    }
+
+    /**
+     * Works out folder suggestions for new and changed items on Home, and again when folders or what's in
+     * them change. Waits while a recording is being transcribed or summarized.
+     */
+    private fun keepFolderIdeasUpToDate() {
+        appScope.launchCatching {
+            kotlinx.coroutines.flow.combine(
+                store.version,
+                reads.reads.map { r -> r.map { Triple(it.id, it.folderId, it.blocks.size) } }.distinctUntilChanged(),
+                folders.folders,
+                models.installed,
+                jobs.current.map { it == null }.distinctUntilChanged(),
+            ) { v, r, f, m, idle -> listOf(v, r, f, m.size, idle) }
+                .debounce(3_000)
+                .collect {
+                    if (jobs.current.value == null) folderIdeas.refresh() else folderIdeas.reshow()
+                }
+        }
     }
 
     /**

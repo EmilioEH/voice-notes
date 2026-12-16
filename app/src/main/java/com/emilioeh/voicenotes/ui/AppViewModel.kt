@@ -78,6 +78,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _snack = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snack: SharedFlow<String> = _snack.asSharedFlow()
 
+    /** A short message with an Undo button. */
+    class UndoSnack(val text: String, val undo: () -> Unit)
+    private val _undoSnack = MutableSharedFlow<UndoSnack>(extraBufferCapacity = 4)
+    val undoSnack: SharedFlow<UndoSnack> = _undoSnack.asSharedFlow()
+
+    // ---- folder suggestions ----
+
+    /** Moves an item into the folder the app suggested for it, with Undo. [key] is "rec:<id>" or "read:<id>". */
+    fun acceptIdea(key: String) {
+        val idea = core.folderIdeas.ideaFor(key) ?: return
+        val name = core.folders.get(idea.folderId)?.name ?: return
+        val id = key.substringAfter(':')
+        val before = if (key.startsWith("rec:")) core.store.get(id)?.folderId else core.reads.get(id)?.folderId
+        setItemFolder(key, idea.folderId)
+        _undoSnack.tryEmit(UndoSnack("Moved to $name") { setItemFolder(key, before); core.folderIdeas.reshow() })
+    }
+
+    /** Moves every suggested item on Home into its folder at once, with Undo. */
+    fun acceptAllIdeas() {
+        val ideas = core.folderIdeas.ideas.value.values.toList()
+        if (ideas.isEmpty()) return
+        ideas.forEach { setItemFolder(it.key, it.folderId) }
+        val n = ideas.size
+        _undoSnack.tryEmit(UndoSnack("Moved $n item${if (n == 1) "" else "s"} into folders") {
+            ideas.forEach { setItemFolder(it.key, null) }
+            core.folderIdeas.reshow()
+        })
+    }
+
+    /** No to the suggested folder: it isn't suggested for this item again. */
+    fun declineIdea(key: String) = core.folderIdeas.decline(key)
+
+    private fun setItemFolder(key: String, folderId: String?) {
+        val id = key.substringAfter(':')
+        if (key.startsWith("rec:")) core.store.setFolder(listOf(id), folderId) else core.reads.setFolder(id, folderId)
+        if (folderId != null) core.folderIdeas.filed(key)
+    }
+
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
 
@@ -152,6 +190,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun moveReadToFolder(readId: String, folderId: String?) {
         core.reads.setFolder(readId, folderId)
+        if (folderId != null) core.folderIdeas.filed("read:$readId")
         val name = core.folders.get(folderId)?.name
         _snack.tryEmit(if (name != null) "Moved to $name" else "Moved to Home")
     }
@@ -264,6 +303,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun moveToFolder(recordingId: String, folderId: String?) {
         core.store.setFolder(listOf(recordingId), folderId)
+        if (folderId != null) core.folderIdeas.filed("rec:$recordingId")
         val name = core.folders.get(folderId)?.name
         _snack.tryEmit(if (name != null) "Moved to $name" else "Moved to Home")
     }

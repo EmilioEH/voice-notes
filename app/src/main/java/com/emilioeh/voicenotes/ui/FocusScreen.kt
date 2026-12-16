@@ -186,7 +186,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     if (moving) {
-        MoveToFolderDialog(vm, currentFolderId = reads.firstOrNull { it.id == id }?.folderId, onDismiss = { moving = false }) { target ->
+        MoveToFolderDialog(vm, currentFolderId = reads.firstOrNull { it.id == id }?.folderId, onDismiss = { moving = false }, itemKey = "read:$id") { target ->
             moving = false
             vm.moveReadToFolder(id, target)
         }
@@ -304,6 +304,13 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             }
                         }
                     }
+                }
+                // Not in a folder yet: the folder it seems to belong in, over the top of the player.
+                if (!focus && reads.firstOrNull { it.id == id }?.folderId == null) {
+                    FolderIdeaBanner(
+                        vm, "read:$id", onOther = { moving = true },
+                        modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp),
+                    )
                 }
             }
         }

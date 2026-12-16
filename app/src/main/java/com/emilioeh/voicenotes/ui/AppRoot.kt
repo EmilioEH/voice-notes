@@ -26,6 +26,12 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
     LaunchedEffect(Unit) {
         vm.snack.collect { snackbar.showSnackbar(it) }
     }
+    LaunchedEffect(Unit) {
+        vm.undoSnack.collect { s ->
+            val r = snackbar.showSnackbar(s.text, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) s.undo()
+        }
+    }
 
     BackHandler(enabled = stack.size > 1) { vm.back() }
 
