@@ -230,3 +230,67 @@ for mname, how in METHODS.items():
             shown_w = sum(1 for lab, true, sc in rows if true and (lambda p: p[0][0] != true and p[0][1] >= th and p[0][1] - p[1][1] >= mg)(pick(sc, how)))
             shown_n = sum(1 for lab, true, sc in rows if not true and (lambda p: p[0][1] >= th and p[0][1] - p[1][1] >= mg)(pick(sc, how)))
             print(f"    cut {th:.3f} margin {mg:.2f}: right shown {shown_r}/{n_fit}, wrong shown {shown_w}, fits-nowhere shown {shown_n}/{len(rows) - n_fit}")
+
+
+# ---------------------------------------------------------------- round 2: one folder, empty folders, new folders
+q = lambda a: " ".join(f"{x:.3f}" for x in np.percentile(a, [0, 10, 50, 90, 100])) if a else "-"
+print("\n\n# Round 2\n")
+VAGUE = ["Test", "Misc", "Stuff", "New folder", "Notes", "Other", "Inbox", "Random", "Temp"]
+REAL = ["Travel", "Family", "Health", "Work", "Science", "History"]
+nv = {n: embed([QPREFIX + n], 128)[0] for n in VAGUE + REAL}
+
+
+def raw_name(c, n):
+    return float(np.sort(c @ nv[n])[::-1][:3].mean())
+
+
+print("## Raw name score (mean of 3 best passages), every new item")
+for n in VAGUE + REAL:
+    vals = [raw_name(c, n) for _, _, c in cases]
+    print(f"  {n:12s} {q(vals)}")
+tr = [raw_name(c, "Travel") for lab, t, c in cases if t == "Travel"]
+ot = [raw_name(c, "Travel") for lab, t, c in cases if t != "Travel"]
+print(f"  Travel, travel items: {q(tr)}\n  Travel, other items:  {q(ot)}")
+# Name relative to the vague baseline: how far a real name beats 'Test'-like names.
+base = lambda c: max(raw_name(c, n) for n in VAGUE)
+print("  Travel minus best vague, travel items:", q([raw_name(c, "Travel") - base(c) for lab, t, c in cases if t == "Travel"]))
+print("  Travel minus best vague, other items: ", q([raw_name(c, "Travel") - base(c) for lab, t, c in cases if t != "Travel"]))
+
+print("\n## Only one folder: score against that folder alone")
+right1, wrong1 = [], []
+for f in FOLDERS:
+    if not members[f]:
+        continue
+    for lab, t, c in cases:
+        s = max(s_member(c, m) for _, m in members[f])
+        (right1 if t == f else wrong1).append(s)
+print(f"  belongs there:      {q(right1)}")
+print(f"  belongs elsewhere:  {q(wrong1)}")
+for th in [0.50, 0.53, 0.55, 0.57, 0.60, 0.62, 0.65]:
+    print(f"    cut {th:.2f}: right shown {sum(s >= th for s in right1)}/{len(right1)}, wrong shown {sum(s >= th for s in wrong1)}/{len(wrong1)}")
+
+print("\n## New folders: how alike two items on Home are (both ways, 8 passages each)")
+pool = []  # (label, subject or None, sample vectors)
+for f, (have, _) in FOLDERS.items():
+    for title, m in members[f]:
+        idx = np.linspace(0, len(m) - 1, num=min(8, len(m))).astype(int)
+        pool.append((title, f, m[idx]))
+for lab, t, c in cases:
+    pool.append((lab, t if t else "nowhere:" + lab.replace(" (short)", ""), c))
+
+
+def pair(a, b):
+    return (s_member(a, b) + s_member(b, a)) / 2
+
+
+same, diff = [], []
+for i in range(len(pool)):
+    for j in range(i + 1, len(pool)):
+        a, b = pool[i], pool[j]
+        if a[0].replace(" (short)", "") == b[0].replace(" (short)", ""):
+            continue  # the same article twice
+        (same if a[1] == b[1] else diff).append(pair(a[2], b[2]))
+print(f"  same subject:      {q(same)}  ({len(same)} pairs)")
+print(f"  different subject: {q(diff)}  ({len(diff)} pairs)")
+for th in [0.50, 0.52, 0.54, 0.56, 0.58, 0.60, 0.62]:
+    print(f"    cut {th:.2f}: same-subject pairs above {sum(s >= th for s in same)}/{len(same)}, different above {sum(s >= th for s in diff)}/{len(diff)}")
