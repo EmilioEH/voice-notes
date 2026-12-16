@@ -7,6 +7,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.emilioeh.voicenotes.MainActivity
@@ -50,7 +53,8 @@ class FolderIdeasTest {
         runCatching { runBlocking { app.knowledge.clear() } }
     }
 
-    private fun article(title: String, body: String) = runBlocking { app.reads.addText("$title\n\n$body", title) }
+    // Read ids come from the clock, so leave a moment between them.
+    private fun article(title: String, body: String) = runBlocking { app.reads.addText("$title\n\n$body", title) }.also { Thread.sleep(20) }
 
     @Test fun t01_suggestsTheRightFolder_moveAndNo() {
         val health = app.folders.create("Health")
@@ -112,15 +116,18 @@ class FolderIdeasTest {
 
         log("step: Home shows the suggestions")
         scenario = ActivityScenario.launch(E2e.openIntent())
-        compose.waitUntil(30_000) { tagged("idea-move") }
+        compose.waitUntil(30_000) { tagged("home-list") }
+        // The rows sit below the setup card and the folders, so scroll down to them.
+        runCatching {
+            compose.waitUntil(30_000) {
+                runCatching { compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("idea-move")); true }.getOrDefault(false)
+            }
+        }.onFailure { shot("folder-ideas-00-no-pill"); throw it }
         compose.waitForIdle()
         shot("folder-ideas-01-home")
         assertTrue("pill names the folder", seen("Move to Health"))
 
-        // Move the naps article with its pill.
-        val napsRow = compose.onAllNodesWithText("Why short naps help", useUnmergedTree = true)
-        assertTrue(napsRow.fetchSemanticsNodes().isNotEmpty())
-        val before = compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).fetchSemanticsNodes().size
+        // Move the first suggested item with its pill.
         compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).onFirst().performClick()
         E2e.waitFor(10_000, "an item moved into Health") {
             app.reads.get(naps.id)?.folderId == health.id || app.reads.get(tips.id)?.folderId == health.id
@@ -130,7 +137,8 @@ class FolderIdeasTest {
 
         // Say No to the other one: the idea goes and doesn't come back.
         val left = listOf(naps, tips).first { app.reads.get(it.id)?.folderId == null }
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).fetchSemanticsNodes().size == before - 1 }
+        compose.waitUntil(10_000) { idea("read:${left.id}") != null }
+        compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("idea-no"))
         compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).onFirst().performClick()
         compose.waitUntil(10_000) { idea("read:${left.id}") == null }
         runBlocking { app.folderIdeas.refresh() }

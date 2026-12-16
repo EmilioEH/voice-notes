@@ -226,7 +226,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
         val side = readableSide(maxWidth)
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("home-list"),
             contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
