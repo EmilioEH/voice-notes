@@ -35,7 +35,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p llama m
-          url=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[] | select(.name | test("bin-ubuntu-x64\\.(zip|tar\\.gz)$")) | .browser_download_url' | head -1)
+          gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[].name' | grep -i ubuntu || true
+          url=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[] | select((.name | test("ubuntu"; "i")) and (.name | test("x64")) and (.name | test("vulkan|cuda|rocm|sycl|openvino|hip|s390|arm"; "i") | not)) | .browser_download_url' | head -1)
           echo "$url"
           curl -fsSL --retry 4 -o llama/pkg "$url"
           (cd llama && (unzip -q pkg 2>/dev/null || tar xzf pkg))

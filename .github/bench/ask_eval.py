@@ -227,11 +227,11 @@ def count(text):
     return len(post("/tokenize", {"content": text})["tokens"])
 
 
-def build(question, title, recent, passages, budget=1500, story_order=False):
+def build(question, title, recent, passages, budget=1500, story_order=False, recent_share=3):
     used, parts = 0, []
     if recent:
         r = recent
-        while len(r) > 1 and count(" ".join(r)) > budget // 3:
+        while len(r) > 1 and count(" ".join(r)) > budget // recent_share:
             r = r[1:]
         txt = " ".join(r)
         parts.append(f'[1] What they just heard in "{title}":\n{txt}\n\n')
@@ -259,7 +259,8 @@ def ask(prompt):
         "temperature": 0.2, "max_tokens": 220,
         "chat_template_kwargs": {"enable_thinking": False},
     })
-    return r["choices"][0]["message"]["content"].strip(), time.time() - t
+    tm = r.get("timings", {})
+    return r["choices"][0]["message"]["content"].strip(), time.time() - t, tm.get("prompt_ms", 0) / 1000
 
 
 # ------------------------------------------------------------------ run
@@ -283,7 +284,9 @@ for book, q, gold in CASES:
         pos = next((p + 1 for p, i in enumerate(order) if i in g), None)
         row[name] = pos
     table[(book, q)] = row
-    print(f"{q:55s} " + "  ".join(f"{(str(p) if p else '-'):>2s}" for p in row.values()), flush=True)
+    vo, sc = vector_rank(ch, v, q)
+    deep = next((p + 1 for p, i in enumerate(vo) if i in g), None)
+    print(f"{q:55s} " + "  ".join(f"{(str(p) if p else '-'):>2s}" for p in row.values()) + f"   (by meaning alone: {deep} of {len(ch)})", flush=True)
 names_ = list(next(iter(table.values())).keys())
 print("\ncolumns: " + " | ".join(names_))
 for n in names_:
@@ -302,12 +305,19 @@ if LLM:
         g = {i for i, (t, _) in enumerate(ch) if re.search(gold, t, re.I)}
         st = strategies(ch, v, q)
         print(f"### {q}", flush=True)
-        for label, order, story in [
-            ("now", st["now (3 by meaning)"], False),
-            ("together + before, story order", st["together + passage before top 3"], True),
+        qv = embed([QPREFIX + q], 128)[0]
+        rv = embed([" ".join(recent)], 512)[0]
+        recent_fits = float(rv @ qv) >= 0.3
+        vo, sc = vector_rank(ch, v, q)
+        vo = [i for i in vo if sc[i] >= 0.15]
+        for label, order, story, budget, share in [
+            ("now", st["now (3 by meaning)"], False, 1500, 3),
+            ("8 by meaning, just-heard trimmed", vo[:8], False, 1500, 3 if recent_fits else 8),
+            ("8 by meaning, just-heard trimmed, 1800", vo[:8], False, 1800, 3 if recent_fits else 8),
+            ("same, story order", vo[:8], True, 1800, 3 if recent_fits else 8),
         ]:
-            prompt, kept, used = build(q, title, recent, [(i, ch[i][0]) for i in order], story_order=story)
+            prompt, kept, used = build(q, title, recent, [(i, ch[i][0]) for i in order], budget=budget, story_order=story, recent_share=share)
             has = any(i in g for i, _ in kept)
-            ans, secs = ask(prompt)
-            print(f"- {label}: {len(kept)} passages, {used} tokens, answer passage {'IN' if has else 'missing'}, {secs:.0f}s\n  {ans}", flush=True)
+            ans, secs, read = ask(prompt)
+            print(f"- {label}: {len(kept)} passages, {used} tokens, answer passage {'IN' if has else 'missing'}, read {read:.0f}s of {secs:.0f}s\n  {ans}", flush=True)
         print(flush=True)
