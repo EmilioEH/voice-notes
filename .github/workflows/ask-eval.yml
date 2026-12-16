@@ -31,16 +31,12 @@ jobs:
       - name: Search only
         run: python -I .github/bench/ask_eval.py "$PWD/books" "$PWD/emb"
       - name: llama.cpp and Qwen3 4B
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p llama m
-          gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[].name' | grep -i ubuntu || true
-          url=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[] | select((.name | test("ubuntu"; "i")) and (.name | test("x64")) and (.name | test("vulkan|cuda|rocm|sycl|openvino|hip|s390|arm"; "i") | not)) | .browser_download_url' | head -1)
-          echo "$url"
-          curl -fsSL --retry 4 -o llama/pkg "$url"
-          (cd llama && (unzip -q pkg 2>/dev/null || tar xzf pkg))
-          srv=$(find llama -name llama-server -type f | head -1); echo "SRV=$PWD/$srv" >> "$GITHUB_ENV"
+          mkdir -p m
+          git clone -q --depth 1 https://github.com/ggml-org/llama.cpp llama
+          cmake -S llama -B llama/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DGGML_NATIVE=ON > /dev/null
+          cmake --build llama/build --target llama-server -j4 > /dev/null
+          echo "SRV=$PWD/$(find llama/build -name llama-server -type f | head -1)" >> "$GITHUB_ENV"
           curl -fsSL --retry 4 -o m/q.gguf https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
       - name: Search and answers
         run: |
