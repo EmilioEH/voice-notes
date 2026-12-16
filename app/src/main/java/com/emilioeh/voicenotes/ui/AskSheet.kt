@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.AskPassage
+import com.emilioeh.voicenotes.listen.AskPrompt
 import com.emilioeh.voicenotes.listen.Asker
 import com.emilioeh.voicenotes.listen.Asker.Phase
 import kotlinx.coroutines.delay
@@ -214,6 +215,15 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 s.sources.forEachIndexed { i, p -> SourceRow(i + 1, p) { a.holdResume(); a.openSource(p) } }
             }
+        } else if (s.phase == Phase.DONE && s.read.isNotEmpty()) {
+            // The answer named no passage (often "this doesn't seem to cover it"): show what was read,
+            // so the person can check for themselves.
+            Spacer(Modifier.height(18.dp))
+            Text("Passages I read", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().testTag("ask-read-title"))
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.read.take(READ_SHOWN).forEachIndexed { i, p -> SourceRow(i + 1, p) { a.holdResume(); a.openSource(p) } }
+            }
         }
 
         // Buttons: the one to press next is always the big one at bottom right, under the thumb.
@@ -336,7 +346,16 @@ private fun Working(text: String) {
 private fun Answer(s: Asker.State, onSource: (Int) -> Unit) {
     val look = LocalLook.current
     if (s.lines.isEmpty()) {
-        if (s.phase == Phase.ANSWERING) Working("Thinking about it")
+        if (s.phase == Phase.ANSWERING) {
+            Working("Thinking about it")
+            readingLine(s.read)?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("ask-reading"),
+                )
+            }
+        }
         return
     }
     val mark = TextLinkStyles(SpanStyle(color = look.action, fontWeight = FontWeight.Bold, fontSize = 13.sp, baselineShift = BaselineShift(0.35f)))
@@ -357,6 +376,25 @@ private fun Answer(s: Asker.State, onSource: (Int) -> Unit) {
     ) {
         Text(text, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
     }
+}
+
+private const val READ_SHOWN = 5
+
+/** "Reading 5 passages from chapters 1, 5 and 9", or null before there's anything to read. */
+internal fun readingLine(read: List<AskPassage>): String? {
+    if (read.isEmpty()) return null
+    val n = if (read.size == 1) "1 passage" else "${read.size} passages"
+    val places = read.mapNotNull { p -> p.section?.takeIf { it.isNotBlank() }?.let(AskPrompt::chapterName) ?: p.title.takeIf { !p.fromThisPiece } }
+        .distinct()
+    if (places.isEmpty()) return "Reading $n"
+    val shown = places.take(3)
+    val more = places.size - shown.size
+    val list = when {
+        more > 0 -> shown.joinToString(", ") + " and more"
+        shown.size == 1 -> shown[0]
+        else -> shown.dropLast(1).joinToString(", ") + " and " + shown.last()
+    }
+    return "Reading $n from $list"
 }
 
 /** One place the answer came from: its number, where it is, and the words the answer leaned on. */

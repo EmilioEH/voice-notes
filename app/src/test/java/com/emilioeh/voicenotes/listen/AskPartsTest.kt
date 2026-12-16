@@ -169,6 +169,34 @@ class AskPartsTest {
         assertTrue(count(p) < 760)
     }
 
+    @Test fun whatWasHeardTakesLessRoomWhenTheQuestionIsntAboutIt() {
+        val heard = List(40) { i -> "Sentence number $i is about the aunts and their house." }
+        val (wide, _) = AskPrompt.build("q?", "T", heard, emptyList(), count, budget = 900)
+        val (narrow, _) = AskPrompt.build("q?", "T", heard, emptyList(), count, budget = 900, recentShare = 8)
+        assertTrue(count(wide) in 250..310)
+        assertTrue(count(narrow) < 125)
+        assertTrue(narrow.contains("Sentence number 39"))
+    }
+
+    @Test fun questionsAboutWhatWasJustHeard() {
+        assertTrue(AskPrompt.aboutWhatWasHeard("What does that mean?"))
+        assertTrue(AskPrompt.aboutWhatWasHeard("Why did he do that?"))
+        assertTrue(AskPrompt.aboutWhatWasHeard("Who is she?"))
+        assertFalse(AskPrompt.aboutWhatWasHeard("What caused the peach to grow?"))
+        assertFalse(AskPrompt.aboutWhatWasHeard("What are the things that turn the peach into magic?"))
+    }
+
+    @Test fun whileReadingItSaysWhereItsLooking() {
+        fun p(section: String?) = AskPassage("x", "James and the Giant Peach", AskPrompt.THIS_PIECE, section = section)
+        assertEquals(null, com.emilioeh.voicenotes.ui.readingLine(emptyList()))
+        assertEquals("Reading 2 passages", com.emilioeh.voicenotes.ui.readingLine(listOf(p(null), p(null))))
+        assertEquals("Reading 3 passages from Chapter 1 and Chapter 5", com.emilioeh.voicenotes.ui.readingLine(listOf(p("1"), p("5"), p("1"))))
+        assertEquals(
+            "Reading 5 passages from Chapter 1, Chapter 5, Chapter 9 and more",
+            com.emilioeh.voicenotes.ui.readingLine(listOf(p("1"), p("5"), p("9"), p("12"), p(null))),
+        )
+    }
+
     @Test fun whatWasHeardKeepsItsEnd() {
         val heard = (1..300).joinToString(" ") { "w$it" }
         val trimmed = AskPrompt.trimToTokens(heard, count, 50)

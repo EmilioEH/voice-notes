@@ -233,8 +233,9 @@ object AskPrompt {
 
     /**
      * The model's prompt, and the passages in it, numbered from 1 in that order. [recent] is what was
-     * just heard (sentence by sentence, the first being sentence [recentAt] of the piece); it's passage 1.
-     * Then [passages], best first, while they fit in [budget] tokens (as [count] measures them).
+     * just heard (sentence by sentence, the first being sentence [recentAt] of the piece); it's passage 1,
+     * taking up to a [recentShare]th of the [budget] (its last sentences, when it's longer). Then
+     * [passages], best first, while they fit in [budget] tokens (as [count] measures them).
      */
     fun build(
         question: String,
@@ -244,14 +245,16 @@ object AskPrompt {
         count: (String) -> Int,
         budget: Int = 1500,
         recentAt: Int = -1,
+        recentShare: Int = 3,
     ): Pair<String, List<AskPassage>> {
         val sb = StringBuilder()
         val kept = ArrayList<AskPassage>()
         var used = 0
         if (recent.isNotEmpty()) {
             var r = recent
-            while (r.size > 1 && count(r.joinToString(" ")) > budget / 3) r = r.drop(1)
-            val text = trimToTokens(r.joinToString(" "), count, budget / 3)
+            val most = budget / recentShare.coerceAtLeast(1)
+            while (r.size > 1 && count(r.joinToString(" ")) > most) r = r.drop(1)
+            val text = trimToTokens(r.joinToString(" "), count, most)
             sb.append("[1] What they just heard in \"").append(title).append("\":\n").append(text).append("\n\n")
             used += count(text)
             kept += AskPassage(
@@ -271,6 +274,16 @@ object AskPrompt {
         }
         sb.append("Question: ").append(question.trim())
         return sb.toString() to kept
+    }
+
+    /**
+     * Whether the question is about what was just heard rather than the piece as a whole: it says so
+     * ("what does that mean?", "who is he?") or has too few words of its own to search with.
+     */
+    fun aboutWhatWasHeard(question: String): Boolean {
+        val q = question.lowercase()
+        if (Regex("\\b(just|that|this|these|those|he|she|they|it|him|her|them)\\b").containsMatchIn(q) && VectorSearch.terms(q).size <= 2) return true
+        return VectorSearch.terms(q).size <= 1
     }
 
     /** [line] without its source marks, and the numbers in them. */
@@ -330,7 +343,7 @@ object AskPrompt {
      * Paragraphs of the open piece that share the question's rarer words, best first. Used when the
      * piece isn't in the search index yet.
      */
-    fun keywordBlocks(blocks: List<String>, question: String, limit: Int = 4): List<Int> {
+    fun keywordBlocks(blocks: List<String>, question: String, limit: Int = 6): List<Int> {
         val terms = VectorSearch.terms(question)
         if (terms.isEmpty()) return emptyList()
         val rx = terms.map { Regex("\\b" + Regex.escape(it)) }

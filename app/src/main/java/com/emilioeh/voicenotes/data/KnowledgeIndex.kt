@@ -214,14 +214,14 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
      * Passages that answer [query]. With a [scope], the open piece comes first, then its folder,
      * then everything else.
      */
-    suspend fun search(query: String, scope: Scope = Scope(), limit: Int = 12, minScore: Float = 0f): List<Found> =
+    suspend fun search(query: String, scope: Scope = Scope(), limit: Int = 12, minScore: Float = 0f, pieceLimit: Int = VectorSearch.PER_ITEM): List<Found> =
         withContext(Dispatchers.Default) {
             if (query.isBlank() || !modelReady) return@withContext emptyList()
             ensureLoaded()
             val q = useModel { it.query(query.trim()) }
             closeSoon()
             val folders = app.folders.folders.value.associate { it.id to it.name }
-            val hits = VectorSearch.search(items.values.toList(), q, query, ::folderOf, scope, limit, minScore)
+            val hits = VectorSearch.search(items.values.toList(), q, query, ::folderOf, scope, limit, minScore, pieceLimit)
             hits.map { h ->
                 val id = h.key.substringAfter(':')
                 val isRec = h.key.startsWith("rec:")
@@ -229,6 +229,19 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
                 Found(h, title ?: "(deleted)", folderOf(h.key)?.let { folders[it] }, if (isRec) id else null, if (isRec) null else id)
             }
         }
+
+    /**
+     * How close [text] is in meaning to the question [query], on the same scale as search scores
+     * (0.3 and up is on topic). Null when the search model isn't on the phone.
+     */
+    suspend fun closeness(query: String, text: String): Float? = withContext(Dispatchers.Default) {
+        if (query.isBlank() || text.isBlank() || !modelReady) return@withContext null
+        val (q, t) = useModel { e -> e.query(query.trim()) to e.passages(listOf(text)).first() }
+        closeSoon()
+        var dot = 0f
+        for (i in q.indices) dot += q[i] * t[i]
+        dot
+    }
 
     /** The folder an item is in now. */
     fun folderOf(key: String): String? {
