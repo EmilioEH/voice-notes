@@ -583,7 +583,10 @@ class Asker(private val app: VoiceNotesApp) {
             // Not in the index (yet): look for the question's words in the piece itself.
             val blocks = rd.blocks.map { it.text }
             val words = AskPrompt.keywordBlocks(blocks, question)
-            out.addAll(0, words.map { b -> AskPassage(blocks[b], rd.title, AskPrompt.THIS_PIECE, block = b, readId = readId) })
+            out.addAll(0, words.map { b ->
+                val (chapter, page) = AskPrompt.placeOf(rd.blocks, b)
+                AskPassage(blocks[b], rd.title, AskPrompt.THIS_PIECE, block = b, readId = readId, section = chapter, page = page)
+            })
         }
         out.distinctBy { it.text.trim() }
     }
@@ -594,10 +597,13 @@ class Asker(private val app: VoiceNotesApp) {
             Tier.THIS_PIECE -> AskPrompt.THIS_PIECE
             else -> f.folderName ?: AskPrompt.ELSEWHERE
         }
+        // A page or book: name the chapter and printed page it's from.
+        val (chapter, page) = f.readId?.takeIf { c.block >= 0 }?.let { id -> app.reads.get(id)?.let { AskPrompt.placeOf(it.blocks, c.block) } }
+            ?: (c.section to c.page)
         return AskPassage(
             text = c.text, title = f.title, where = where, score = f.hit.score,
             block = c.block,
-            recordingId = f.recordingId, readId = f.readId, startMs = c.startMs, section = c.section,
+            recordingId = f.recordingId, readId = f.readId, startMs = c.startMs, section = chapter, page = page,
         )
     }
 

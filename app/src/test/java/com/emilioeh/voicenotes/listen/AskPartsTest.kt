@@ -203,4 +203,47 @@ class AskPartsTest {
         assertEquals("bf_emma", AskPrompt.answerVoice("bm_george", voices))
         assertEquals("af_heart", AskPrompt.answerVoice("af_heart", listOf("af_heart")))
     }
+
+    @Test fun sourceLabelsNameChapterAndPageNotThisPiece() {
+        assertEquals("Chapter 3", AskPrompt.chapterName("3"))
+        assertEquals("Chapter IV", AskPrompt.chapterName("iv."))
+        assertEquals("The Old Man", AskPrompt.chapterName("The Old Man"))
+        val inPiece = AskPassage("x", "James and the Giant Peach", AskPrompt.THIS_PIECE, section = "7", page = 41)
+        assertEquals("Chapter 7 · page 41", inPiece.label)
+        assertEquals("Chapter 7", inPiece.copy(page = 0).label)
+        assertEquals("page 41", inPiece.copy(section = null).label)
+        assertEquals("", inPiece.copy(section = null, page = 0).label)
+        assertEquals("What you just heard", inPiece.copy(where = AskPrompt.JUST_HEARD).label)
+        assertEquals("James and the Giant Peach · Chapter 7 · page 41", inPiece.copy(where = "Books").label)
+        assertEquals("Launch notes · Work", AskPassage("x", "Launch notes", "Work").label)
+    }
+
+    @Test fun placeOfFindsTheChapterAndPage() {
+        val blocks = listOf(
+            Block("1", heading = true), Block("James lived with his aunts.", page = 3), Block("They were horrible."),
+            Block("2", heading = true, page = 9), Block("The old man came.", page = 9),
+        )
+        assertEquals("1" to 3, AskPrompt.placeOf(blocks, 2))
+        assertEquals("2" to 9, AskPrompt.placeOf(blocks, 4))
+        assertEquals(null to 0, AskPrompt.placeOf(blocks, 99))
+        assertEquals(null to 0, AskPrompt.placeOf(listOf(Block("No headings here.")), 0))
+    }
+
+    @Test fun epubKeepsPrintedPageNumbers() {
+        val out = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(out).use { z ->
+            fun put(name: String, text: String) { z.putNextEntry(java.util.zip.ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry() }
+            put("META-INF/container.xml", """<container><rootfiles><rootfile full-path="OEBPS/book.opf"/></rootfiles></container>""")
+            put("OEBPS/book.opf", """<package><metadata><dc:title>Peach</dc:title></metadata><manifest><item id="c1" href="c1.xhtml"/><item id="c2" href="c2.xhtml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>""")
+            put("OEBPS/c1.xhtml", """<html><body><span epub:type="pagebreak" id="page5" title="5"></span><h2>1</h2><p>James lived with his two aunts in a house on a hill.</p><p>One day <span role="doc-pagebreak" aria-label="6"></span>an old man came.</p><span class="pagenum">7</span><p>He gave James a bag of tiny green things.</p></body></html>""")
+            put("OEBPS/c2.xhtml", """<html><body><h2>2</h2><p>The peach began to grow and grow.</p></body></html>""")
+        }
+        val a = Documents.epub(out.toByteArray(), null)
+        val pages = a.blocks.associate { it.text to it.page }
+        assertEquals(5, pages["James lived with his two aunts in a house on a hill."])
+        assertEquals(5, pages["One day an old man came."])
+        assertEquals(7, pages["He gave James a bag of tiny green things."])
+        assertEquals(7, pages["The peach began to grow and grow."])
+        assertTrue(a.blocks.none { it.text == "7" })
+    }
 }

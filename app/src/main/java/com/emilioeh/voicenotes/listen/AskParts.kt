@@ -184,7 +184,10 @@ data class AskPassage(
     val recordingId: String? = null,
     val readId: String? = null,
     val startMs: Long = -1,
+    /** The chapter (or other heading) it sits under, for a page or book. */
     val section: String? = null,
+    /** The printed page it starts on, where the book or PDF has page numbers; 0 when unknown. */
+    val page: Int = 0,
     /** The sentence of the open piece to jump to, or -1. */
     val sentence: Int = -1,
     /** The few words shown for it as a source: the part the answer leaned on. */
@@ -192,11 +195,20 @@ data class AskPassage(
 ) {
     val fromThisPiece: Boolean get() = where == AskPrompt.THIS_PIECE || where == AskPrompt.JUST_HEARD
 
-    /** How it's named in the list of sources. */
+    /** Chapter and page, as far as they're known: "Chapter 3 · page 41", or "" when neither is. */
+    val place: String get() = listOfNotNull(
+        section?.takeIf { it.isNotBlank() }?.let(AskPrompt::chapterName),
+        page.takeIf { it > 0 }?.let { "page $it" },
+    ).joinToString(" · ")
+
+    /**
+     * How it's named in the list of sources. In the piece being asked about it's only the chapter and
+     * page (nothing at all when neither is known), since asking inside the piece already says where.
+     */
     val label: String get() = when (where) {
         AskPrompt.JUST_HEARD -> "What you just heard"
-        AskPrompt.THIS_PIECE -> section?.takeIf { it.isNotBlank() }?.let { "This piece · $it" } ?: "This piece"
-        else -> "$title · $where"
+        AskPrompt.THIS_PIECE -> place
+        else -> "$title · ${place.ifEmpty { where }}"
     }
 }
 
@@ -328,6 +340,20 @@ object AskPrompt {
             .sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first })
             .take(limit)
             .map { it.first }
+    }
+
+    /** A heading as a chapter's name: a bare number or roman numeral becomes "Chapter 3". */
+    fun chapterName(heading: String): String {
+        val h = heading.trim().trimEnd('.', ':')
+        return if (Regex("^(\\d{1,3}|[ivxlcdm]{1,7})$", RegexOption.IGNORE_CASE).matches(h)) "Chapter ${h.uppercase()}" else h.take(48)
+    }
+
+    /** The heading paragraph [block] sits under, and the printed page it starts on (0 when unknown). */
+    fun placeOf(blocks: List<Block>, block: Int): Pair<String?, Int> {
+        if (block !in blocks.indices) return null to 0
+        val heading = (block downTo 0).firstOrNull { blocks[it].heading }?.let { blocks[it].text }
+        val page = (block downTo maxOf(0, block - 3)).map { blocks[it].page }.firstOrNull { it > 0 } ?: 0
+        return heading to page
     }
 
     /** What goes to Gemini: the question and the passages, so it can answer with them in hand. */

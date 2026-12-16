@@ -367,7 +367,7 @@ private fun SourceRow(n: Int, p: AskPassage, onClick: () -> Unit) {
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().testTag("ask-source").semantics { contentDescription = "Source $n: ${p.label}. Tap to go there." },
+        modifier = Modifier.fillMaxWidth().testTag("ask-source").semantics { contentDescription = "Source $n" + p.label.ifEmpty { null }?.let { ": $it" }.orEmpty() + ". Tap to go there." },
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.Top) {
             Surface(shape = CircleShape, color = look.action, contentColor = look.onAction, modifier = Modifier.size(26.dp)) {
@@ -375,12 +375,15 @@ private fun SourceRow(n: Int, p: AskPassage, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                p.snippet?.let {
-                    Spacer(Modifier.height(2.dp))
+                // In the piece being asked about, only the chapter and page are named; with neither, the words stand alone.
+                val named = p.label.isNotEmpty()
+                if (named) Text(p.label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                (p.snippet ?: p.text.take(180).takeIf { !named })?.let {
+                    if (named) Spacer(Modifier.height(2.dp))
                     Text(
-                        "“$it”", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        "“$it”", style = MaterialTheme.typography.bodyMedium,
+                        color = if (named) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (named) 2 else 3, overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

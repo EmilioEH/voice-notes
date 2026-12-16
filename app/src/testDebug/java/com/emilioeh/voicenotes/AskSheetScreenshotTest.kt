@@ -52,8 +52,12 @@ class AskSheetScreenshotTest {
             snippet = "Those who slept a full eight hours recalled about 40 percent more of the word pairs.",
         ),
         AskPassage(
-            "", "Why we sleep, chapter 3", AskPrompt.THIS_PIECE, 0.8f, block = 4, readId = "r1", section = "The second test",
+            "", "Why we sleep, chapter 3", AskPrompt.THIS_PIECE, 0.8f, block = 4, readId = "r1", section = "3", page = 41,
             snippet = "The group kept awake all night scored lowest when tested again two days later.",
+        ),
+        AskPassage(
+            "", "Why we sleep, chapter 3", AskPrompt.THIS_PIECE, 0.6f, block = 9, readId = "r1",
+            snippet = "Sleep after learning mattered more than sleep before it.",
         ),
         AskPassage("", "Nap study notes", "Sleep research", 0.5f, readId = "r2", snippet = "A 20 minute nap helped, but not as much as a full night."),
     )
