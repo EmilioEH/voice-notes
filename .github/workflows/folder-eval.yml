@@ -24,4 +24,4 @@ jobs:
           get emb/model_int8.onnx https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/onnx/model_int8.onnx
           get emb/tokenizer.json https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/tokenizer.json
       - name: Check
-        run: python -I .github/bench/folder_eval.py "$PWD/emb" "$PWD/wiki" | tee out.txt
+        run: set -o pipefail; python -I .github/bench/folder_eval.py "$PWD/emb" "$PWD/wiki" | tee out.txt

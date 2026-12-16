@@ -13,6 +13,7 @@ import os
 import re
 import sys
 import urllib.parse
+import urllib.error
 import urllib.request
 
 import numpy as np
@@ -48,7 +49,16 @@ def wiki(title):
     q = urllib.parse.urlencode({"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1,
                                 "titles": title, "format": "json", "formatversion": 2})
     req = urllib.request.Request("https://en.wikipedia.org/w/api.php?" + q, headers={"User-Agent": "folder-eval/1.0 (bench)"})
-    data = json.load(urllib.request.urlopen(req, timeout=60))
+    import time
+    for attempt in range(8):
+        try:
+            data = json.load(urllib.request.urlopen(req, timeout=60))
+            break
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == 7:
+                raise
+            time.sleep(5 * (attempt + 1))
+    time.sleep(1.0)
     text = data["query"]["pages"][0].get("extract", "")
     if len(text) < 500:
         print(f"::warning::short article {title} ({len(text)} chars)")
