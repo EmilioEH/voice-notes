@@ -1,0 +1,27 @@
+name: Folder suggestion check
+
+# Which folder does a new item fit, and how sure can the app be? Wikipedia articles by subject,
+# scored with the app's search model. Numbers set the app's cut-offs (FolderIdeas).
+on:
+  push:
+    branches: [folder-eval]
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -q onnxruntime "tokenizers==0.21.*" numpy
+      - name: Search model
+        run: |
+          mkdir -p emb
+          get() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$1" "$2"; }
+          get emb/model_int8.onnx https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/onnx/model_int8.onnx
+          get emb/tokenizer.json https://huggingface.co/Snowflake/snowflake-arctic-embed-m-v1.5/resolve/main/tokenizer.json
+      - name: Check
+        run: python -I .github/bench/folder_eval.py "$PWD/emb" "$PWD/wiki" | tee out.txt
