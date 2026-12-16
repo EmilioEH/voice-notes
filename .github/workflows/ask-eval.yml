@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install
-        run: pip install -q onnxruntime tokenizers numpy
+        run: pip install -q onnxruntime "tokenizers==0.21.*" numpy
       - name: Books and the search model
         run: |
           mkdir -p books emb
