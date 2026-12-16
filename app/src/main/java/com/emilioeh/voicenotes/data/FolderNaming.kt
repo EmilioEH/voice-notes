@@ -17,7 +17,20 @@ object FolderNaming {
         append("\nSuggest a name for a folder to keep them in: 1 to 3 words that name the shared subject, ")
         append("like a folder on a phone (for example Family, Sleep, Home repairs). ")
         if (taken.isNotEmpty()) append("Don't use any of these folder names, they exist already: ").append(taken.joinToString(", ")).append(". ")
-        append("Reply with the name only.")
+        append("Then say in one short, plain sentence what the items have in common.\n\n")
+        append("Reply in exactly two lines:\nName: <folder name>\nWhy: <one sentence>")
+    }
+
+    /** The model's two-line reply as a folder name and a reason; either can be null when unusable. */
+    fun parse(raw: String, taken: List<String>): Pair<String?, String?> {
+        val lines = Summarizer.cleanOutput(raw).lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val nameLine = lines.firstOrNull { it.startsWith("name:", ignoreCase = true) } ?: lines.firstOrNull { !it.startsWith("why", ignoreCase = true) }
+        val whyLine = lines.firstOrNull { it.startsWith("why:", ignoreCase = true) }
+        val why = whyLine?.substringAfter(':')?.replace(Regex("[*_#`]"), "")?.trim()?.trim('"')
+            ?.takeIf { it.length in 8..220 }
+            ?.replaceFirstChar { it.uppercase() }
+            ?.let { if (it.last() in ".!?") it else "$it." }
+        return (nameLine?.let { tidy(it, taken) }) to why
     }
 
     /** The model's reply as a folder name, or null when it isn't one (too long, vague, or taken). */

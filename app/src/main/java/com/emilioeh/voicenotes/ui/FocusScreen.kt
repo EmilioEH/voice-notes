@@ -183,6 +183,11 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
     val url = reads.firstOrNull { it.id == id }?.url.orEmpty()
     var menu by remember { mutableStateOf(false) }
+    // A suggested new folder this item is part of: a dot on the menu, and the idea in a sheet.
+    val newFolders by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
+    val newFolderIdea = newFolders.firstOrNull { "read:$id" in it.keys }
+    var ideaSheet by remember { mutableStateOf(false) }
+    if (ideaSheet && newFolderIdea != null) NewFolderIdeasSheet(vm, listOf(newFolderIdea), onDismiss = { ideaSheet = false })
     var confirmDelete by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     if (moving) {
@@ -237,8 +242,16 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         if (s.sentences.isNotEmpty()) OutlinePill(s, big = f, words = roomy) { outlineOpen = true }
                         AskPill(big = f, words = roomy) { vm.message("Asking about what you hear comes in the next round, with folders.") }
                         Box {
-                            OverflowButton { menu = true }
+                            OverflowButton(dot = newFolderIdea != null) { menu = true }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (newFolderIdea != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("Folder idea: ${newFolderIdea.name ?: "new folder"}") },
+                                        trailingIcon = { IdeaDot() },
+                                        onClick = { menu = false; ideaSheet = true },
+                                        modifier = Modifier.testTag("menu-folder-idea"),
+                                    )
+                                }
                                 if (url.startsWith("http")) {
                                     DropdownMenuItem(text = { Text("Open the original page") }, onClick = {
                                         menu = false

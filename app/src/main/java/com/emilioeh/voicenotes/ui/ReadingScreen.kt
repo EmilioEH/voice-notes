@@ -47,6 +47,10 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     val read = reads.firstOrNull { it.id == id }
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    val newFolders by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
+    val newFolderIdea = newFolders.firstOrNull { "read:$id" in it.keys }
+    var ideaSheet by remember { mutableStateOf(false) }
+    if (ideaSheet && newFolderIdea != null) NewFolderIdeasSheet(vm, listOf(newFolderIdea), onDismiss = { ideaSheet = false })
     var confirmDelete by remember { mutableStateOf(false) }
 
     if (read == null) {
@@ -73,8 +77,16 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 navigationIcon = { BackButton { vm.back() } },
                 actions = {
                     Box {
-                        OverflowButton { menu = true }
+                        OverflowButton(dot = newFolderIdea != null) { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (newFolderIdea != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Folder idea: ${newFolderIdea.name ?: "new folder"}") },
+                                    trailingIcon = { IdeaDot() },
+                                    onClick = { menu = false; ideaSheet = true },
+                                    modifier = Modifier.testTag("menu-folder-idea"),
+                                )
+                            }
                             if (read.url.startsWith("http")) {
                                 DropdownMenuItem(text = { Text("Open the original page") }, onClick = {
                                     menu = false

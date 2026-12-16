@@ -93,5 +93,7 @@ class FolderMatchTest {
         assertNull(FolderNaming.tidy("Test", emptyList()))
         assertNull(FolderNaming.tidy("Family", listOf("family")))
         assertNull(FolderNaming.tidy("Things we talked about at dinner with the kids", emptyList()))
+        assertEquals("Family" to "They are about the kids.", FolderNaming.parse("Name: family\nWhy: they are about the kids", emptyList()))
+        assertEquals("Dinosaurs" to null, FolderNaming.parse("Dinosaurs", emptyList()))
     }
 }

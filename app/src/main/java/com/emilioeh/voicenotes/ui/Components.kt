@@ -25,6 +25,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -88,8 +90,13 @@ fun BackButton(onClick: () -> Unit) {
 
 /** The standard three-dot button that opens a screen's menu. */
 @Composable
-fun OverflowButton(onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(Icons.Filled.MoreVert, contentDescription = "More options") }
+fun OverflowButton(dot: Boolean = false, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag("overflow")) {
+        androidx.compose.foundation.layout.Box {
+            Icon(Icons.Filled.MoreVert, contentDescription = if (dot) "More options, there's a folder idea" else "More options")
+            if (dot) IdeaDot(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-2).dp))
+        }
+    }
 }
 
 @Composable

@@ -1,6 +1,8 @@
 package com.emilioeh.voicenotes.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,10 +10,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,11 +80,11 @@ fun FolderIdeaChip(folderName: String, onMove: () -> Unit, onNo: () -> Unit) {
 
 /**
  * On a recording or a thing to listen to that isn't in a folder: the folder it fits, with Move, Other
- * folder (the folder picker, best fits first) and No. Or, when it's part of a suggested new folder, that.
+ * folder (the folder picker, best fits first) and No.
  */
 @Composable
 fun FolderIdeaBanner(vm: AppViewModel, key: String, onOther: () -> Unit, modifier: Modifier = Modifier) {
-    val name = folderIdeaName(vm, key) ?: run { NewFolderBanner(vm, key, modifier); return }
+    val name = folderIdeaName(vm, key) ?: return
     Panel(modifier.fillMaxWidth().testTag("idea-banner")) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -95,81 +105,125 @@ fun FolderIdeaBanner(vm: AppViewModel, key: String, onOther: () -> Unit, modifie
     }
 }
 
-/**
- * On Home: items that seem to go together but fit no folder. Make folder makes it with the suggested
- * name and moves them in; Rename lets the user change the name first; No stops offering it.
- */
+/** A small dot that says there's something new to look at, like a folder idea. */
 @Composable
-fun NewFolderCard(vm: AppViewModel, idea: NewFolderIdea, titleOf: (String) -> String?, modifier: Modifier = Modifier) {
-    var naming by remember(idea.id) { mutableStateOf(false) }
-    val titles = idea.keys.mapNotNull(titleOf)
-    Panel(modifier.fillMaxWidth().testTag("new-folder-card")) {
-        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconRes(R.drawable.ic_folder, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    if (idea.name != null) "New folder idea: ${idea.name}" else "These ${idea.keys.size} items seem to go together",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f).testTag("new-folder-title"),
-                )
+fun IdeaDot(modifier: Modifier = Modifier) {
+    Box(modifier.size(9.dp).background(MaterialTheme.colorScheme.error, CircleShape).testTag("idea-dot"))
+}
+
+/**
+ * New folder ideas in a sheet: each with its name, why its items go together, and every item with a
+ * checkbox and the passage that matches the others best (tap it to open the item there). Make folder
+ * moves the ticked items into a new folder with that name. On Home, [onEmptyFolder] offers a plain
+ * new folder too.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NewFolderIdeasSheet(vm: AppViewModel, ideas: List<NewFolderIdea>, onDismiss: () -> Unit, onEmptyFolder: (() -> Unit)? = null) {
+    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("new-folder-sheet")) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (onEmptyFolder != null) {
+                OutlinedButton(onClick = onEmptyFolder, modifier = Modifier.fillMaxWidth().testTag("empty-folder")) {
+                    IconRes(R.drawable.ic_folder, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Make an empty folder")
+                }
             }
-            Text(
-                (if (idea.name != null) "These ${idea.keys.size} items seem to go together: " else "") +
-                    titles.take(3).joinToString(", ") + if (titles.size > 3) ", and ${titles.size - 3} more." else ".",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.declineNewFolder(idea.id) }, modifier = Modifier.testTag("new-folder-no")) { Text("No") }
-                if (idea.name != null) TextButton(onClick = { naming = true }) { Text("Rename") }
-                FilledTonalButton(
-                    onClick = { if (idea.name != null) vm.acceptNewFolder(idea, idea.name) else naming = true },
-                    modifier = Modifier.testTag("new-folder-make"),
-                ) { Text("Make folder") }
+            if (ideas.isNotEmpty()) {
+                Text(if (ideas.size == 1) "Folder idea" else "Folder ideas", style = MaterialTheme.typography.titleLarge)
             }
-        }
-    }
-    if (naming) {
-        NameDialog(title = "New folder", initial = idea.name.orEmpty(), confirm = "Make folder", onDismiss = { naming = false }) { name ->
-            naming = false
-            vm.acceptNewFolder(idea, name)
+            ideas.forEachIndexed { i, idea ->
+                if (i > 0) HorizontalDivider()
+                NewFolderIdeaBlock(vm, idea, onDone = { if (ideas.size == 1) onDismiss() }, onOpen = onDismiss)
+            }
         }
     }
 }
 
-/** On an item that's part of a suggested new folder: the same offer, from inside the item. */
 @Composable
-fun NewFolderBanner(vm: AppViewModel, key: String, modifier: Modifier = Modifier) {
-    val news by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
-    val idea = news.firstOrNull { key in it.keys } ?: return
+private fun NewFolderIdeaBlock(vm: AppViewModel, idea: NewFolderIdea, onDone: () -> Unit, onOpen: () -> Unit) {
+    val ticked = remember(idea.id) { mutableStateMapOf<String, Boolean>().apply { idea.keys.forEach { put(it, true) } } }
+    var name by remember(idea.id, idea.name) { mutableStateOf(idea.name) }
     var naming by remember(idea.id) { mutableStateOf(false) }
-    val others = idea.keys.size - 1
-    Panel(modifier.fillMaxWidth().testTag("new-folder-banner")) {
-        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconRes(R.drawable.ic_folder, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "This and $others other item${if (others == 1) "" else "s"} could go in a new folder" +
-                        (idea.name?.let { ", $it." } ?: "."),
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
+    val chosen = idea.keys.filter { ticked[it] != false }
+    fun make(n: String) {
+        vm.acceptNewFolder(idea, n, chosen)
+        onDone()
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("new-folder-idea")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconRes(R.drawable.ic_folder, null, Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                name ?: "New folder",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f).testTag("new-folder-name"),
+            )
+            TextButton(onClick = { naming = true }) { Text(if (name == null) "Name it" else "Rename") }
+        }
+        Text(
+            idea.why ?: "These ${idea.keys.size} items seem to be about the same thing. The parts that match best are below.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        idea.keys.forEach { key ->
+            val id = key.substringAfter(':')
+            val isRec = key.startsWith("rec:")
+            val title = if (isRec) vm.core.store.get(id)?.title else vm.core.reads.get(id)?.title
+            val chunk = idea.excerpts[key]
+            Row(verticalAlignment = Alignment.Top) {
+                Checkbox(
+                    checked = ticked[key] != false,
+                    onCheckedChange = { ticked[key] = it },
+                    modifier = Modifier.testTag("idea-item-check"),
                 )
+                Column(Modifier.weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title ?: "Untitled", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (chunk != null) {
+                        val at = if (isRec && chunk.startMs >= 0) "At ${clock(chunk.startMs)}: " else ""
+                        Surface(
+                            onClick = {
+                                val jump = Jump(atMs = chunk.startMs, section = chunk.section, block = chunk.block, text = chunk.text)
+                                onOpen()
+                                vm.navigate(if (isRec) Screen.Detail(id, jump) else Screen.Reading(id, jump))
+                            },
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth().testTag("idea-excerpt"),
+                        ) {
+                            Text(
+                                at + "\u201C" + chunk.text.replace(Regex("\\s+"), " ").trim() + "\u201D",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { vm.declineNewFolder(idea.id) }) { Text("No") }
-                if (idea.name != null) TextButton(onClick = { naming = true }) { Text("Rename") }
-                FilledTonalButton(onClick = { if (idea.name != null) vm.acceptNewFolder(idea, idea.name) else naming = true }) { Text("Make folder") }
-            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.declineNewFolder(idea.id); onDone() }, modifier = Modifier.testTag("new-folder-no")) { Text("No") }
+            FilledTonalButton(
+                onClick = { name?.let { make(it) } ?: run { naming = true } },
+                enabled = chosen.isNotEmpty(),
+                modifier = Modifier.testTag("new-folder-make"),
+            ) { Text("Make folder with ${chosen.size}") }
         }
     }
     if (naming) {
-        NameDialog(title = "New folder", initial = idea.name.orEmpty(), confirm = "Make folder", onDismiss = { naming = false }) { name ->
+        NameDialog(title = "Folder name", initial = name.orEmpty(), confirm = "Save", onDismiss = { naming = false }) { n ->
             naming = false
-            vm.acceptNewFolder(idea, name)
+            name = n.trim().ifBlank { name }
         }
     }
+}
+
+private fun clock(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

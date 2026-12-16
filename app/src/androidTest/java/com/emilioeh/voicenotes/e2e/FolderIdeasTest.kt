@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -192,28 +193,60 @@ class FolderIdeasTest {
         assertEquals("the two camping items", setOf("read:${fire.id}", "read:${morning.id}"), idea!!.keys.toSet())
         assertNotNull("the new folder has a name", idea.name)
 
-        log("step: Home shows the new folder card")
+        log("step: Home shows a dot on New folder, not a card")
         scenario = ActivityScenario.launch(E2e.openIntent())
         compose.waitUntil(30_000) { tagged("home-list") }
-        runCatching {
-            compose.waitUntil(30_000) {
-                runCatching { compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("new-folder-card")); true }.getOrDefault(false)
-            }
-        }.onFailure { shot("folder-ideas-10-no-card"); throw it }
+        runCatching { compose.waitUntil(30_000) { tagged("idea-dot") } }.onFailure { shot("folder-ideas-10-no-dot"); throw it }
         compose.waitForIdle()
-        shot("folder-ideas-11-new-folder-card")
-        assertTrue("card names the folder", seen("New folder idea: ${idea.name}"))
+        shot("folder-ideas-10-home-dot")
+        assertTrue("no card in the feed", !tagged("new-folder-card"))
 
+        log("step: the item's menu has a dot and opens the same idea")
+        compose.onNodeWithTag("home-list").performScrollToNode(hasText(fire.title))
+        compose.onAllNodesWithText(fire.title, useUnmergedTree = true).onFirst().performClick()
+        compose.waitUntil(20_000) { tagged("overflow") && tagged("idea-dot") }
+        shot("folder-ideas-11-item-menu-dot")
+        compose.onNodeWithTag("overflow").performClick()
+        compose.waitUntil(10_000) { tagged("menu-folder-idea") }
+        compose.onNodeWithTag("menu-folder-idea").performClick()
+        compose.waitUntil(10_000) { tagged("new-folder-sheet") }
+        compose.waitUntil(10_000) { count("idea-excerpt") == 2 }
+        compose.waitForIdle()
+        shot("folder-ideas-12-item-sheet")
+        assertEquals("one checkbox per item", 2, count("idea-item-check"))
+        assertTrue("no empty folder button on the item's sheet", !tagged("empty-folder"))
+        E2e.device.pressBack()
+        compose.waitUntil(10_000) { !tagged("new-folder-sheet") }
+        E2e.device.pressBack()
+        compose.waitUntil(20_000) { tagged("home-list") }
+
+        log("step: New folder opens the ideas; untick one item and make the folder")
+        compose.onAllNodesWithTag("new-folder", useUnmergedTree = true).onFirst().performClick()
+        compose.waitUntil(10_000) { tagged("new-folder-sheet") }
+        compose.waitUntil(10_000) { count("idea-excerpt") == 2 }
+        compose.waitForIdle()
+        shot("folder-ideas-13-home-sheet")
+        assertTrue("the sheet still lets you make an empty folder", tagged("empty-folder"))
+        assertTrue("the sheet names the folder", seen(idea.name!!))
+        val morningIndex = idea.keys.indexOf("read:${morning.id}")
+        compose.onAllNodesWithTag("idea-item-check", useUnmergedTree = true)[morningIndex].performClick()
+        compose.waitUntil(5_000) { seen("Make folder with 1") }
+        shot("folder-ideas-14-one-unticked")
         compose.onNodeWithTag("new-folder-make", useUnmergedTree = true).performClick()
-        E2e.waitFor(10_000, "the new folder made with both items") {
+        E2e.waitFor(10_000, "the new folder made with the ticked item only") {
             val made = app.folders.folders.value.firstOrNull { it.name == idea.name }
-            made != null && app.reads.get(fire.id)?.folderId == made.id && app.reads.get(morning.id)?.folderId == made.id
+            made != null && app.reads.get(fire.id)?.folderId == made.id
         }
         compose.waitUntil(5_000) { seen("Undo") }
-        shot("folder-ideas-12-made")
+        shot("folder-ideas-15-made")
+        assertNull("the unticked item stays on Home", app.reads.get(morning.id)?.folderId)
         assertNull("guitar stays on Home", app.reads.get(guitar.id)?.folderId)
         assertTrue("Test is still there", app.folders.get(test.id) != null)
     }
+
+    private fun count(tag: String) = runCatching {
+        compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+    }.getOrDefault(0)
 
     private fun tagged(tag: String) = runCatching {
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

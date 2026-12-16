@@ -18,9 +18,16 @@ data class FolderIdea(val key: String, val folderId: String, val score: Float)
 
 /**
  * Items on Home that seem to go together but fit no folder, offered as a new folder. [name] is the
- * suggested name, or null when the app has none yet.
+ * suggested name, or null when the app has none yet; [why] says what they have in common (from the
+ * language model, so it can be null); [excerpts] holds, per item, the passage most like the others.
  */
-data class NewFolderIdea(val id: String, val keys: List<String>, val name: String?)
+data class NewFolderIdea(
+    val id: String,
+    val keys: List<String>,
+    val name: String?,
+    val why: String? = null,
+    val excerpts: Map<String, Chunk> = emptyMap(),
+)
 
 /**
  * Folder suggestions: for every recording and reading that isn't in a folder, the folder it fits best,
@@ -47,7 +54,14 @@ class FolderIdeas(private val app: VoiceNotesApp) {
     )
 
     /** A group of items offered as a new folder. [named] means the language model has had its go at the name. */
-    private class Group(val id: String, val keys: List<String>, val name: String?, val named: Boolean)
+    private class Group(
+        val id: String,
+        val keys: List<String>,
+        val name: String?,
+        val named: Boolean,
+        val why: String? = null,
+        val excerpts: Map<String, Chunk> = emptyMap(),
+    )
 
     private val file = File(app.filesDir, "folder-ideas.json")
     private val newFile = File(app.filesDir, "folder-ideas-new.json")
@@ -89,9 +103,12 @@ class FolderIdeas(private val app: VoiceNotesApp) {
             for (i in 0 until gs.length()) {
                 val g = gs.getJSONObject(i)
                 val keys = g.getJSONArray("keys")
+                val ex = g.optJSONObject("excerpts") ?: JSONObject()
                 groups += Group(
                     g.getString("id"), (0 until keys.length()).map { keys.getString(it) },
                     g.optString("name").ifBlank { null }, g.optBoolean("named"),
+                    g.optString("why").ifBlank { null },
+                    ex.keys().asSequence().associateWith { k -> chunkFrom(ex.getJSONObject(k)) },
                 )
             }
             val no = o.optJSONArray("no") ?: JSONArray()
@@ -132,9 +149,15 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         publish()
     }
 
-    /** The new folder was made: drop the idea now (its items are filed, so refresh would too). */
-    fun madeNewFolder(id: String) {
-        synchronized(entries) { groups.removeAll { it.id == id } }
+    /**
+     * The new folder was made: drop the idea now (its items are filed, so refresh would too). Items the
+     * user unticked ([leftOut]) aren't offered in a new folder again.
+     */
+    fun madeNewFolder(id: String, leftOut: Collection<String> = emptyList()) {
+        synchronized(entries) {
+            groups.removeAll { it.id == id }
+            noNew += leftOut
+        }
         saveNew()
         publish()
     }
@@ -150,13 +173,16 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         return ok
     }
 
-    /** The language model's name for a group, or null when it gave nothing usable (the old name stays). */
-    fun setGroupName(id: String, name: String?) {
+    /**
+     * The language model's name for a group and why its items go together; null when it gave nothing
+     * usable (the old name stays).
+     */
+    fun setGroupName(id: String, name: String?, why: String? = null) {
         synchronized(entries) {
             val i = groups.indexOfFirst { it.id == id }
             if (i < 0) return
             val g = groups[i]
-            groups[i] = Group(g.id, g.keys, name ?: g.name, true)
+            groups[i] = Group(g.id, g.keys, name ?: g.name, true, why ?: g.why, g.excerpts)
         }
         saveNew()
         publish()
@@ -294,17 +320,33 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         }
         var sig = 23L
         cands.sortedBy { it.key }.forEach { s -> sig = sig * 31 + s.key.hashCode() + s.stamp + (fit[s.key]!! * 100).toInt() }
-        if (sig == groupSig && synchronized(entries) { groups.all { g -> g.keys.all { it in fit } } }) return
+        if (sig == groupSig && synchronized(entries) { groups.all { g -> g.keys.all { it in fit } && g.excerpts.isNotEmpty() } }) return
 
-        val items = cands.mapNotNull { s -> k.vectorsOf(s)?.spread(FolderMatch.SAMPLE)?.let { Triple(s.key, it, fit[s.key]!!) } }
+        val passages = HashMap<String, Pair<List<Chunk>, Vectors>>()
+        val items = cands.mapNotNull { s ->
+            val p = k.passagesOf(s) ?: return@mapNotNull null
+            passages[s.key] = p
+            Triple(s.key, p.second.spread(FolderMatch.SAMPLE), fit[s.key]!!)
+        }
         val vectors = items.associate { it.first to it.second }
         val found = FolderMatch.groups(items).take(MAX_GROUPS)
         val old = synchronized(entries) { groups.toList() }
+        // Each item's passage that's most like the rest of its group, to show why it belongs.
+        fun excerpts(g: List<String>): Map<String, Chunk> = g.mapNotNull { key ->
+            val (chunks, v) = passages[key] ?: return@mapNotNull null
+            val row = FolderMatch.closestRow(v, g.filter { it != key }.mapNotNull { vectors[it] })
+            chunks.getOrNull(row)?.let { key to it }
+        }.toMap()
         val next = found.map { g ->
             val same = old.firstOrNull { o -> o.keys.count { it in g } * 2 >= maxOf(o.keys.size, g.size) }
-            if (same != null) Group(same.id, g, same.name, same.named && same.keys.toSet() == g.toSet())
-                .let { if (it.name == null) Group(it.id, g, subjectName(k, g.mapNotNull { vectors[it] }), it.named) else it }
-            else Group("g" + java.lang.Long.toString(System.nanoTime(), 36), g, subjectName(k, g.mapNotNull { vectors[it] }), false)
+            val ex = excerpts(g)
+            if (same != null) {
+                val kept = same.keys.toSet() == g.toSet()
+                // Named before this build had reasons: ask the model again for one.
+                Group(same.id, g, same.name ?: subjectName(k, g.mapNotNull { vectors[it] }), same.named && kept && same.why != null, same.why.takeIf { kept }, ex)
+            } else {
+                Group("g" + java.lang.Long.toString(System.nanoTime(), 36), g, subjectName(k, g.mapNotNull { vectors[it] }), false, null, ex)
+            }
         }
         synchronized(entries) {
             groups.clear()
@@ -328,7 +370,7 @@ class FolderIdeas(private val app: VoiceNotesApp) {
         synchronized(entries) {
             for (g in groups) {
                 val keys = g.keys.filter { currentFolder(it) == null && it !in noNew && exists(it) }
-                if (keys.size >= 2) news += NewFolderIdea(g.id, keys, g.name)
+                if (keys.size >= 2) news += NewFolderIdea(g.id, keys, g.name, g.why, g.excerpts.filterKeys { it in keys })
             }
             // An item offered in a new folder doesn't also get an existing folder.
             val grouped = news.flatMap { it.keys }.toSet()
@@ -377,13 +419,26 @@ class FolderIdeas(private val app: VoiceNotesApp) {
             o.put("sig", groupSig)
             o.put("groups", JSONArray().apply {
                 groups.forEach { g ->
-                    put(JSONObject().put("id", g.id).put("keys", JSONArray(g.keys)).put("name", g.name ?: "").put("named", g.named))
+                    put(JSONObject().put("id", g.id).put("keys", JSONArray(g.keys)).put("name", g.name ?: "").put("named", g.named)
+                        .put("why", g.why ?: "")
+                        .put("excerpts", JSONObject().apply { g.excerpts.forEach { (key, c) -> put(key, chunkJson(c)) } }))
                 }
             })
             o.put("no", JSONArray(noNew.toList()))
         }
         write(newFile, o)
     }
+
+    private fun chunkJson(c: Chunk) = JSONObject()
+        .put("text", c.text).put("part", c.part.name).put("startMs", c.startMs).put("block", c.block).put("page", c.page)
+        .put("section", c.section ?: "")
+
+    private fun chunkFrom(o: JSONObject) = Chunk(
+        o.optString("text"),
+        runCatching { ChunkPart.valueOf(o.optString("part")) }.getOrDefault(ChunkPart.TEXT),
+        o.optLong("startMs", -1), o.optInt("block", -1), o.optInt("page", 0),
+        o.optString("section").ifBlank { null },
+    )
 
     private fun write(f: File, o: JSONObject) {
         runCatching {

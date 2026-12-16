@@ -523,9 +523,10 @@ class JobManager(private val context: Context) {
             for (g in todo) {
                 if (cancelCurrent) throw CancelledException()
                 val taken = ideas.folderNames()
-                val out = llama.generate(FolderNaming.SYSTEM, FolderNaming.prompt(g.items, taken), 24, 0.2f, { _, _ -> }, { })
+                val out = llama.generate(FolderNaming.SYSTEM, FolderNaming.prompt(g.items, taken), 80, 0.2f, { _, _ -> }, { })
                     ?: throw CancelledException()
-                ideas.setGroupName(g.id, FolderNaming.tidy(out, taken))
+                val (name, why) = FolderNaming.parse(out, taken)
+                ideas.setGroupName(g.id, name, why)
                 done += g.id
             }
         } catch (c: CancelledException) {

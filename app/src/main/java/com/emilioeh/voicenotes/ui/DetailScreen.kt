@@ -145,6 +145,11 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
     val people = remember(id, version) { NoteItems.people(store, id) }
     var renamingPerson by remember { mutableStateOf<Int?>(null) }
     var menu by remember { mutableStateOf(false) }
+    // A suggested new folder this recording is part of: a dot on the menu, and the idea in a sheet.
+    val newFolders by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
+    val newFolderIdea = newFolders.firstOrNull { "rec:$id" in it.keys }
+    var ideaSheet by remember { mutableStateOf(false) }
+    if (ideaSheet && newFolderIdea != null) NewFolderIdeasSheet(vm, listOf(newFolderIdea), onDismiss = { ideaSheet = false })
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
@@ -171,8 +176,16 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
                 navigationIcon = { BackButton { vm.back() } },
                 actions = {
                     Box {
-                        OverflowButton { menu = true }
+                        OverflowButton(dot = newFolderIdea != null) { menu = true }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (newFolderIdea != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Folder idea: ${newFolderIdea.name ?: "new folder"}") },
+                                    trailingIcon = { IdeaDot() },
+                                    onClick = { menu = false; ideaSheet = true },
+                                    modifier = Modifier.testTag("menu-folder-idea"),
+                                )
+                            }
                             DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                             DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
                             if (transcript != null) {

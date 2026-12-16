@@ -179,4 +179,30 @@ object FolderMatch {
         }
         return out.sortedByDescending { it.size }.map { g -> g.map { items[it].first } }
     }
+
+    /**
+     * Which row of [item] is most like the [others] (for each row, its best match in each other item,
+     * averaged): the passage to show as the reason the item belongs with them.
+     */
+    fun closestRow(item: Vectors, others: List<Vectors>): Int {
+        if (item.rows == 0 || others.isEmpty()) return 0
+        val d = item.dim
+        var best = 0
+        var bestScore = -2f
+        for (r in 0 until item.rows) {
+            var sum = 0f
+            for (o in others) {
+                if (o.dim != d) continue
+                var m = -1f
+                for (j in 0 until o.rows) {
+                    var dot = 0f
+                    for (k in 0 until d) dot += item.v[r * d + k] * o.v[j * d + k]
+                    if (dot > m) m = dot
+                }
+                sum += m
+            }
+            if (sum > bestScore) { bestScore = sum; best = r }
+        }
+        return best
+    }
 }

@@ -267,14 +267,17 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
      * through it, read now and kept in knowledge/samples, so a new item gets a folder idea before the
      * charger-time indexing reaches it. Null when it has no text.
      */
-    suspend fun vectorsOf(s: Source): Vectors? = withContext(Dispatchers.Default) {
+    suspend fun vectorsOf(s: Source): Vectors? = passagesOf(s)?.second
+
+    /** Like [vectorsOf], with the passage each row stands for. */
+    suspend fun passagesOf(s: Source): Pair<List<Chunk>, Vectors>? = withContext(Dispatchers.Default) {
         ensureLoaded()
-        items[s.key]?.takeIf { isCurrent(s) && it.chunks.isNotEmpty() }?.let { return@withContext Vectors(it.chunks.size, it.dim, it.vectors) }
+        items[s.key]?.takeIf { isCurrent(s) && it.chunks.isNotEmpty() }?.let { return@withContext it.chunks to Vectors(it.chunks.size, it.dim, it.vectors) }
         if (!modelReady) return@withContext null
         val f = File(sampleDir, s.key.replace(':', '-') + ".idx")
         val kept = samples[s.key] ?: ItemIndex.read(f)?.also { samples[s.key] = it }
         if (kept != null && kept.stamp == s.stamp && kept.model == ModelCatalog.SEARCH_ID) {
-            return@withContext if (kept.chunks.isEmpty()) null else Vectors(kept.chunks.size, kept.dim, kept.vectors)
+            return@withContext if (kept.chunks.isEmpty()) null else kept.chunks to Vectors(kept.chunks.size, kept.dim, kept.vectors)
         }
         val all = s.chunks()
         val n = minOf(all.size, FolderMatch.SAMPLE)
@@ -286,7 +289,7 @@ class KnowledgeIndex(private val app: VoiceNotesApp) {
         val idx = ItemIndex(s.key, s.stamp, ModelCatalog.SEARCH_ID, pick, flat, dim)
         runCatching { idx.write(f) }
         samples[s.key] = idx
-        if (pick.isEmpty()) null else Vectors(pick.size, dim, flat)
+        if (pick.isEmpty()) null else pick to Vectors(pick.size, dim, flat)
     }
 
     /** The meaning of a short phrase such as a folder name, as a search question. */

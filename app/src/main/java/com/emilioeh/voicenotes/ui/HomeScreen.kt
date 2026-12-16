@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -116,6 +117,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
 
     val ideas by vm.core.folderIdeas.ideas.collectAsStateWithLifecycle()
     val newFolders by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
+    var folderIdeas by remember { mutableStateOf(false) }
     // The folder an item on Home seems to belong in, by its full path; only on Home and not while searching.
     val ideaName: (String) -> String? = { k ->
         ideas[k]?.takeIf { folderId == null }?.folderId?.let { fid -> folders.firstOrNull { it.id == fid }?.let { vm.core.folders.path(fid).joinToString(" › ") { f -> f.name } } }
@@ -125,6 +127,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     val query = queries[key] ?: ListQuery()
     val folder = folders.firstOrNull { it.id == folderId }
     val isHome = folderId == null
+    // New folder ideas show behind a dot on New folder, on Home only.
+    val ideasDot = isHome && newFolders.isNotEmpty()
 
     val listItems by produceState<List<ListItem>?>(null, recordings, version, folders, query, folderId) {
         value = withContext(Dispatchers.Default) { Library.items(store, recordings, folders, folderId, query) }
@@ -241,7 +245,8 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 FolderCrumb(
                     path = remember(folders, folderId) { vm.core.folders.path(folderId) },
                     onOpen = { vm.openFolder(it) },
-                    onNewFolder = { newFolder = true },
+                    onNewFolder = { if (ideasDot) folderIdeas = true else newFolder = true },
+                    dot = ideasDot,
                 )
             }
             item(key = "search") {
@@ -264,22 +269,16 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
             }
 
-            // Items on Home that go together but fit no folder, offered as a new folder.
-            if (isHome && !query.narrowed) {
-                items(newFolders.take(2), key = { "nf-" + it.id }) { idea ->
-                    NewFolderCard(vm, idea, titleOf = { k ->
-                        val id = k.substringAfter(':')
-                        if (k.startsWith("rec:")) recordings.firstOrNull { it.id == id }?.title else toListen.firstOrNull { it.id == id }?.title
-                    })
-                }
-            }
-
             val showFolders = !query.narrowed
             val ids = folders.map { it.id }.toSet()
             // The folders at this level: on home, those not inside another; in a folder, the ones inside it.
             val here = folders.filter { if (isHome) it.parentId == null || it.parentId !in ids else it.parentId == folderId }
             if (showFolders && here.isNotEmpty()) {
-                item(key = "folders-head") { SectionHead(if (isHome) "Folders" else "Folders inside", action = "New folder") { newFolder = true } }
+                item(key = "folders-head") {
+                    SectionHead(if (isHome) "Folders" else "Folders inside", action = "New folder", dot = ideasDot) {
+                        if (ideasDot) folderIdeas = true else newFolder = true
+                    }
+                }
                 items(here, key = { "f-" + it.id }) { f ->
                     val count = recordings.count { it.folderId == f.id } + toListen.count { it.folderId == f.id } + folders.count { it.parentId == f.id }
                     FolderRow(f, count = count) { vm.openFolder(f.id) }
@@ -393,6 +392,12 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
     }
     if (pasteText) {
         PasteTextDialog(onDismiss = { pasteText = false }) { text, title -> pasteText = false; vm.importText(text, title, folderId) }
+    }
+    if (folderIdeas) {
+        NewFolderIdeasSheet(
+            vm, newFolders, onDismiss = { folderIdeas = false },
+            onEmptyFolder = { folderIdeas = false; newFolder = true },
+        )
     }
     if (newFolder) {
         NameDialog(title = "New folder", initial = "", confirm = "Create", onDismiss = { newFolder = false }) { name ->
@@ -530,10 +535,13 @@ private fun opposite(f: ListFilter): Set<ListFilter> = when (f) {
 }
 
 @Composable
-private fun SectionHead(text: String, action: String? = null, onAction: () -> Unit = {}) {
+private fun SectionHead(text: String, action: String? = null, dot: Boolean = false, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-        if (action != null) TextButton(onClick = onAction) { Text(action) }
+        if (action != null) TextButton(onClick = onAction) {
+            Text(action)
+            if (dot) { Spacer(Modifier.width(6.dp)); IdeaDot() }
+        }
     }
 }
 
@@ -585,7 +593,7 @@ private fun ReadRow(
  * here. On home it's the Home step alone.
  */
 @Composable
-private fun FolderCrumb(path: List<Folder>, onOpen: (String?) -> Unit, onNewFolder: () -> Unit) {
+private fun FolderCrumb(path: List<Folder>, onOpen: (String?) -> Unit, onNewFolder: () -> Unit, dot: Boolean = false) {
     val look = LocalLook.current
     val scroll = rememberScrollState()
     LaunchedEffect(path.size) { scroll.scrollTo(scroll.maxValue) }
@@ -620,7 +628,11 @@ private fun FolderCrumb(path: List<Folder>, onOpen: (String?) -> Unit, onNewFold
             }
         }
         TextButton(onClick = onNewFolder, modifier = Modifier.testTag("new-folder")) {
-            IconRes(R.drawable.ic_folder, null, Modifier.size(18.dp))
+            // A dot on the folder icon when the app has folder ideas.
+            Box {
+                IconRes(R.drawable.ic_folder, null, Modifier.size(18.dp))
+                if (dot) IdeaDot(Modifier.align(Alignment.TopEnd).offset(x = 3.dp, y = (-3).dp))
+            }
             Spacer(Modifier.width(6.dp))
             Text("New folder")
         }

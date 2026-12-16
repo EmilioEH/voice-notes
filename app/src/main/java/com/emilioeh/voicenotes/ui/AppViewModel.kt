@@ -110,15 +110,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** No to the suggested folder: it isn't suggested for this item again. */
     fun declineIdea(key: String) = core.folderIdeas.decline(key)
 
-    /** Makes the suggested new folder, named [name], and moves its items into it, with Undo. */
-    fun acceptNewFolder(idea: com.emilioeh.voicenotes.data.NewFolderIdea, name: String) {
+    /** Makes the suggested new folder, named [name], and moves the ticked items ([keys]) into it, with Undo. */
+    fun acceptNewFolder(idea: com.emilioeh.voicenotes.data.NewFolderIdea, name: String, keys: List<String> = idea.keys) {
         val clean = name.trim().ifBlank { return }
+        if (keys.isEmpty()) return
         val folderId = createFolder(clean)
-        idea.keys.forEach { setItemFolder(it, folderId) }
-        core.folderIdeas.madeNewFolder(idea.id)
-        val n = idea.keys.size
+        keys.forEach { setItemFolder(it, folderId) }
+        core.folderIdeas.madeNewFolder(idea.id, leftOut = idea.keys - keys.toSet())
+        val n = keys.size
         _undoSnack.tryEmit(UndoSnack("Made folder $clean with $n item${if (n == 1) "" else "s"}") {
-            idea.keys.forEach { setItemFolder(it, null) }
+            keys.forEach { setItemFolder(it, null) }
             core.folders.delete(folderId)
             core.folderIdeas.reshow()
         })
