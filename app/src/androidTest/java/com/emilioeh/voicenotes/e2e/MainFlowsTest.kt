@@ -244,7 +244,7 @@ class MainFlowsTest {
 
         // Filter by person.
         compose.onNodeWithTag("person-Ana").performClick()
-        waitText("1 thing to do from your recordings.")
+        waitText("1 thing for Ana.")
         assertTrue(seen(TODO_1)); assertTrue(!seen(TODO_2))
         shot("03c-todos-ana")
         compose.onNodeWithText("All").performClick()

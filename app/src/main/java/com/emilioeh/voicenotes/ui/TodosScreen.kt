@@ -140,6 +140,10 @@ fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                             data == null -> " "
                             rows.isEmpty() -> "When someone in a recording says they'll do something, it shows up here."
                             allOpen.isEmpty() -> "All done. Nothing is left from your recordings."
+                            chosen != null -> {
+                                val name = names.first { it.first == chosen }.second
+                                if (open.size == 1) "1 thing for $name." else "${open.size} things for $name."
+                            }
                             else -> buildString {
                                 append(if (allOpen.size == 1) "1 thing to do" else "${allOpen.size} things to do")
                                 append(" from your recordings")
