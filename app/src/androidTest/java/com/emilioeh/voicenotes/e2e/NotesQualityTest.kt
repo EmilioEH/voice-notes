@@ -138,7 +138,7 @@ class NotesQualityTest {
             if (NotesFormat.kind(summary) != NotesFormat.CASUAL) problems += "${rec.title}: kind ${NotesFormat.kind(summary)}, not casual"
             if (decisions.isNotEmpty()) problems += "${rec.title}: decisions ${decisions.map { it.text }}"
             if (todos.isNotEmpty()) problems += "${rec.title}: to-dos ${todos.map { it.text }}"
-            if (words !in 5..80) problems += "${rec.title}: overview is $words words"
+            if (words !in 5..50) problems += "${rec.title}: overview is $words words"
             if (points.size > 6) problems += "${rec.title}: ${points.size} key points"
             if (points.any { it.text.contains('|') }) problems += "${rec.title}: line numbers left in a key point"
         }
@@ -154,7 +154,7 @@ class NotesQualityTest {
         val day = DayRecap.load(app.store, emptyList(), today, today)
         log("recap:\n$written\nyou: ${day.you}\nlearned: ${day.notes.map { n -> n.recording.title to n.learned.map { it.text } }}")
         if (written.contains('|')) problems += "recap: line numbers in In short"
-        if (written.split(Regex("(?<=[.!?])\\s+")).count { it.isNotBlank() } > 3) problems += "recap: In short is longer than a few lines"
+        if (written.split(Regex("\\s+")).count { it.isNotBlank() } > 40) problems += "recap: In short is longer than a line or two"
         if (day.notes.any { it.learned.size > 3 }) problems += "recap: more than 3 learned from one recording"
         if (day.notes.any { n -> n.todos.isNotEmpty() }) problems += "recap: follow-ups on an everyday day"
 

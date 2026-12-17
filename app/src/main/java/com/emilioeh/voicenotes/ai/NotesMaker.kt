@@ -83,9 +83,6 @@ class NotesMaker(
             // in the room left after the transcript part.
             val room = ctx - sysTokens - engine.countTokens(prefix) - 120
 
-            val overviewRaw = ask(0, "Reading the transcript", overviewAsk(n), 260, temperature)
-            overviews += NotesFormat.overview(overviewRaw)
-
             // What kind of recording it is, from the first part: a walk or play with a child is not a
             // meeting, and treating it like one turns "I'll grab the leaves for you" into a to-do.
             if (i == 0) {
@@ -94,6 +91,9 @@ class NotesMaker(
                 trace.append("kind: ").append(kindRaw.trim()).append(" -> ").append(kind).append('\n')
             }
             val casual = kind == NotesFormat.CASUAL
+
+            val overviewRaw = ask(0, "Reading the transcript", if (casual) CASUAL_OVERVIEW else overviewAsk(n), 260, temperature)
+            overviews += NotesFormat.overview(overviewRaw)
 
             // In a casual recording, what the person recording says to the recorder itself is often the
             // part worth keeping. It gets its own short list.
@@ -161,7 +161,15 @@ class NotesMaker(
         }
 
         var overview = overviews.first()
-        var keyPoints = NotesFormat.withoutRepeats(points, { it.first })
+        // A story told to the recorder belongs under "Said to yourself", so a key point that repeats one
+        // (same moment, same words) is left out there.
+        val saidToSelf = NotesFormat.withoutRepeats(asides, { it.first }).take(3)
+        val pointsLeft = points.filterNot { (text, from) ->
+            saidToSelf.any { (aside, at) ->
+                from.any { s -> at.any { it.atMs == s.atMs } } && NotesFormat.sameItem(text, aside, 1, 1)
+            }
+        }
+        var keyPoints = NotesFormat.withoutRepeats(pointsLeft, { it.first })
         if (n > 1) {
             onPhase("Putting it all together", 0.97f)
             overview = combine(
@@ -176,7 +184,7 @@ class NotesMaker(
         return Result(
             overview = overview,
             keyPoints = keyPoints,
-            asides = NotesFormat.withoutRepeats(asides, { it.first }),
+            asides = saidToSelf,
             kind = kind,
             decisions = NotesFormat.withoutRepeats(decisions, { it.first.what }, { it.first.line }),
             todos = NotesFormat.withoutRepeats(todos, { it.first.what }, { it.first.line }),
@@ -321,13 +329,19 @@ class NotesMaker(
             "casual - everyday time with family or friends, like a walk, a meal, a game or playing with a child\n" +
             "Answer with the one word only."
 
-        const val ASIDES_ASK = "In between talking with the others, did the person recording talk to the recorder " +
-            "itself, like a voice memo, for example saying what they're doing, a thought about work or their day, " +
-            "or a story told to no one there? List what they said that way as 1 to 4 short points in plain words, " +
-            "each one about one thing, with a bar and the numbers of the lines. For example:\n" +
+        const val ASIDES_ASK = "Did the person recording stop talking with the others and speak to the recorder " +
+            "itself, like a voice memo? For example a thought about their work or their day, or a story told to " +
+            "no one there. List only that, as 1 to 3 short points in plain words, each one about one thing, with a " +
+            "bar and the numbers of the lines. For example:\n" +
             "- Annoyed that the car's warning light came back on | 12, 13\n" +
-            "Leave out everything said to the others there. Don't mix two stories into one point. " +
+            "Leave out everything said to the others there: explaining something to a child, jokes, games, " +
+            "pretend play and answers to their questions. Don't mix two stories into one point. " +
             "If there's nothing like that, reply exactly: None."
+
+        const val CASUAL_OVERVIEW = "This is everyday time together, not a meeting. In one or two short sentences, " +
+            "say plainly what they did, like 'Ava and her dad looked for bugs in the yard and played a pretend " +
+            "game.' Say only what happened; don't guess at meanings or add anything that wasn't said. Plain " +
+            "text, no heading, no list."
 
         const val CASUAL_POINTS = "List 2 to 5 key points of this recording: what was done and talked about, in " +
             "plain words. After each point write a bar and the numbers of the lines where it comes up. For " +

@@ -718,7 +718,7 @@ class JobManager(private val context: Context) {
             { _, _ -> },
             { t -> live.append(t); update(JobProgress(job, "Writing the daily recap", null, live.toString())) },
         ) ?: throw CancelledException()
-        val text = com.emilioeh.voicenotes.data.DayRecap.tidy(Summarizer.cleanOutput(out))
+        val text = com.emilioeh.voicenotes.data.DayRecap.tidy(Summarizer.cleanOutput(out), if (com.emilioeh.voicenotes.data.DayRecap.allEveryday(withNotes)) 2 else 5)
         if (text.isBlank()) return
         app.recaps.save(day, com.emilioeh.voicenotes.data.WrittenRecap(text, stamp, System.currentTimeMillis(), model.name))
     }

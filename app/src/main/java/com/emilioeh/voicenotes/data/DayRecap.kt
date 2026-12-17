@@ -144,6 +144,7 @@ object DayRecap {
      * Each recording's part is cut to [perNote] characters so a busy day still fits.
      */
     fun prompt(notes: List<NoteDay>, heard: List<Heard>, perNote: Int = 1400, you: String? = null): String = buildString {
+        val everyday = allEveryday(notes)
         append("Here are the notes from the recordings made today, in the order they were made.\n")
         if (you != null) append("The person who made them is $you; call them 'you'.\n")
         append('\n')
@@ -155,7 +156,7 @@ object DayRecap {
                 val names = n.people.map { it.name }.filterNot { it.startsWith("Speaker ") || it == you }
                 if (names.isNotEmpty()) append("With: ").append(names.joinToString(", ")).append('\n')
                 append("Overview: ").append(n.overview!!.replace('\n', ' ')).append('\n')
-                if (n.asides.isNotEmpty()) append("Said to themselves:\n").append(n.asides.take(4).joinToString("\n") { "- " + it.text }).append('\n')
+                if (!everyday && n.asides.isNotEmpty()) append("Said to themselves:\n").append(n.asides.take(4).joinToString("\n") { "- " + it.text }).append('\n')
                 if (!n.casual && n.keyPoints.isNotEmpty()) append("Key points:\n").append(n.keyPoints.take(6).joinToString("\n") { "- " + it.text }).append('\n')
                 if (n.decisions.isNotEmpty()) append("Decided:\n").append(n.decisions.take(5).joinToString("\n") { "- " + (it.who?.let { w -> "$w: " } ?: "") + it.text }).append('\n')
                 if (n.todos.isNotEmpty()) append("To-dos:\n").append(n.todos.take(6).joinToString("\n") { "- " + (it.item.who?.let { w -> "$w: " } ?: "") + it.item.text }).append('\n')
@@ -167,10 +168,11 @@ object DayRecap {
             append("Also listened to: ").append(heard.take(5).joinToString("; ") { it.read.title }).append("\n\n")
         }
         append(
-            if (notes.filter { it.hasNotes }.all { it.casual })
-                "Write a recap of the day in 1 or 2 short sentences, like a note to self. It was everyday time " +
-                    "with family or friends: say that plainly, with what they did, and add anything said to " +
-                    "themselves worth keeping. Don't list who said what. Plain text, no heading, no list, no greeting."
+            if (everyday)
+                "Write one short sentence, at most 20 words, about the day, like a note to self: it was everyday " +
+                    "time with family or friends, and what they did, like 'An easy day with Ava: a walk and a " +
+                    "pretend game.' Keep each recording's activity apart and don't retell stories. Plain text, no " +
+                    "heading, no list, no greeting."
             else
                 "Write a recap of the day in 2 to 4 short sentences, like a note to self: what it was mostly about, " +
                     "anything settled, and what still needs doing. Name people the way the notes do. " +
@@ -178,14 +180,17 @@ object DayRecap {
         )
     }
 
-    /** The model's answer tidied: no heading, no quotes, no list marks, at most about 4 sentences. */
-    fun tidy(raw: String): String {
+    /** True when every recording with notes that day was everyday time, like a walk or play. */
+    fun allEveryday(notes: List<NoteDay>): Boolean = notes.filter { it.hasNotes }.let { it.isNotEmpty() && it.all { n -> n.casual } }
+
+    /** The model's answer tidied: no heading, no quotes, no list marks, at most [max] sentences. */
+    fun tidy(raw: String, max: Int = 5): String {
         val t = raw.lines().map { it.trim().trim('"', '“', '”').trim().removePrefix("-").removePrefix("*").trim() }
             .filterNot { it.isEmpty() || it.startsWith("#") || it.lowercase().startsWith("recap") && it.endsWith(":") }
             .joinToString(" ")
             .replace("**", "").trim().trim('"').trim()
         val sentences = Regex("""[^.!?]+[.!?]+""").findAll(t).map { it.value.trim() }.toList()
-        return if (sentences.size > 5) sentences.take(5).joinToString(" ") else t
+        return if (sentences.size > max) sentences.take(max).joinToString(" ") else t
     }
 
     /** Changes whenever the notes the paragraph is written from change. */
