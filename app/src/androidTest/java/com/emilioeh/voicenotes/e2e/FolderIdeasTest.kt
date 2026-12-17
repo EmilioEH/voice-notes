@@ -146,7 +146,7 @@ class FolderIdeasTest {
         val left = listOf(naps, tips).first { app.reads.get(it.id)?.folderId == null }
         compose.waitUntil(10_000) { idea("read:${left.id}") != null }
         compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("idea-no"))
-        compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).onFirst().performClick()
+        compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(10_000) { idea("read:${left.id}") == null }
         runBlocking { app.folderIdeas.refresh() }
         assertNull("No is remembered", idea("read:${left.id}"))
