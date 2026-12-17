@@ -1,5 +1,6 @@
 package com.emilioeh.voicenotes.ui
 
+import kotlinx.coroutines.flow.collectLatest
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,7 +28,8 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
         vm.snack.collect { snackbar.showSnackbar(it) }
     }
     LaunchedEffect(Unit) {
-        vm.undoSnack.collect { s ->
+        // A newer message replaces the one showing, so Undo always undoes the last thing done.
+        vm.undoSnack.collectLatest { s ->
             val r = snackbar.showSnackbar(s.text, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) s.undo()
         }
