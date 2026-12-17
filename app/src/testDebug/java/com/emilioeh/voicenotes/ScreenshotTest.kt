@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -153,7 +154,13 @@ class ScreenshotTest {
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use {
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-todos").performClick()
-            compose.mainClock.advanceTimeBy(1_500)
+            // The list is worked out off the main thread, so step the paused clock until it shows.
+            repeat(40) {
+                if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) return@repeat
+                Thread.sleep(50)
+                compose.mainClock.advanceTimeBy(100)
+            }
+            compose.mainClock.advanceTimeBy(1_000)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
             compose.onNodeWithText("Next 7 days").assertExists()
             compose.onNodeWithText("Send the beta build to the testers").assertExists()
