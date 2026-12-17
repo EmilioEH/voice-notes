@@ -167,6 +167,8 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
     val transcribing = jobsHere.any { it is Job.Transcribe || it is Job.Speakers }
     fun making(t: OutputType) = jobsHere.any { it is Job.Generate && it.type == t }
     val seek: (Long) -> Unit = { seekTo.value = it }
+    // Opened from a to-do's source line: play from that moment.
+    LaunchedEffect(jump) { if (jump?.play == true && jump.atMs >= 0) seekTo.value = jump.atMs }
 
     Scaffold(
         topBar = {

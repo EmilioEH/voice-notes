@@ -18,6 +18,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.RemoteViews
@@ -67,7 +68,8 @@ private fun seedMeeting(app: VoiceNotesApp): Recording {
     store.saveOutput(rec.id, OutputType.DECISIONS, "- Speaker 2: Ship the beta on Friday")
     store.saveOutput(
         rec.id, OutputType.TODOS,
-        "- [ ] Send the beta build to the testers (who: Ana; by: tomorrow)\n  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.",
+        "- [ ] Send the beta build to the testers (who: Ana; by: tomorrow)\n  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.\n" +
+            "- [ ] Book the room for the launch party (who: Speaker 2)\n  > 0:04 Speaker 2: I think we can ship the beta on Friday.",
     )
     return store.get(rec.id)!!
 }
@@ -144,6 +146,23 @@ class ScreenshotTest {
 
     @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() = folderScreen("folders-home-cover-light", inside = false)
     @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() = folderScreen("folders-inside-cover-dark", inside = true)
+
+    /** The to-dos page, opened with the switch on Home. */
+    private fun todosScreen(name: String) {
+        seedMeeting(app)
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use {
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithTag("switch-todos").performClick()
+            compose.mainClock.advanceTimeBy(1_500)
+            compose.onRoot().captureRoboImage("$OUT/$name.png")
+            compose.onNodeWithText("Next 7 days").assertExists()
+            compose.onNodeWithText("Send the beta build to the testers").assertExists()
+        }
+    }
+
+    @Test @Config(qualifiers = "$COVER-notnight") fun todosCoverLight() = todosScreen("todos-cover-light")
+    @Test @Config(qualifiers = "$COVER-night") fun todosCoverDark() = todosScreen("todos-cover-dark")
+    @Test @Config(qualifiers = "$UNFOLDED-notnight") fun todosUnfoldedLight() = todosScreen("todos-unfolded-light")
 
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
         val rec = seedMeeting(app)

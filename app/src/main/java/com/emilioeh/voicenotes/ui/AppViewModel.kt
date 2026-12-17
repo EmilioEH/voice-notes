@@ -23,7 +23,8 @@ import kotlinx.coroutines.withContext
 
 sealed class Screen {
     data object Home : Screen()
-    data object Loops : Screen()
+    /** The to-dos page: every to-do from every note, beside Home (Notes). */
+    data object Todos : Screen()
     data object Recorder : Screen()
     /** A note; [jump] opens it at a passage a search found. */
     data class Detail(val id: String, val jump: Jump? = null) : Screen()
@@ -43,9 +44,9 @@ sealed class Screen {
 /**
  * Where to open a note or a page so a search result lands on its passage: [atMs] in a transcript,
  * a notes [section] ("Decisions"), or a reading's first paragraph [block]. [text] is the passage,
- * used to mark the lines it covers.
+ * used to mark the lines it covers. [play] starts the recording there (a to-do's source line).
  */
-data class Jump(val atMs: Long = -1, val section: String? = null, val block: Int = -1, val text: String = "")
+data class Jump(val atMs: Long = -1, val section: String? = null, val block: Int = -1, val text: String = "", val play: Boolean = false)
 
 /** The test search screen's last search, kept while a result is open so Back returns to it. */
 data class SearchMemory(
@@ -82,6 +83,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     class UndoSnack(val text: String, val undo: () -> Unit)
     private val _undoSnack = MutableSharedFlow<UndoSnack>(extraBufferCapacity = 4)
     val undoSnack: SharedFlow<UndoSnack> = _undoSnack.asSharedFlow()
+
+    // ---- to-dos ----
+
+    /** Ticks a to-do off (or back on) in its note. Ticking off offers Undo. */
+    fun tickTodo(recordingId: String, key: String, done: Boolean) {
+        core.store.setTick(recordingId, key, done)
+        if (done) _undoSnack.tryEmit(UndoSnack("Marked done") { core.store.setTick(recordingId, key, false) })
+    }
+
+    /** From the to-dos page back to Notes (Home). */
+    fun showNotes() {
+        val s = _stack.value
+        if (s.size >= 2 && s[s.size - 2] == Screen.Home && s.last() == Screen.Todos) back()
+        else _stack.value = listOf(Screen.Home)
+    }
 
     // ---- folder suggestions ----
 

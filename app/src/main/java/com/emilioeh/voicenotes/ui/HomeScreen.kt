@@ -138,7 +138,7 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
         val list = listItems ?: return@produceState
         value = withContext(Dispatchers.Default) { list.associate { it.recording.id to NoteItems.people(store, it.recording.id) } }
     }
-    // What's still owed across every note.
+    // How many to-dos are still open across every note, for the To-dos switch.
     val openLoops by produceState<List<Loop>>(emptyList(), recordings, version) {
         value = withContext(Dispatchers.Default) { NoteItems.loops(store).filter { it.doneAt == null } }
     }
@@ -241,6 +241,12 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     SetupCard(hasWhisper, hasLlm) { tab -> vm.navigate(Screen.Models(tab)) }
                 }
             }
+            if (isHome) {
+                // Notes and To-dos are two pages; this switch moves between them.
+                item(key = "page-switch") {
+                    PageSwitch(onTodos = false, todoCount = openLoops.size, onNotes = {}, onTodosClick = { vm.navigate(Screen.Todos) })
+                }
+            }
             item(key = "crumb") {
                 FolderCrumb(
                     path = remember(folders, folderId) { vm.core.folders.path(folderId) },
@@ -256,17 +262,6 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                     focus = focus,
                     onChange = { vm.setQuery(key, it) },
                 )
-            }
-
-            if (isHome && !query.narrowed && openLoops.isNotEmpty()) {
-                item(key = "loops") {
-                    OpenLoopsCard(
-                        loops = openLoops,
-                        onOpenAll = { vm.navigate(Screen.Loops) },
-                        onOpenNote = { vm.navigate(Screen.Detail(it)) },
-                        onTick = { l -> store.setTick(l.recording.id, l.item.key, true) },
-                    )
-                }
             }
 
             val showFolders = !query.narrowed

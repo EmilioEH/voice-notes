@@ -47,7 +47,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
         GlowBackdrop(look.orbs, energy = { 0f })
         when (val screen = stack.last()) {
             Screen.Home -> HomeScreen(vm, host, actions)
-            Screen.Loops -> LoopsScreen(vm, host)
+            Screen.Todos -> TodosScreen(vm, host, actions)
             is Screen.FolderView -> FolderScreen(vm, screen.id, host, actions)
             Screen.Storage -> StorageScreen(vm, host, actions)
             Screen.Recorder -> RecorderScreen(vm, host)

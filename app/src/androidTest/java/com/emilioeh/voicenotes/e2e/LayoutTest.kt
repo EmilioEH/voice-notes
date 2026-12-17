@@ -177,11 +177,11 @@ class LayoutTest {
             E2e.device.pressBack()
             waitText("Vox Motif")
         }
-        // Still to do.
+        // To-dos page.
         runCatching {
-            compose.onNodeWithText("See all").performClick()
+            compose.onNodeWithTag("switch-todos").performClick()
             Thread.sleep(1_000); compose.waitForIdle()
-            shot("11-$n-c-still-to-do")
+            shot("11-$n-c-todos")
             E2e.device.pressBack()
             waitText("Vox Motif")
         }

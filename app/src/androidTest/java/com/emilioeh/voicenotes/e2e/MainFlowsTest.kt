@@ -92,7 +92,7 @@ class MainFlowsTest {
     private fun waitDesc(desc: String, timeoutMs: Long = 10_000) =
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().isNotEmpty() }
 
-    // The row shows "11:41 PM · 0:30"; a to-do on the Still to do card shows only the title.
+    // The row shows "11:41 PM · 0:30".
     /** Opens the seeded note from the home list once its row is clear of the floating Record button, which would take the tap. */
     private fun openMeeting() {
         val row = hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)
@@ -224,41 +224,69 @@ class MainFlowsTest {
         assertTrue("Problems: $problems", problems.isEmpty())
     }
 
-    /** Still to do across notes: the home card, the full list, ticking off, and the tick in the note. */
-    @Test fun t03_stillToDo_andCheckboxes() {
+    /**
+     * The to-dos page: the Notes | To-dos switch, groups by when, the person filter, ticking off with
+     * Undo, the tick in the note, and a source line that opens the note and plays from there.
+     */
+    @Test fun t03_todosPage_andCheckboxes() {
         grantAll(); E2e.clearAll()
         val rec = E2e.seedMeeting()
         launch()
-        waitText("Still to do")
-        shot("03a-home-with-still-to-do")
-        compose.onNodeWithText("See all").performClick()
-        waitText("2 things are still open from your notes.")
-        shot("03b-still-to-do")
+        waitText("To-dos")
+        shot("03a-home-with-switch")
+        compose.onNodeWithTag("switch-todos").performClick()
+        waitText("2 things to do from your recordings.")
+        // "by tomorrow" lands in the next 7 days; the other has no time.
+        assertTrue("Next 7 days group", seen("Next 7 days"))
+        assertTrue("No date set group", seen("No date set"))
+        assertTrue("time chip", seen("by tomorrow", substring = true))
+        shot("03b-todos-page")
 
+        // Filter by person.
+        compose.onNodeWithTag("person-Ana").performClick()
+        waitText("1 thing to do from your recordings.")
+        assertTrue(seen(TODO_1)); assertTrue(!seen(TODO_2))
+        shot("03c-todos-ana")
+        compose.onNodeWithText("All").performClick()
+        waitText("2 things to do from your recordings.")
+
+        // Tick one off, with Undo.
         compose.onNodeWithText(TODO_1, useUnmergedTree = true).performClick()
-        waitText("1 thing is still open from your notes.")
+        waitText("1 thing to do from your recordings.")
         assertNotNull("Tick saved with the note", app.store.ticks(rec.id)[NoteItems.key(TODO_1)])
-        compose.onNodeWithText("Show done (1)").performClick()
-        waitText(TODO_1)
-        shot("03c-still-to-do-ticked")
+        waitText("Marked done")
+        compose.onNodeWithText("Undo").performClick()
+        waitText("2 things to do from your recordings.")
+        compose.onNodeWithText(TODO_1, useUnmergedTree = true).performClick()
+        waitText("1 thing to do from your recordings.")
+        compose.onNodeWithTag("toggle-done").performScrollTo().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText(TODO_1, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        shot("03d-todos-ticked")
+
+        // The source line opens the note there and plays.
+        compose.onNodeWithText("0:15", substring = true, useUnmergedTree = true).performScrollTo().performClick()
+        waitText("Overview")
+        compose.waitUntil(5_000) { isPlaying() }
+        shot("03e-note-from-todo")
 
         // The same tick shows in the note, and unticking there brings it back.
         E2e.device.pressBack()
+        waitText("1 thing to do from your recordings.")
+        compose.onNodeWithTag("switch-notes").performClick()
         waitText(MEETING_TITLE)
         openMeeting()
         waitText("To-dos")
         val boxes = compose.onAllNodes(isToggleable())
         boxes[0].performScrollTo().assertIsOn()
         boxes[1].assertIsOff()
-        shot("03d-note-ticked")
         boxes[0].performClick()
         compose.waitUntil(5_000) { app.store.ticks(rec.id).isEmpty() }
         boxes[0].assertIsOff()
 
         scenario?.close()
         launch()
-        compose.onNodeWithText("See all").performClick()
-        waitText("2 things are still open from your notes.")
+        compose.onNodeWithTag("switch-todos").performClick()
+        waitText("2 things to do from your recordings.")
     }
 
     /** Decisions with who, to-dos with by when, and naming a speaker once updates both. */
