@@ -26,6 +26,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,9 +75,12 @@ import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.util.Locale
+import java.time.format.DateTimeFormatter
 
 /** A to-do on the to-dos page: the to-do, its note, who it's on (as shown), and the day it's due. */
-private data class TodoRow(val loop: Loop, val who: String?, val whoKey: String?, val due: LocalDate?)
+/** One to-do on the page. [picked] is true when its day was set by hand, not worked out from what was said. */
+private data class TodoRow(val loop: Loop, val who: String?, val whoKey: String?, val due: LocalDate?, val picked: Boolean = false)
 
 /**
  * The to-dos page: every commitment from every note in one place, grouped by when it's due
@@ -87,15 +98,32 @@ fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
     val data by produceState<Pair<List<TodoRow>, Map<String, List<Person>>>?>(null, recordings, version) {
         value = withContext(Dispatchers.Default) {
             val loops = NoteItems.loops(store)
-            val people = loops.map { it.recording.id }.distinct().associateWith { NoteItems.people(store, it) }
+            val ids = loops.map { it.recording.id }.distinct()
+            val people = ids.associateWith { NoteItems.people(store, it) }
+            val picked = ids.associateWith { store.schedules(it) }
             loops.map { l ->
                 val who = NoteItems.displayWho(l.item.who, people[l.recording.id].orEmpty())
-                TodoRow(l, who, who?.trim()?.lowercase(), TodoTime.resolve(l.item.by, l.recording.createdAt))
+                val set = picked[l.recording.id]?.get(l.item.key)?.let { LocalDate.ofEpochDay(it) }
+                TodoRow(l, who, who?.trim()?.lowercase(), set ?: TodoTime.resolve(l.item.by, l.recording.createdAt), picked = set != null)
             } to people
         }
     }
     var person by rememberSaveable { mutableStateOf<String?>(null) }
     var showDone by rememberSaveable { mutableStateOf(false) }
+    // The to-do whose day is being picked, if any.
+    var scheduling by remember { mutableStateOf<TodoRow?>(null) }
+    scheduling?.let { r ->
+        ScheduleSheet(
+            todo = r.loop.item.text,
+            current = r.due.takeIf { r.picked },
+            today = today,
+            onDismiss = { scheduling = null },
+        ) { day ->
+            scheduling = null
+            val said = if (day == null) "Back to what was said" else "Scheduled for " + TodoTime.dayName(day, today)
+            vm.scheduleTodo(r.loop.recording.id, r.loop.item.key, day?.toEpochDay(), said)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -188,7 +216,7 @@ fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                             Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
                                 // Soonest first; for the same day, the newest note first.
                                 g.sortedWith(compareBy<TodoRow> { it.due ?: LocalDate.MAX }.thenByDescending { it.loop.recording.createdAt })
-                                    .forEach { r -> TodoRowView(vm, r, people, today, done = false) }
+                                    .forEach { r -> TodoRowView(vm, r, people, today, done = false) { scheduling = r } }
                             }
                         }
                     }
@@ -213,7 +241,14 @@ fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
 }
 
 @Composable
-private fun TodoRowView(vm: AppViewModel, r: TodoRow, people: Map<String, List<Person>>, today: LocalDate, done: Boolean) {
+private fun TodoRowView(
+    vm: AppViewModel,
+    r: TodoRow,
+    people: Map<String, List<Person>>,
+    today: LocalDate,
+    done: Boolean,
+    onSchedule: (() -> Unit)? = null,
+) {
     val rec = r.loop.recording
     val item = r.loop.item
     TodoLine(
@@ -221,7 +256,9 @@ private fun TodoRowView(vm: AppViewModel, r: TodoRow, people: Map<String, List<P
         people[rec.id].orEmpty(),
         done = done,
         note = rec.title,
-        byLabel = TodoTime.label(item.by, r.due, today),
+        byLabel = if (r.picked && r.due != null) "due " + TodoTime.dayName(r.due, today) else TodoTime.label(item.by, r.due, today),
+        onSchedule = if (done) null else onSchedule,
+        unscheduled = r.due == null,
         late = !done && TodoTime.group(r.due, today) == TodoTime.When.PAST_DUE,
         onNote = { vm.navigate(Screen.Detail(rec.id)) },
         onSource = { at -> vm.navigate(Screen.Detail(rec.id, Jump(atMs = at, text = item.said.orEmpty(), play = true))) },
@@ -310,6 +347,10 @@ fun TodoLine(
     onNote: (() -> Unit)? = null,
     /** When set, the line the to-do came from shows under it, and a tap plays the recording from there. */
     onSource: ((Long) -> Unit)? = null,
+    /** When set, a to-do with no day gets a calendar button, and a tap on the day chip changes the day. */
+    onSchedule: (() -> Unit)? = null,
+    /** True when the to-do has no day yet: shows the calendar button. */
+    unscheduled: Boolean = false,
     onTick: (Boolean) -> Unit,
 ) {
     val look = LocalLook.current
@@ -337,7 +378,10 @@ fun TodoLine(
             if (who != null || by != null || note != null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (who != null) PersonChip(who, speakerColor(NoteItems.speakerFor(item.who, people)), small = true)
-                    by?.let { if (late) LateChip(it) else FactChip(it) }
+                    by?.let {
+                        val tap = if (onSchedule != null) Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Change the day") { onSchedule() } else Modifier
+                        if (late) LateChip(it, tap) else FactChip(it, tap)
+                    }
                     note?.let { n ->
                         FactChip(
                             n,
@@ -361,12 +405,17 @@ fun TodoLine(
                 )
             }
         }
+        if (onSchedule != null && unscheduled && !done) {
+            IconButton(onClick = onSchedule, modifier = Modifier.padding(top = 2.dp).testTag("schedule")) {
+                Icon(Icons.Filled.DateRange, contentDescription = "Schedule", tint = if (look.dark) NightGlow.Lavender else Confetti.Violet)
+            }
+        }
     }
 }
 
 /** A time chip for a to-do whose day has passed. */
 @Composable
-private fun LateChip(text: String) {
+private fun LateChip(text: String, modifier: Modifier = Modifier) {
     val c = if (LocalLook.current.dark) NightGlow.Peach else Confetti.Coral
     Text(
         text,
@@ -374,6 +423,82 @@ private fun LateChip(text: String) {
         color = if (LocalLook.current.dark) c else Color(0xFFB93A1E),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.clip(CircleShape).background(c.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = modifier.clip(CircleShape).background(c.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp),
     )
+}
+
+/**
+ * Picks a day for a to-do: quick picks (Today, Tomorrow, This weekend, Next week), a calendar for any
+ * other day, and, when a day was picked before, a way back to what was said. Stays on the phone.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ScheduleSheet(
+    todo: String,
+    current: LocalDate?,
+    today: LocalDate,
+    onDismiss: () -> Unit,
+    onPick: (LocalDate?) -> Unit,
+) {
+    val look = LocalLook.current
+    val accent = if (look.dark) NightGlow.Lavender else Confetti.Violet
+    var calendar by remember { mutableStateOf(false) }
+    if (calendar) {
+        val utc = java.time.ZoneOffset.UTC
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = (current ?: today).atStartOfDay(utc).toInstant().toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { calendar = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val ms = state.selectedDateMillis
+                        calendar = false
+                        if (ms != null) onPick(java.time.Instant.ofEpochMilli(ms).atZone(utc).toLocalDate())
+                    },
+                    enabled = state.selectedDateMillis != null,
+                    modifier = Modifier.testTag("schedule-ok"),
+                ) { Text("Schedule") }
+            },
+            dismissButton = { TextButton(onClick = { calendar = false }) { Text("Cancel") } },
+        ) { DatePicker(state = state) }
+        return
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("schedule-sheet")) {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("When will you do it?", style = MaterialTheme.typography.titleLarge)
+            Text(todo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(4.dp))
+            TodoTime.quickPicks(today).forEach { (name, day) ->
+                val on = day == current
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                        .background(if (on) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                        .clickable(role = Role.Button) { onPick(day) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("pick-$name"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US).format(day), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                    .clickable(role = Role.Button) { calendar = true }
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .testTag("pick-calendar"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.DateRange, contentDescription = null, tint = accent)
+                Spacer(Modifier.width(12.dp))
+                Text("Pick a day on the calendar", style = MaterialTheme.typography.titleMedium)
+            }
+            if (current != null) {
+                TextButton(onClick = { onPick(null) }, modifier = Modifier.testTag("pick-clear")) { Text("Clear the day") }
+            }
+        }
+    }
 }

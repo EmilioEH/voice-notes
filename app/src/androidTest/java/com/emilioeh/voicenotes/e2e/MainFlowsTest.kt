@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -238,9 +239,35 @@ class MainFlowsTest {
         waitText("2 things to do from your recordings.")
         // "by tomorrow" lands in the next 7 days; the other has no time.
         assertTrue("Next 7 days group", seen("Next 7 days"))
-        assertTrue("No date set group", seen("No date set"))
+        assertTrue("Unscheduled group", seen("Unscheduled"))
         assertTrue("time chip", seen("by tomorrow", substring = true))
         shot("03b-todos-page")
+
+        // Schedule the unscheduled one from its calendar button: a quick pick, Undo, then the calendar.
+        compose.onNodeWithTag("schedule").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("schedule-sheet").fetchSemanticsNodes().isNotEmpty() }
+        shot("03b2-schedule-sheet")
+        compose.onNodeWithTag("pick-Tomorrow").performClick()
+        waitText("Scheduled for tomorrow")
+        compose.waitUntil(5_000) { !seen("Unscheduled") }
+        assertTrue("due chip", seen("due tomorrow"))
+        assertTrue("day kept with the note", app.store.schedules(rec.id).isNotEmpty())
+        compose.onNodeWithText("Undo").performClick()
+        waitText("Unscheduled")
+        compose.onNodeWithTag("schedule").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("pick-calendar").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("pick-calendar").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("schedule-ok").fetchSemanticsNodes().isNotEmpty() }
+        shot("03b3-schedule-calendar")
+        compose.onNodeWithTag("schedule-ok").performClick()
+        waitText("Scheduled for today")
+        waitText("Today")
+        // A tap on the day chip changes it; clearing puts it back under Unscheduled.
+        compose.onNodeWithText("due today", useUnmergedTree = true).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("pick-clear").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("pick-clear").performClick()
+        waitText("Unscheduled")
+        assertTrue("day cleared", app.store.schedules(rec.id).isEmpty())
 
         // Filter by person.
         compose.onNodeWithTag("person-Ana").performClick()

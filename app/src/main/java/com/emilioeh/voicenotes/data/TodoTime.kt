@@ -13,7 +13,7 @@ import java.util.Locale
 /**
  * Turns the time words of a to-do ("tomorrow", "by Friday", "end of the month", "Dec 19") into a day,
  * counted from the day the recording was made. Only plain, common phrases are read; anything unclear
- * gives null, so the to-do keeps its words and shows under "No date set" instead of a wrong day.
+ * gives null, so the to-do keeps its words and shows under "Unscheduled" instead of a wrong day.
  */
 object TodoTime {
 
@@ -23,7 +23,7 @@ object TodoTime {
         TODAY("Today"),
         SOON("Next 7 days"),
         LATER("Later"),
-        NO_DATE("No date set"),
+        NO_DATE("Unscheduled"),
     }
 
     private val weekdays = DayOfWeek.values().associateBy { it.getDisplayName(TextStyle.FULL, Locale.US).lowercase() } +
@@ -129,6 +129,26 @@ object TodoTime {
      * The words to show for a to-do's time: what was said, then the day it works out to when the words
      * don't already say it ("by tomorrow · Thu, Dec 18").
      */
+    /** The words for a day picked by hand: "today", "tomorrow" or "Fri, Dec 18". */
+    fun dayName(day: LocalDate, today: LocalDate): String = when (day) {
+        today -> "today"
+        today.plusDays(1) -> "tomorrow"
+        today.minusDays(1) -> "yesterday"
+        else -> short.format(day)
+    }
+
+    /** Quick picks for scheduling: Today, Tomorrow, This weekend (Saturday), Next week (Monday). */
+    fun quickPicks(today: LocalDate): List<Pair<String, LocalDate>> {
+        val sat = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        val mon = today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+        return listOfNotNull(
+            "Today" to today,
+            "Tomorrow" to today.plusDays(1),
+            ("This weekend" to sat).takeIf { sat.isAfter(today.plusDays(1)) },
+            "Next week" to mon,
+        )
+    }
+
     fun label(words: String?, day: LocalDate?, today: LocalDate): String? {
         if (words.isNullOrBlank()) return null
         val said = "by " + words.trim().removePrefix("by ").removePrefix("By ")

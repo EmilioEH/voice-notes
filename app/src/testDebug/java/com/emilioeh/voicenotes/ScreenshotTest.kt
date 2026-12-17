@@ -149,7 +149,7 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() = folderScreen("folders-inside-cover-dark", inside = true)
 
     /** The to-dos page, opened with the switch on Home. */
-    private fun todosScreen(name: String) {
+    private fun todosScreen(name: String, sheet: Boolean = false) {
         seedMeeting(app)
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use {
             compose.mainClock.advanceTimeBy(1_000)
@@ -161,6 +161,13 @@ class ScreenshotTest {
                 compose.mainClock.advanceTimeBy(100)
             }
             compose.mainClock.advanceTimeBy(1_000)
+            if (sheet) {
+                compose.onNodeWithTag("schedule").performClick()
+                compose.mainClock.advanceTimeBy(1_500)
+                captureScreenRoboImage("$OUT/$name.png")
+                compose.onNodeWithTag("pick-Tomorrow").assertExists()
+                return@use
+            }
             compose.onRoot().captureRoboImage("$OUT/$name.png")
             compose.onNodeWithText("Next 7 days").assertExists()
             compose.onNodeWithText("Send the beta build to the testers").assertExists()
@@ -170,6 +177,8 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-notnight") fun todosCoverLight() = todosScreen("todos-cover-light")
     @Test @Config(qualifiers = "$COVER-night") fun todosCoverDark() = todosScreen("todos-cover-dark")
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun todosUnfoldedLight() = todosScreen("todos-unfolded-light")
+    @Test @Config(qualifiers = "$COVER-notnight") fun todosScheduleLight() = todosScreen("todos-schedule-light", sheet = true)
+    @Test @Config(qualifiers = "$COVER-night") fun todosScheduleDark() = todosScreen("todos-schedule-dark", sheet = true)
 
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
         val rec = seedMeeting(app)

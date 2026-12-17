@@ -92,6 +92,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (done) _undoSnack.tryEmit(UndoSnack("Marked done") { core.store.setTick(recordingId, key, false) })
     }
 
+    /** Sets the day for a to-do by hand (null clears it), with Undo. */
+    fun scheduleTodo(recordingId: String, key: String, epochDay: Long?, said: String) {
+        val before = core.store.schedules(recordingId)[key]
+        core.store.setSchedule(recordingId, key, epochDay)
+        _undoSnack.tryEmit(UndoSnack(said) { core.store.setSchedule(recordingId, key, before) })
+    }
+
     /** From the to-dos page back to Notes (Home). */
     fun showNotes() {
         val s = _stack.value

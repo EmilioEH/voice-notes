@@ -76,4 +76,14 @@ class TodoTimeTest {
         assertEquals("by soon", TodoTime.label("soon", null, wed))
         assertNull(TodoTime.label(null, null, wed))
     }
+
+    @Test fun quickPicks_skipWeekendWhenItIsTomorrow() {
+        val picks = TodoTime.quickPicks(wed).toMap()
+        assertEquals(wed, picks["Today"])
+        assertEquals(wed.plusDays(1), picks["Tomorrow"])
+        assertEquals(java.time.LocalDate.of(2026, 12, 19), picks["This weekend"])
+        assertEquals(java.time.LocalDate.of(2026, 12, 21), picks["Next week"])
+        val fri = java.time.LocalDate.of(2026, 12, 18)
+        assertEquals(null, TodoTime.quickPicks(fri).toMap()["This weekend"])
+    }
 }

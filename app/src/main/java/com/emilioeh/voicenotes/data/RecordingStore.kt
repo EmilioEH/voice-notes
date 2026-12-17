@@ -375,6 +375,28 @@ class RecordingStore(context: Context) {
         _version.value = _version.value + 1
     }
 
+    /** Days picked by hand for this note's to-dos: item key to the day (epoch day). Kept beside the note. */
+    fun schedules(id: String): Map<String, Long> {
+        val f = File(dir(id), "schedule.json")
+        if (!f.exists()) return emptyMap()
+        return runCatching {
+            val o = JSONObject(f.readText())
+            o.keys().asSequence().associateWith { o.getLong(it) }
+        }.getOrDefault(emptyMap())
+    }
+
+    /** Sets the day for a to-do, or clears it (null) so it goes back to what was said. */
+    @Synchronized
+    fun setSchedule(id: String, key: String, epochDay: Long?) {
+        if (!dir(id).exists()) return
+        val now = schedules(id).toMutableMap()
+        if (epochDay != null) now[key] = epochDay else now.remove(key)
+        val o = JSONObject()
+        now.forEach { (k, v) -> o.put(k, v) }
+        File(dir(id), "schedule.json").writeText(o.toString())
+        _version.value = _version.value + 1
+    }
+
     fun output(id: String, type: OutputType): String? =
         File(dir(id), "outputs/${type.key}.md").takeIf { it.exists() }?.readText()
 
