@@ -163,12 +163,13 @@ class NotesMaker(
         var overview = overviews.first()
         // A story told to the recorder belongs under "Said to yourself", so a key point that repeats one
         // (same moment, same words) is left out there.
-        val saidToSelf = NotesFormat.withoutRepeats(asides, { it.first }).take(3)
-        val pointsLeft = points.filterNot { (text, from) ->
-            saidToSelf.any { (aside, at) ->
-                from.any { s -> at.any { it.atMs == s.atMs } } && NotesFormat.sameItem(text, aside, 1, 1)
-            }
-        }
+        // Two items repeat each other when they come from the same moment and share words.
+        fun repeats(a: Pair<String, List<NotesFormat.Source>>, b: Pair<String, List<NotesFormat.Source>>) =
+            a.second.any { s -> b.second.any { it.atMs == s.atMs } } && NotesFormat.sameItem(a.first, b.first, 1, 1)
+        val saidToSelf = NotesFormat.withoutRepeats(asides, { it.first })
+            .fold(mutableListOf<Pair<String, List<NotesFormat.Source>>>()) { kept, a -> kept.apply { if (none { repeats(it, a) }) add(a) } }
+            .take(3)
+        val pointsLeft = points.filterNot { p -> saidToSelf.any { repeats(p, it) } }
         var keyPoints = NotesFormat.withoutRepeats(pointsLeft, { it.first })
         if (n > 1) {
             onPhase("Putting it all together", 0.97f)
