@@ -207,7 +207,9 @@ class FolderIdeasTest {
 
         log("step: the item's menu has a dot and opens the same idea")
         compose.onNodeWithTag("home-list").performScrollToNode(hasText(fire.title))
-        compose.onAllNodesWithText(fire.title, useUnmergedTree = true).onFirst().performClick()
+        // Press the row itself: after scrolling it can sit under the Record button.
+        compose.onAllNodes(hasTestTag("read-row") and hasText(fire.title, substring = true)).onFirst()
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(20_000) { tagged("overflow") && tagged("idea-dot") }
         shot("folder-ideas-11-item-menu-dot")
         compose.onNodeWithTag("overflow").performClick()

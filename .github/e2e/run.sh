@@ -7,7 +7,7 @@ RUNNER=$PKG.test/androidx.test.runner.AndroidJUnitRunner
 OUT=e2e-results
 mkdir -p "$OUT/logs" "$OUT/logcat" "$OUT/shots"
 
-TESTS="${E2E_TESTS:-MainFlowsTest#t01_firstLaunch_permissions_andRecording MainFlowsTest#t02_noteScreen_andPlayer MainFlowsTest#t03_stillToDo_andCheckboxes MainFlowsTest#t04_agreements_andSpeakerNames MainFlowsTest#t05_lightAndDarkThemes MainFlowsTest#t06_configChange_duringPlayback MainFlowsTest#t07_makeNotes_whisperTiny MainFlowsTest#t08_summaryModel_agreementsSummaryTodos MainFlowsTest#t09_speakerLabels_english_andRerunKeepsWork MainFlowsTest#t10_longRecording_readInParts_keepsTheEnd SearchTest#t01_indexAndSearch_findsTheRightPassage FolderIdeasTest#t01_suggestsTheRightFolder_moveAndNo FolderIdeasTest#t02_vagueFolderGetsNothing_alikeItemsGetANewFolder}"
+TESTS="${E2E_TESTS:-MainFlowsTest#t01_firstLaunch_permissions_andRecording MainFlowsTest#t02_noteScreen_andPlayer MainFlowsTest#t03_todosPage_andCheckboxes MainFlowsTest#t04_agreements_andSpeakerNames MainFlowsTest#t05_lightAndDarkThemes MainFlowsTest#t06_configChange_duringPlayback MainFlowsTest#t07_makeNotes_whisperTiny MainFlowsTest#t08_summaryModel_agreementsSummaryTodos MainFlowsTest#t09_speakerLabels_english_andRerunKeepsWork MainFlowsTest#t10_longRecording_readInParts_keepsTheEnd SearchTest#t01_indexAndSearch_findsTheRightPassage FolderIdeasTest#t01_suggestsTheRightFolder_moveAndNo FolderIdeasTest#t02_vagueFolderGetsNothing_alikeItemsGetANewFolder}"
 
 {
   echo "Device: $(adb shell getprop ro.product.model | tr -d '\r'), Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $(adb shell getprop ro.build.version.sdk | tr -d '\r')), $(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
