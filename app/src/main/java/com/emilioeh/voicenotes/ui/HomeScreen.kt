@@ -242,9 +242,9 @@ private fun RecordingListScreen(vm: AppViewModel, folderId: String?, host: @Comp
                 }
             }
             if (isHome) {
-                // Notes and To-dos are two pages; this switch moves between them.
+                // Notes, To-dos and Recap are three pages; this switch moves between them.
                 item(key = "page-switch") {
-                    PageSwitch(onTodos = false, todoCount = openLoops.size, onNotes = {}, onTodosClick = { vm.navigate(Screen.Todos) })
+                    PageSwitch(Page.NOTES, todoCount = openLoops.size) { vm.showPage(it) }
                 }
             }
             item(key = "crumb") {

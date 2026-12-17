@@ -47,9 +47,12 @@ sealed class Job {
     ) : Job()
     /** Names the new folders the app suggests on Home, with the language model. Not about one recording. */
     data class NameFolders(override val id: Long, override val recordingId: String = FOLDER_IDEAS) : Job()
+    /** Writes the daily recap's short paragraph for one day (an epoch day). Not about one recording. */
+    data class Recap(override val id: Long, val day: Long, override val recordingId: String = RECAP + day) : Job()
 
     companion object {
         const val FOLDER_IDEAS = "folder-ideas"
+        const val RECAP = "recap-"
     }
 }
 
@@ -134,6 +137,12 @@ class JobManager(private val context: Context) {
     /** Names suggested new folders with the language model (see FolderIdeas). */
     fun nameFolderIdeas() = enqueue(Job.NameFolders(ids.getAndIncrement()))
 
+    /** Writes (or writes again) the recap paragraph for [day] with the language model. */
+    fun writeRecap(day: java.time.LocalDate) {
+        if (VoiceNotesApp.instance.models.selected(ModelKind.LLM) == null) return
+        enqueue(Job.Recap(ids.getAndIncrement(), day.toEpochDay()))
+    }
+
     private fun enqueue(job: Job) {
         val dup = (_queue.value + listOfNotNull(_current.value?.job)).any { it.sameWorkAs(job) }
         if (dup) return
@@ -154,6 +163,7 @@ class JobManager(private val context: Context) {
         this is Job.Transcribe && other is Job.Transcribe -> recordingId == other.recordingId
         this is Job.Speakers && other is Job.Speakers -> recordingId == other.recordingId
         this is Job.NameFolders && other is Job.NameFolders -> true
+        this is Job.Recap && other is Job.Recap -> day == other.day
         this is Job.Generate && other is Job.Generate ->
             recordingId == other.recordingId && (type == other.type || (type.isNotes && other.type.isNotes)) && question == other.question
         else -> false
@@ -206,6 +216,7 @@ class JobManager(private val context: Context) {
                     is Job.Speakers -> runSpeakers(job, update)
                     is Job.Generate -> runGenerate(job, update)
                     is Job.NameFolders -> runNameFolders(job, update)
+                    is Job.Recap -> runRecap(job, update)
                 }
             } catch (c: CancelledException) {
                 _messages.tryEmit("Stopped")
@@ -242,6 +253,7 @@ class JobManager(private val context: Context) {
             is Job.Speakers -> "Speaker labels"
             is Job.Generate -> (if (job.type.isNotes) "Notes" else job.type.label) + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
             is Job.NameFolders -> return "Folder names with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
+            is Job.Recap -> return "Daily recap for ${java.time.LocalDate.ofEpochDay(job.day)} with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
         return "$what ($audio)"
@@ -668,5 +680,46 @@ class JobManager(private val context: Context) {
             runCatching { Notifier.ready(context, rec.id, Notifier.KIND_NOTES) }
             _messages.tryEmit("Notes ready: $title")
         }
+
+        // The day's recap paragraph now has new notes to cover; the model is still loaded, so it's quick.
+        if (!cancelCurrent) writeRecap(com.emilioeh.voicenotes.data.DayRecap.dayOf(rec.createdAt))
+    }
+
+    /**
+     * Writes a day's "In short" paragraph from the notes of that day's recordings. Quiet: no
+     * notification, the recap page shows it when it's there.
+     */
+    private fun runRecap(job: Job.Recap, update: (JobProgress) -> Unit) {
+        val app = VoiceNotesApp.instance
+        val day = java.time.LocalDate.ofEpochDay(job.day)
+        val recap = com.emilioeh.voicenotes.data.DayRecap.load(app.store, app.reads.reads.value, day, java.time.LocalDate.now())
+        val withNotes = recap.notes.filter { it.hasNotes }
+        if (withNotes.isEmpty()) return
+        val stamp = com.emilioeh.voicenotes.data.DayRecap.stamp(app.store, withNotes.map { it.recording.id })
+        if (app.recaps.get(day)?.stamp == stamp) return
+        val model = app.models.selected(ModelKind.LLM) ?: return
+        val settings = app.settings.current
+        update(JobProgress(job, "Writing the daily recap"))
+        whisper.release()
+        sherpa.release()
+        llama.load(app.models.file(model).absolutePath, settings.contextSize, settings.threads)
+        if (cancelCurrent) throw CancelledException()
+        // Fit the notes in the model's room: cut each recording's part until the question fits.
+        val room = (llama.contextSize.coerceAtLeast(2048) - llama.countTokens(com.emilioeh.voicenotes.data.DayRecap.SYSTEM) - 400)
+        var per = 1400
+        var prompt = com.emilioeh.voicenotes.data.DayRecap.prompt(withNotes, recap.heard, per)
+        while (llama.countTokens(prompt) > room && per > 200) {
+            per = per * 3 / 4
+            prompt = com.emilioeh.voicenotes.data.DayRecap.prompt(withNotes, recap.heard, per)
+        }
+        val live = StringBuilder()
+        val out = llama.generate(
+            com.emilioeh.voicenotes.data.DayRecap.SYSTEM, prompt, 260, settings.temperature.coerceAtMost(0.4f),
+            { _, _ -> },
+            { t -> live.append(t); update(JobProgress(job, "Writing the daily recap", null, live.toString())) },
+        ) ?: throw CancelledException()
+        val text = com.emilioeh.voicenotes.data.DayRecap.tidy(Summarizer.cleanOutput(out))
+        if (text.isBlank()) return
+        app.recaps.save(day, com.emilioeh.voicenotes.data.WrittenRecap(text, stamp, System.currentTimeMillis(), model.name))
     }
 }

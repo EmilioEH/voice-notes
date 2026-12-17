@@ -160,7 +160,7 @@ fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "switch") {
-                    PageSwitch(onTodos = true, todoCount = allOpen.size, onNotes = { vm.showNotes() }, onTodosClick = {})
+                    PageSwitch(Page.TODOS, todoCount = allOpen.size) { vm.showPage(it) }
                 }
                 item(key = "intro") {
                     Text(
@@ -289,12 +289,15 @@ private fun whenColor(w: TodoTime.When): Color {
     }
 }
 
+/** The three pages at the top of Home: Notes, To-dos and the daily Recap. */
+enum class Page(val label: String, val tag: String) { NOTES("Notes", "switch-notes"), TODOS("To-dos", "switch-todos"), RECAP("Recap", "switch-recap") }
+
 /**
- * The Notes | To-dos switch at the top of Home and of the to-dos page. To-dos carries a bubble
- * with how many are still open.
+ * The Notes | To-dos | Recap switch at the top of Home, the to-dos page and the recap page.
+ * To-dos carries a bubble with how many are still open.
  */
 @Composable
-fun PageSwitch(onTodos: Boolean, todoCount: Int, onNotes: () -> Unit, onTodosClick: () -> Unit) {
+fun PageSwitch(page: Page, todoCount: Int, onPage: (Page) -> Unit) {
     val look = LocalLook.current
     val accent = if (look.dark) NightGlow.Lavender else Confetti.Violet
     val bubble = if (look.dark) NightGlow.Peach else Confetti.Coral
@@ -304,21 +307,21 @@ fun PageSwitch(onTodos: Boolean, todoCount: Int, onNotes: () -> Unit, onTodosCli
             .testTag("page-switch"),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        for (todos in listOf(false, true)) {
-            val selected = todos == onTodos
+        for (p in Page.entries) {
+            val selected = p == page
             val bg by animateColorAsState(if (selected) accent else Color.Transparent, label = "switch")
             val fg = if (selected) onColor(accent) else MaterialTheme.colorScheme.onSurface
             Row(
                 Modifier.weight(1f).height(44.dp).clip(CircleShape).background(bg)
-                    .clickable(role = Role.Tab) { if (todos) onTodosClick() else onNotes() }
+                    .clickable(role = Role.Tab) { if (!selected) onPage(p) }
                     .semantics { this.selected = selected }
-                    .testTag(if (todos) "switch-todos" else "switch-notes"),
+                    .testTag(p.tag),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (todos) "To-dos" else "Notes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = fg)
-                if (todos && todoCount > 0) {
-                    Spacer(Modifier.width(8.dp))
+                Text(p.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
+                if (p == Page.TODOS && todoCount > 0) {
+                    Spacer(Modifier.width(6.dp))
                     Box(
                         Modifier.heightIn(min = 22.dp).clip(CircleShape).background(bubble).padding(horizontal = 7.dp),
                         contentAlignment = Alignment.Center,
@@ -433,7 +436,7 @@ private fun LateChip(text: String, modifier: Modifier = Modifier) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScheduleSheet(
+internal fun ScheduleSheet(
     todo: String,
     current: LocalDate?,
     today: LocalDate,

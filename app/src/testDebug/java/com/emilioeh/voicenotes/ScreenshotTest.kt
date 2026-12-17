@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -171,6 +172,53 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-notnight") fun todosCoverLight() = todosScreen("todos-cover-light")
     @Test @Config(qualifiers = "$COVER-night") fun todosCoverDark() = todosScreen("todos-cover-dark")
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun todosUnfoldedLight() = todosScreen("todos-unfolded-light")
+
+    /**
+     * The daily recap, opened with the switch on Home: today's meeting, a written "In short",
+     * and a piece listened to today with a marked passage.
+     */
+    private fun recapScreen(name: String) {
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
+            compose.mainClock.advanceTimeBy(500)
+            s.onActivity { a ->
+                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                val c = vm.core
+                val rec = seedMeeting(c)
+                c.reads.reads.value.forEach { c.reads.delete(it.id) }
+                val read = kotlinx.coroutines.runBlocking {
+                    c.reads.addText("Sleep pressure builds the longer you are awake. A short nap resets some of it.", "Why naps work")
+                }
+                c.reads.setPosition(read.id, 1, 2)
+                c.reads.addMoment(read.id, com.emilioeh.voicenotes.listen.Moment("m1", 0, "Sleep pressure builds the longer you are awake.", System.currentTimeMillis()))
+                val today = java.time.LocalDate.now()
+                c.recaps.save(
+                    today,
+                    com.emilioeh.voicenotes.data.WrittenRecap(
+                        "Mostly about the launch with Ana. The beta ships on Friday, and Ana is sending the build to the testers tomorrow.",
+                        com.emilioeh.voicenotes.data.DayRecap.stamp(c.store, listOf(rec.id)),
+                        System.currentTimeMillis(), "seeded",
+                    ),
+                )
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithTag("switch-recap").performClick()
+            repeat(40) {
+                if (compose.onAllNodesWithTag("recap-short-text").fetchSemanticsNodes().isNotEmpty()) return@repeat
+                Thread.sleep(50)
+                compose.mainClock.advanceTimeBy(100)
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onRoot().captureRoboImage("$OUT/$name.png")
+            compose.onNodeWithText("Today").assertExists()
+            compose.onNodeWithTag("recap-short-text").assertExists()
+            compose.onNodeWithText("Launch sync with Ana").assertExists()
+            compose.onNodeWithText("What you learned").assertExists()
+        }
+    }
+
+    @Test @Config(qualifiers = "$COVER-notnight") fun recapCoverLight() = recapScreen("recap-cover-light")
+    @Test @Config(qualifiers = "$COVER-night") fun recapCoverDark() = recapScreen("recap-cover-dark")
+    @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recapUnfoldedLight() = recapScreen("recap-unfolded-light")
 
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
         val rec = seedMeeting(app)

@@ -25,6 +25,8 @@ sealed class Screen {
     data object Home : Screen()
     /** The to-dos page: every to-do from every note, beside Home (Notes). */
     data object Todos : Screen()
+    /** The daily recap: one day's recordings, what was learned, and what to follow up on. */
+    data object Recap : Screen()
     data object Recorder : Screen()
     /** A note; [jump] opens it at a passage a search found. */
     data class Detail(val id: String, val jump: Jump? = null) : Screen()
@@ -99,11 +101,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _undoSnack.tryEmit(UndoSnack(said) { core.store.setSchedule(recordingId, key, before) })
     }
 
-    /** From the to-dos page back to Notes (Home). */
-    fun showNotes() {
+    /** From the to-dos or recap page back to Notes (Home). */
+    fun showNotes() = showPage(Page.NOTES)
+
+    /** Moves between the three pages on the switch. To-dos and Recap sit on top of Home, so Back goes to Notes. */
+    fun showPage(page: Page) {
         val s = _stack.value
-        if (s.size >= 2 && s[s.size - 2] == Screen.Home && s.last() == Screen.Todos) back()
-        else _stack.value = listOf(Screen.Home)
+        val base = when {
+            s.size >= 2 && s[s.size - 2] == Screen.Home && (s.last() == Screen.Todos || s.last() == Screen.Recap) -> s.dropLast(1)
+            s.lastOrNull() == Screen.Home -> s
+            else -> listOf(Screen.Home)
+        }
+        _stack.value = when (page) {
+            Page.NOTES -> base
+            Page.TODOS -> base + Screen.Todos
+            Page.RECAP -> base + Screen.Recap
+        }
     }
 
     // ---- folder suggestions ----
@@ -262,7 +275,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun listenFrom(readId: String, sentence: Int) {
         val listener = core.listener
         if (listener.state.value.readId == readId) listener.seek(sentence)
-        else core.reads.get(readId)?.let { core.reads.setPosition(readId, sentence, it.sentences) }
+        else core.reads.get(readId)?.let { core.reads.setPosition(readId, sentence, it.sentences, heard = false) }
         navigate(Screen.Focus(readId))
     }
 

@@ -51,6 +51,8 @@ data class Read(
     val moments: List<Moment> = emptyList(),
     /** The folder it's kept in, or null for home. */
     val folderId: String? = null,
+    /** The days it was listened to, as epoch days in the phone's time zone, for the daily recap. */
+    val heardDays: List<Long> = emptyList(),
 ) {
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }
     /** About how long it reads, at a narrator's 150 words a minute. */
@@ -60,6 +62,7 @@ data class Read(
         .put("id", id).put("url", url).put("title", title).put("site", site).put("createdAt", createdAt)
         .put("position", position).put("sentences", sentences)
         .apply { if (folderId != null) put("folder", folderId) }
+        .apply { if (heardDays.isNotEmpty()) put("heard", JSONArray(heardDays)) }
         .apply { if (moments.isNotEmpty()) put("moments", JSONArray().apply { moments.forEach { put(it.toJson()) } }) }
         .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
@@ -73,6 +76,7 @@ data class Read(
                 position = o.optInt("position"), sentences = o.optInt("sentences"),
                 moments = o.optJSONArray("moments")?.let { m -> (0 until m.length()).map { Moment.fromJson(m.getJSONObject(it)) } }.orEmpty(),
                 folderId = o.optString("folder").ifBlank { null },
+                heardDays = o.optJSONArray("heard")?.let { h -> (0 until h.length()).map { h.getLong(it) } }.orEmpty(),
             )
         }
     }
@@ -106,10 +110,14 @@ class ReadStore(context: Context) {
         _reads.value = (listOf(r) + _reads.value.filter { it.id != r.id }).sortedByDescending { it.createdAt }
     }
 
-    fun setPosition(id: String, sentence: Int, total: Int) {
+    /** Saves where listening got to. [heard] false when the place was only jumped to, not listened from. */
+    fun setPosition(id: String, sentence: Int, total: Int, heard: Boolean = true) {
         val r = get(id) ?: return
         if (r.position == sentence && r.sentences == total) return
-        save(r.copy(position = sentence, sentences = total))
+        // Moving on in the piece counts as listening to it today.
+        val today = java.time.LocalDate.now().toEpochDay()
+        val days = if (heard && sentence != r.position && today !in r.heardDays) (r.heardDays + today).takeLast(400) else r.heardDays
+        save(r.copy(position = sentence, sentences = total, heardDays = days))
     }
 
     /** Moves it into a folder, or to home when [folderId] is null. */

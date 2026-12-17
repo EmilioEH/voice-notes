@@ -41,6 +41,9 @@ class VoiceNotesApp : Application() {
     /** Passages of every recording and reading with their meaning, for search, Ask and folder suggestions. */
     val knowledge by lazy { com.emilioeh.voicenotes.data.KnowledgeIndex(this) }
 
+    /** Each day's short recap paragraph, written by the language model. */
+    val recaps by lazy { com.emilioeh.voicenotes.data.RecapStore(java.io.File(filesDir, "recaps")) }
+
     /** The folder each item on Home seems to belong in. */
     val folderIdeas by lazy { com.emilioeh.voicenotes.data.FolderIdeas(this) }
 

@@ -337,6 +337,7 @@ private fun jobLabel(j: Job) = when (j) {
     is Job.Speakers -> "speaker labels"
     is Job.Generate -> if (j.type.isNotes) "notes" else j.type.label.lowercase()
     is Job.NameFolders -> "folder names"
+    is Job.Recap -> "daily recap"
 }
 
 @Composable
