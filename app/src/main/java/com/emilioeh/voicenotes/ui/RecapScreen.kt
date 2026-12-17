@@ -210,11 +210,12 @@ fun RecapScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                 if (day.notes.isNotEmpty()) {
                     item(key = "talked-head") { RecapHead("What you talked about", day.notes.size, recapColor(0)) }
                     day.notes.forEach { n ->
-                        item(key = "rec-" + n.recording.id) { TalkedRow(n) { vm.navigate(Screen.Detail(n.recording.id)) } }
+                        item(key = "rec-" + n.recording.id) { TalkedRow(n, day.you) { vm.navigate(Screen.Detail(n.recording.id)) } }
                     }
                 }
 
-                val points = day.notes.flatMap { n -> n.keyPoints.map { n to it } }
+                // Only the few things worth keeping, not every key point (see NoteDay.learned).
+                val points = day.notes.flatMap { n -> n.learned.map { n to it } }
                 if (points.isNotEmpty() || day.heard.isNotEmpty()) {
                     item(key = "learned-head") { RecapHead("What you learned", points.size + day.heard.size, recapColor(1)) }
                 }
@@ -228,12 +229,16 @@ fun RecapScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                                     val first = p.moments.firstOrNull()
                                     PointRow(
                                         text = p.text,
-                                        from = if (day.notes.size > 1) n.recording.title else null,
+                                        from = listOfNotNull(
+                                            if (n.casual) "Said to yourself" else null,
+                                            if (day.notes.size > 1) n.recording.title else null,
+                                        ).joinToString(" · ").ifEmpty { null },
                                         onClick = {
                                             vm.navigate(
                                                 Screen.Detail(
                                                     n.recording.id,
-                                                    first?.let { Jump(atMs = it.first, text = it.second, play = true) } ?: Jump(section = "Key points"),
+                                                    first?.let { Jump(atMs = it.first, text = it.second, play = true) }
+                                                        ?: Jump(section = if (n.casual) "Said to yourself" else "Key points"),
                                                 ),
                                             )
                                         },
@@ -457,13 +462,14 @@ private fun recapColor(i: Int): Color {
 
 /** One recording of the day: when and how long, its title, who was there and the start of its overview. */
 @Composable
-private fun TalkedRow(n: DayRecap.NoteDay, onClick: () -> Unit) {
+private fun TalkedRow(n: DayRecap.NoteDay, you: String?, onClick: () -> Unit) {
     val rec = n.recording
     val time = Instant.ofEpochMilli(rec.createdAt).atZone(ZoneId.systemDefault()).toLocalTime()
         .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
     val mins = (rec.durationMs / 60_000).toInt()
     val length = if (mins < 1) "under a minute" else "$mins min"
-    val names = n.people.map { it.name }.filterNot { it.startsWith("Speaker ") }
+    // Not you: you're at every one of your recordings.
+    val names = n.people.map { it.name }.filterNot { it.startsWith("Speaker ") || it == you }
     Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).testTag("recap-rec")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(

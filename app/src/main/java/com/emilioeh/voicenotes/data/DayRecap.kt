@@ -25,8 +25,19 @@ object DayRecap {
         val decisions: List<NoteItem>,
         /** Its to-dos, with when each was ticked off. */
         val todos: List<Loop>,
+        /** What kind of recording the notes say it was ("casual" for a walk or play), when known. */
+        val kind: String? = null,
+        /** What the person recording said to themselves in between, in a casual recording. */
+        val asides: List<NotesFormat.KeyPoint> = emptyList(),
     ) {
         val hasNotes: Boolean get() = overview != null
+        val casual: Boolean get() = kind == NotesFormat.CASUAL
+
+        /**
+         * The few things worth keeping from it: what was said to the recorder in a casual recording,
+         * otherwise its first two key points (the notes list the most important first).
+         */
+        val learned: List<NotesFormat.KeyPoint> get() = if (casual) asides else keyPoints.take(2)
     }
 
     /** A piece listened to that day, with the passages marked that day. */
@@ -38,6 +49,8 @@ object DayRecap {
         val heard: List<Heard>,
         /** On today only: open to-dos from earlier days that are due today or past due. */
         val alsoDue: List<Loop>,
+        /** The person who makes the recordings, when it can be told (see [you]). */
+        val you: String? = null,
     ) {
         val isEmpty: Boolean get() = notes.isEmpty() && heard.isEmpty()
     }
@@ -72,19 +85,42 @@ object DayRecap {
         return if (s.length <= max) s else s.take(max).substringBeforeLast(' ').trimEnd(',', ';', ':') + "…"
     }
 
+    /**
+     * The name of the person who makes the recordings: the named speaker found in most of the recent
+     * recordings, when they're in at least two and in most of those with names. Null when it can't be
+     * told. A voice profile will make this exact later.
+     */
+    fun you(store: RecordingStore, recent: Int = 40): String? {
+        val recs = store.recordings.value.sortedByDescending { it.createdAt }.take(recent)
+        val named = recs.map { r -> NoteItems.people(store, r.id).map { it.name }.filterNot { it.startsWith("Speaker ") }.toSet() }
+            .filter { it.isNotEmpty() }
+        return youOf(named)
+    }
+
+    /** [you] from each recording's named speakers. */
+    fun youOf(named: List<Set<String>>): String? {
+        if (named.size < 2) return null
+        val (name, count) = named.flatten().groupingBy { it }.eachCount().maxByOrNull { it.value } ?: return null
+        return name.takeIf { count >= 2 && count * 10 >= named.size * 6 }
+    }
+
     /** Builds [date]'s recap from what's on the phone. */
     fun load(store: RecordingStore, reads: List<Read>, date: LocalDate, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Day {
         val loops = NoteItems.loops(store)
         val recs = store.recordings.value.filter { dayOf(it.createdAt, zone) == date }.sortedBy { it.createdAt }
         val notes = recs.map { rec ->
-            val split = NotesFormat.splitSummary(store.output(rec.id, OutputType.SUMMARY))
+            val summary = store.output(rec.id, OutputType.SUMMARY)
+            val split = NotesFormat.splitSummary(summary)
             NoteDay(
                 recording = rec,
                 overview = split?.first?.takeIf { it.isNotBlank() },
                 people = NoteItems.people(store, rec.id),
                 keyPoints = split?.second?.let { NotesFormat.keyPoints(it) }.orEmpty().filterNot { it.text.startsWith("Nothing stood out") },
                 decisions = NoteItems.decisions(store.output(rec.id, OutputType.DECISIONS)),
-                todos = loops.filter { it.recording.id == rec.id },
+                // Older notes can list the same to-do twice in other words; show it once.
+                todos = NotesFormat.withoutRepeats(loops.filter { it.recording.id == rec.id }, { it.item.text }),
+                kind = NotesFormat.kind(summary),
+                asides = NotesFormat.asides(summary),
             )
         }
         val ids = recs.map { it.id }.toSet()
@@ -94,7 +130,7 @@ object DayRecap {
             val due = picked ?: TodoTime.resolve(l.item.by, l.recording.createdAt, zone)
             due != null && !due.isAfter(today)
         }
-        return Day(date, notes, heard(reads, date, zone), alsoDue)
+        return Day(date, notes, heard(reads, date, zone), alsoDue, you(store))
     }
 
     // ------------------------------------------------------------------ "In short", written by the model
@@ -107,15 +143,20 @@ object DayRecap {
      * The model's question for [notes]: each recording's notes, then a request for 2 to 4 sentences.
      * Each recording's part is cut to [perNote] characters so a busy day still fits.
      */
-    fun prompt(notes: List<NoteDay>, heard: List<Heard>, perNote: Int = 1400): String = buildString {
-        append("Here are the notes from the recordings made today, in the order they were made.\n\n")
+    fun prompt(notes: List<NoteDay>, heard: List<Heard>, perNote: Int = 1400, you: String? = null): String = buildString {
+        append("Here are the notes from the recordings made today, in the order they were made.\n")
+        if (you != null) append("The person who made them is $you; call them 'you'.\n")
+        append('\n')
         notes.filter { it.hasNotes }.forEachIndexed { i, n ->
             val part = buildString {
-                append("Recording ${i + 1}: ").append(n.recording.title).append('\n')
-                val names = n.people.map { it.name }.filterNot { it.startsWith("Speaker ") }
-                if (names.isNotEmpty()) append("People: ").append(names.joinToString(", ")).append('\n')
+                append("Recording ${i + 1}: ").append(n.recording.title)
+                if (n.casual) append(" (everyday time with family or friends)")
+                append('\n')
+                val names = n.people.map { it.name }.filterNot { it.startsWith("Speaker ") || it == you }
+                if (names.isNotEmpty()) append("With: ").append(names.joinToString(", ")).append('\n')
                 append("Overview: ").append(n.overview!!.replace('\n', ' ')).append('\n')
-                if (n.keyPoints.isNotEmpty()) append("Key points:\n").append(n.keyPoints.take(6).joinToString("\n") { "- " + it.text }).append('\n')
+                if (n.asides.isNotEmpty()) append("Said to themselves:\n").append(n.asides.take(4).joinToString("\n") { "- " + it.text }).append('\n')
+                if (!n.casual && n.keyPoints.isNotEmpty()) append("Key points:\n").append(n.keyPoints.take(6).joinToString("\n") { "- " + it.text }).append('\n')
                 if (n.decisions.isNotEmpty()) append("Decided:\n").append(n.decisions.take(5).joinToString("\n") { "- " + (it.who?.let { w -> "$w: " } ?: "") + it.text }).append('\n')
                 if (n.todos.isNotEmpty()) append("To-dos:\n").append(n.todos.take(6).joinToString("\n") { "- " + (it.item.who?.let { w -> "$w: " } ?: "") + it.item.text }).append('\n')
             }
@@ -126,9 +167,14 @@ object DayRecap {
             append("Also listened to: ").append(heard.take(5).joinToString("; ") { it.read.title }).append("\n\n")
         }
         append(
-            "Write a recap of the day in 2 to 4 short sentences, like a note to self: what it was mostly about, " +
-                "anything settled, and what still needs doing. Name people the way the notes do. " +
-                "Plain text, no heading, no list, no greeting.",
+            if (notes.filter { it.hasNotes }.all { it.casual })
+                "Write a recap of the day in 1 or 2 short sentences, like a note to self. It was everyday time " +
+                    "with family or friends: say that plainly, with what they did, and add anything said to " +
+                    "themselves worth keeping. Don't list who said what. Plain text, no heading, no list, no greeting."
+            else
+                "Write a recap of the day in 2 to 4 short sentences, like a note to self: what it was mostly about, " +
+                    "anything settled, and what still needs doing. Name people the way the notes do. " +
+                    "Plain text, no heading, no list, no greeting.",
         )
     }
 

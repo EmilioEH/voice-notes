@@ -200,4 +200,73 @@ class NotesFormatTest {
         assertEquals(2, NotesFormat.lineFor(NotesFormat.Decision("Speaker 2", "Send the tour dates by Friday", 1), lines)!!.n)
         assertEquals(1, NotesFormat.lineFor(NotesFormat.Decision("Ana", "Ask for the tour dates", 1), lines)!!.n)
     }
+
+    // ------------------------------------------------------------------ casual recordings (a walk with a child)
+
+    private val walk = listOf(
+        seg(0, "How about I get them for you from now on? I'll grab them for you.", 70_000),
+        seg(1, "I find them that myself.", 83_000),
+        seg(0, "You want to try again?", 86_000),
+        seg(1, "Yeah.", 90_000),
+        seg(0, "I'm out just walking with the kiddo. I am getting pretty frustrated by my phone plan running out of data.", 104_000),
+        seg(1, "Look, a red one.", 120_000),
+        seg(0, "Rosa basically said, no, I don't want to. And then my sister had to explain.", 335_000),
+    )
+
+    @Test fun lineRangesWithADashAreRead() {
+        val t = NotesFormat.themes("- Lily and Sam go for a walk | 1, 3–5, 10")
+        assertEquals("Lily and Sam go for a walk", t.single().text)
+        assertEquals(listOf(1, 3, 4, 5, 10), t.single().lines)
+    }
+
+    @Test fun olderKeyPointsLoseLeftoverLineNumbers() {
+        val p = NotesFormat.keyPoints("- Going for a walk and looking at leaves | 1, 3–5, 10, 12, 14, 18, 27\n  > 1:44 Sam: I said I'm taking a walk with Lily.")
+        assertEquals("Going for a walk and looking at leaves", p.single().text)
+        assertEquals(1, p.single().moments.size)
+    }
+
+    @Test fun aPointIsKeptOnlyWithALineThatBacksItUp() {
+        val lines = NotesFormat.lines(walk, mapOf(0 to "Sam", 1 to "Lily"))
+        val byN = lines.associateBy { it.n }
+        // The model pointed at "You want to try again?" and the usage line; only the second backs it up.
+        val point = "Sam is annoyed by the phone plan running out of data"
+        val pointed = listOf(byN[3]!!, byN[5]!!)
+        assertEquals(listOf(5), NotesFormat.backing(point, pointed, lines, listOf("Sam", "Lily")).map { it.n })
+        // A point no line backs up is left out; names alone don't count.
+        assertTrue(NotesFormat.backing("Lily likes dinosaurs", listOf(byN[2]!!), lines, listOf("Sam", "Lily")).isEmpty())
+        // Pointing at nothing useful still finds the line that matches best.
+        assertEquals(listOf(7), NotesFormat.backing("Rosa didn't want to give his sister a ride", listOf(byN[1]!!), lines, listOf("Sam")).map { it.n })
+    }
+
+    @Test fun repeatsInOtherWordsAreLeftOut() {
+        val todos = listOf(
+            NotesFormat.Todo("Sam", "Get the leaves for Lily", null, 1),
+            NotesFormat.Todo("Sam", "Grab the leaves when Lily tells him which ones", null, 2),
+            NotesFormat.Todo("Sam", "Get leaves for Lily", null, 1),
+            NotesFormat.Todo("Sam", "Grab leaves on behalf of Lily and have her tell him which ones to get", null, 2),
+            NotesFormat.Todo("Sam", "Email the landlord about the heater", null, 2),
+        )
+        val kept = NotesFormat.withoutRepeats(todos, { it.what }, { it.line })
+        // All four are the same offer to get the leaves.
+        assertEquals(listOf("Get the leaves for Lily", "Email the landlord about the heater"), kept.map { it.what })
+    }
+
+    @Test fun kindAndAsidesAreKeptApartFromKeyPoints() {
+        val src = NotesFormat.Source(104_000, "Sam", "I am getting pretty frustrated by my phone plan running out of data.")
+        val md = NotesFormat.summaryWithMoments(
+            "A walk with Lily.",
+            listOf("Looking for leaves" to emptyList()),
+            listOf("Annoyed the phone plan's data runs out" to listOf(src)),
+            NotesFormat.CASUAL,
+        )
+        assertEquals(NotesFormat.CASUAL, NotesFormat.kind(md))
+        val split = NotesFormat.splitSummary(md)!!
+        assertEquals("A walk with Lily.", split.first)
+        assertEquals(listOf("Looking for leaves"), NotesFormat.keyPoints(split.second).map { it.text })
+        val asides = NotesFormat.asides(md)
+        assertEquals("Annoyed the phone plan's data runs out", asides.single().text)
+        assertEquals(104_000L, asides.single().moments.single().first)
+        assertFalse(NotesFormat.withoutKind(md).contains("kind"))
+        assertNull(NotesFormat.kind(NotesFormat.summaryWithMoments("x", emptyList())))
+    }
 }

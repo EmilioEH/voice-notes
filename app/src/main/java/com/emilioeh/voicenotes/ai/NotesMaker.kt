@@ -24,6 +24,10 @@ class NotesMaker(
         val overview: String,
         /** Each key point (a theme) with the moments behind it. */
         val keyPoints: List<Pair<String, List<Source>>>,
+        /** What the person recording said to themselves in between, in a casual recording. */
+        val asides: List<Pair<String, List<Source>>>,
+        /** "work", "errand", "memo" or "casual". */
+        val kind: String,
         /** Each decision with the moment it was made, when found. */
         val decisions: List<Pair<Decision, Source?>>,
         val todos: List<Pair<Todo, Source?>>,
@@ -60,6 +64,10 @@ class NotesMaker(
 
         val overviews = mutableListOf<String>()
         val points = mutableListOf<Pair<String, List<Source>>>()
+        val asides = mutableListOf<Pair<String, List<Source>>>()
+        // Who's talking, so a point doesn't count as backed up just because a line has a name in it.
+        val speakers = (names.values + lines.mapNotNull { it.who }).toSet()
+        var kind = WORK
         val decisions = mutableListOf<Pair<Decision, Source?>>()
         val todos = mutableListOf<Pair<Todo, Source?>>()
 
@@ -78,14 +86,38 @@ class NotesMaker(
             val overviewRaw = ask(0, "Reading the transcript", overviewAsk(n), 260, temperature)
             overviews += NotesFormat.overview(overviewRaw)
 
+            // What kind of recording it is, from the first part: a walk or play with a child is not a
+            // meeting, and treating it like one turns "I'll grab the leaves for you" into a to-do.
+            if (i == 0) {
+                val kindRaw = ask(0, "Reading the transcript", KIND_ASK, 8, 0f)
+                kind = kindOf(kindRaw)
+                trace.append("kind: ").append(kindRaw.trim()).append(" -> ").append(kind).append('\n')
+            }
+            val casual = kind == NotesFormat.CASUAL
+
+            // In a casual recording, what the person recording says to the recorder itself is often the
+            // part worth keeping. It gets its own short list.
+            if (casual) {
+                val asidesRaw = ask(1, "Finding what you said to yourself", ASIDES_ASK, 300, temperature.coerceAtMost(0.3f))
+                trace.append("part ${i + 1}: asides\n").append(asidesRaw.trim()).append('\n')
+                for (t in NotesFormat.themes(asidesRaw)) {
+                    val backed = backed(t, part, speakers)
+                    if (backed.isNotEmpty()) asides += t.text to backed.map { NotesFormat.source(t.text, it) }
+                }
+            }
+
             // Key points are themes, each with the lines behind it, so the note can play those moments.
-            val pointsRaw = ask(1, "Writing key points", POINTS, 600, temperature)
+            // A point is kept only when a line it points at (or the best match) shares its words.
+            val pointsRaw = ask(1, "Writing key points", if (casual) CASUAL_POINTS else POINTS, 600, temperature)
             for (t in NotesFormat.themes(pointsRaw)) {
-                points += t.text to NotesFormat.linesFor(t, part).map { NotesFormat.source(t.text, it) }
+                val backed = backed(t, part, speakers)
+                if (backed.isEmpty()) trace.append("dropped point with nothing behind it: ").append(t.text).append('\n')
+                else points += t.text to backed.map { NotesFormat.source(t.text, it) }
             }
 
             val structured = temperature.coerceAtMost(0.2f)
-            val decisionsRaw = ask(2, "Writing decisions", DECISIONS, 400, structured)
+            // Nothing gets decided on a walk with a child; asking only invites made-up ones.
+            val decisionsRaw = if (casual) "None" else ask(2, "Writing decisions", DECISIONS, 400, structured)
             trace.append("part ${i + 1}: decisions\n").append(decisionsRaw.trim()).append('\n')
             val found = NotesFormat.decisions(decisionsRaw).map { it to NotesFormat.lineFor(it, part) }
             val decided = confirm("decisions", found.map { (d, line) -> "${d.who ?: "Someone"}: ${d.what}" to line }, DECISION_RULE, room) { q, max ->
@@ -96,11 +128,12 @@ class NotesMaker(
             }
             trace.append("kept ${decided.count { it }} of ${found.size} decisions\n")
 
-            val todosRaw = ask(4, "Finding to-dos", TODOS, 600, structured)
-            var candidates = NotesFormat.todos(todosRaw)
+            val todosRaw = ask(4, "Finding to-dos", if (casual) CASUAL_TODOS else TODOS, 600, structured)
+            var candidates = NotesFormat.withoutRepeats(NotesFormat.todos(todosRaw), { it.what }, { it.line })
             // A small model sometimes skips a plain "I'll ..." line. Ask once more about those lines only;
-            // whatever comes back still goes through the check below.
-            val unclaimed = NotesFormat.unclaimedPromises(part, candidates)
+            // whatever comes back still goes through the check below. Not in casual talk, where
+            // "I'll get it for you" is about right now.
+            val unclaimed = if (casual) emptyList() else NotesFormat.unclaimedPromises(part, candidates)
             if (unclaimed.isNotEmpty()) {
                 val moreRaw = ask(4, "Finding to-dos", missedAsk(unclaimed), 80 + unclaimed.size * 40, structured)
                 trace.append("part ${i + 1}: second look at lines ${unclaimed.joinToString { it.n.toString() }}\n").append(moreRaw.trim()).append('\n')
@@ -110,7 +143,7 @@ class NotesMaker(
             val items = candidates.map { t ->
                 "${t.who ?: "Someone"} will ${t.what.replaceFirstChar { it.lowercase() }}" to NotesFormat.lineFor(t, part)
             }
-            val promised = confirm("to-dos", items, TODO_RULE, room) { q, max -> ask(5, "Checking to-dos", q, max, 0f) }
+            val promised = confirm("to-dos", items, if (casual) CASUAL_TODO_RULE else TODO_RULE, room) { q, max -> ask(5, "Checking to-dos", q, max, 0f) }
             val kept = candidates.filterIndexed { k, _ -> promised[k] }
             trace.append("part ${i + 1}: to-do candidates\n").append(todosRaw.trim()).append('\n')
             for (t in kept) {
@@ -128,7 +161,7 @@ class NotesMaker(
         }
 
         var overview = overviews.first()
-        var keyPoints = points.distinctBy { NoteItems.key(it.first) }
+        var keyPoints = NotesFormat.withoutRepeats(points, { it.first })
         if (n > 1) {
             onPhase("Putting it all together", 0.97f)
             overview = combine(
@@ -143,8 +176,10 @@ class NotesMaker(
         return Result(
             overview = overview,
             keyPoints = keyPoints,
-            decisions = decisions.distinctBy { NoteItems.key(it.first.what) },
-            todos = todos.distinctBy { NoteItems.key(it.first.what) },
+            asides = NotesFormat.withoutRepeats(asides, { it.first }),
+            kind = kind,
+            decisions = NotesFormat.withoutRepeats(decisions, { it.first.what }, { it.first.line }),
+            todos = NotesFormat.withoutRepeats(todos, { it.first.what }, { it.first.line }),
             reused = reused,
             asks = asks,
             trace = trace.toString(),
@@ -159,6 +194,12 @@ class NotesMaker(
             "Reply with the title only.\n\nNotes:\n\"\"\"\n$body\n\"\"\""
         val out = engine.generate(system, prompt, 64, 0.2f, { _, _ -> }, { }) ?: throw Summarizer.Cancelled()
         return Summarizer.tidyTitle(Summarizer.cleanOutput(out))
+    }
+
+    /** The lines that back up a theme, checked against their words (see [NotesFormat.backing]). */
+    private fun backed(t: NotesFormat.Theme, part: List<Line>, speakers: Collection<String>): List<Line> {
+        val byN = part.associateBy { it.n }
+        return NotesFormat.backing(t.text, t.lines.mapNotNull { byN[it] }.distinct(), part, speakers)
     }
 
     // ------------------------------------------------------------------ prompts
@@ -265,12 +306,56 @@ class NotesMaker(
 
 
     companion object {
+        const val WORK = "work"
+
+        /** Reads the one-word answer to [KIND_ASK]; anything unclear counts as work, the careful default. */
+        fun kindOf(raw: String): String {
+            val t = raw.lowercase()
+            return listOf(NotesFormat.CASUAL, "memo", "errand", WORK).firstOrNull { Regex("\\b$it\\b").containsMatchIn(t) } ?: WORK
+        }
+
+        const val KIND_ASK = "What kind of recording is this? Reply with one word:\n" +
+            "work - a meeting, a work call, an interview or planning something\n" +
+            "errand - a call or visit with a business, a doctor or a service\n" +
+            "memo - someone talking to themselves to note ideas, plans or thoughts\n" +
+            "casual - everyday time with family or friends, like a walk, a meal, a game or playing with a child\n" +
+            "Answer with the one word only."
+
+        const val ASIDES_ASK = "In between talking with the others, did the person recording talk to the recorder " +
+            "itself, like a voice memo, for example saying what they're doing, a thought about work or their day, " +
+            "or a story told to no one there? List what they said that way as 1 to 4 short points in plain words, " +
+            "each one about one thing, with a bar and the numbers of the lines. For example:\n" +
+            "- Annoyed that the car's warning light came back on | 12, 13\n" +
+            "Leave out everything said to the others there. Don't mix two stories into one point. " +
+            "If there's nothing like that, reply exactly: None."
+
+        const val CASUAL_POINTS = "List 2 to 5 key points of this recording: what was done and talked about, in " +
+            "plain words. After each point write a bar and the numbers of the lines where it comes up. For " +
+            "example:\n- Ava and her dad looked for bugs under rocks | 3, 6\n" +
+            "When it's pretend play or a game, say it's pretend (like 'Ava pretends the blocks are a cake'), " +
+            "don't report it as fact. Keep separate stories apart and don't join details from one into another. " +
+            "Leave out what the person recording said to themselves, and phrases that don't make sense. " +
+            "No heading, no other text."
+
+        const val CASUAL_TODOS = "This is a casual recording, so it most likely has no to-dos. List only a real task " +
+            "someone said they will do on another day or later, outside what they were doing together, like " +
+            "buying, calling, booking, sending or fixing something. Leave out anything done during the walk, " +
+            "game or play, pretend play, and things said to a child in the moment (like 'I'll get it for you').\n" +
+            "Write one line per to-do: '- Who | what they will do | when | line number'. When is a time only if " +
+            "someone said one, otherwise '-'.\nIf there are no to-dos, reply exactly: None."
+
+        const val CASUAL_TODO_RULE = "Answer yes only if it is a real task someone said they will do on another day " +
+            "or later, outside what they were doing together (like buying, calling, booking, sending or fixing " +
+            "something). Answer no if it happens during the walk, game or play, is pretend play, or is something " +
+            "said to a child in the moment."
+
         const val POINTS = "List the key points of this recording as 3 to 8 themes: what was talked about, with " +
             "important facts, numbers, dates and names. After each theme write a bar and the numbers of the lines " +
             "where it comes up. For example:\n" +
             "- The launch moves to May | 4, 9, 15\n- The budget is 12,000 dollars | 21\n" +
             "Leave out background voices, announcements, and passing asides that aren't part of the conversation, " +
-            "like items read off a shopping list. Leave out phrases that don't make sense rather than guessing " +
+            "like items read off a shopping list. Keep separate stories and topics apart; don't join details " +
+            "from one into another. Leave out phrases that don't make sense rather than guessing " +
             "what they meant. No heading, no other text."
 
         const val DECISIONS = "List the decisions made in this recording: things that were settled or chosen and " +

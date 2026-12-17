@@ -656,7 +656,7 @@ class JobManager(private val context: Context) {
         app.store.saveOutputs(
             rec.id,
             mapOf(
-                OutputType.SUMMARY to header + NotesFormat.summaryWithMoments(notes.overview, notes.keyPoints),
+                OutputType.SUMMARY to header + NotesFormat.summaryWithMoments(notes.overview, notes.keyPoints, notes.asides, notes.kind),
                 OutputType.DECISIONS to header + NotesFormat.decisionsWithSources(notes.decisions),
                 OutputType.TODOS to header + NotesFormat.todosMarkdown(notes.todos),
             ),
@@ -707,10 +707,10 @@ class JobManager(private val context: Context) {
         // Fit the notes in the model's room: cut each recording's part until the question fits.
         val room = (llama.contextSize.coerceAtLeast(2048) - llama.countTokens(com.emilioeh.voicenotes.data.DayRecap.SYSTEM) - 400)
         var per = 1400
-        var prompt = com.emilioeh.voicenotes.data.DayRecap.prompt(withNotes, recap.heard, per)
+        var prompt = com.emilioeh.voicenotes.data.DayRecap.prompt(withNotes, recap.heard, per, recap.you)
         while (llama.countTokens(prompt) > room && per > 200) {
             per = per * 3 / 4
-            prompt = com.emilioeh.voicenotes.data.DayRecap.prompt(withNotes, recap.heard, per)
+            prompt = com.emilioeh.voicenotes.data.DayRecap.prompt(withNotes, recap.heard, per, recap.you)
         }
         val live = StringBuilder()
         val out = llama.generate(

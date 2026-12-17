@@ -369,7 +369,7 @@ private fun CopyShareSheet(vm: AppViewModel, rec: Recording, transcript: List<Se
     val ctx = LocalContext.current
     val store = vm.core.store
     val parts = remember(rec.id, version) {
-        fun out(t: OutputType) = store.output(rec.id, t)?.let { Notifier.stripMadeWith(it) }?.takeIf { it.isNotBlank() }
+        fun out(t: OutputType) = store.output(rec.id, t)?.let { NotesFormat.withoutKind(Notifier.stripMadeWith(it)) }?.takeIf { it.isNotBlank() }
         val names = store.speakerNames(rec.id)
         val question = store.askQuestion(rec.id)
         listOfNotNull(
@@ -527,7 +527,24 @@ private fun NotesSections(
         }
     }
 
+    // What the person recording said to the recorder in between, in a casual recording.
+    val asides = remember(summary) { NotesFormat.asides(summary) }
+    if (asides.isNotEmpty()) {
+        SectionHeader("Said to yourself")
+        Panel(Modifier.fillMaxWidth().then(foundSection("Said to yourself", jump)).testTag("asides")) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                asides.forEachIndexed { i, point -> ThemeLine(rec.id, 100 + i, point, onSeek) }
+            }
+        }
+    }
+
     val decisions = remember(rec.id, version) { NoteItems.decisions(store.output(rec.id, OutputType.DECISIONS)?.let { Notifier.stripMadeWith(it) }) }
+    val todos = remember(todosMd) { NoteItems.todos(todosMd) }
+    if (NotesFormat.kind(summary) == NotesFormat.CASUAL && decisions.isEmpty() && todos.isEmpty()) {
+        // A walk or play time: no empty Decisions and To-dos headings, one plain line instead.
+        Hint("Everyday time together, so no decisions or to-dos.")
+        return
+    }
     SectionHeader("Decisions")
     if (decisions.isEmpty()) Hint("Nothing was decided in this one.")
     else Panel(Modifier.fillMaxWidth().then(foundSection("Decisions", jump))) {
@@ -536,7 +553,6 @@ private fun NotesSections(
         }
     }
 
-    val todos = remember(todosMd) { NoteItems.todos(todosMd) }
     val ticks = remember(rec.id, version) { store.ticks(rec.id) }
     SectionHeader("To-dos")
     if (todos.isEmpty()) Hint("Nobody committed to anything in this one.")

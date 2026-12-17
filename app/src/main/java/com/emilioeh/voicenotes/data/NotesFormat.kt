@@ -34,6 +34,11 @@ object NotesFormat {
     const val NO_TODOS = "No to-dos."
     private const val OVERVIEW = "## Overview"
     private const val KEY_POINTS = "## Key points"
+    private const val ASIDES = "## Said to yourself"
+    private val KIND = Regex("""<!--\s*kind:\s*([a-z]+)\s*-->""")
+
+    /** What kind of recording the notes are for. Casual ones (a walk, play, a meal) get no decisions or to-dos made up. */
+    const val CASUAL = "casual"
 
     // ------------------------------------------------------------------ transcript lines
 
@@ -129,12 +134,17 @@ object NotesFormat {
         return s to emptyList()
     }
 
-    private val TAIL_REFS = Regex("""^[\s\d,;&\-\[\]]*(?:lines?)?[\s\d,;&\-\[\]and]*\.?$""", RegexOption.IGNORE_CASE)
+    private val TAIL_REFS = Regex("""^[\s\d,;&\-–—\[\]]*(?:lines?)?[\s\d,;&\-–—\[\]andto]*\.?$""", RegexOption.IGNORE_CASE)
     // "(line 4)" or "[4]"; a bare "(2024)" stays part of the words.
     private val PAREN_REFS = Regex("""\s*(?:\(\s*lines?\s*|\[\s*(?:lines?\s*)?)(\d+(?:\s*(?:,|and|&)\s*\d+)*)\s*[)\]]\s*\.?\s*$""", RegexOption.IGNORE_CASE)
 
+    /** "3, 7, 10–12" as 3, 7, 10, 11, 12. A range is kept short, so a stray "1-900" can't flood the list. */
     private fun numbers(s: String): List<Int> =
-        Regex("""\d+""").findAll(s).mapNotNull { it.value.toIntOrNull() }.distinct().toList()
+        Regex("""(\d+)(?:\s*(?:-|–|—|to)\s*(\d+))?""").findAll(s).flatMap { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: return@flatMap emptySequence()
+            val b = m.groupValues[2].toIntOrNull()
+            if (b != null && b > a && b - a <= 12) (a..b).asSequence() else sequenceOf(a)
+        }.distinct().toList()
 
     /**
      * Splits the numbered lines, in order, into parts of at most [budget] tokens, so a transcript
@@ -301,6 +311,41 @@ object NotesFormat {
         return Source(seg.startMs, line.who, said)
     }
 
+    /**
+     * The lines that back up a point: of the lines the model pointed at, those that share a word with
+     * it (names of the people talking don't count, they're in every line). When none does, the line
+     * that matches it best, if any shares two words. Empty means nothing in the transcript backs it.
+     */
+    fun backing(text: String, pointed: List<Line>, all: List<Line>, names: Collection<String>, max: Int = 5): List<Line> {
+        val skip = names.flatMap { words(it) }.toSet()
+        val want = words(text) - skip
+        if (want.isEmpty()) return emptyList()
+        val kept = pointed.filter { overlap(want, words(it.text) - skip) >= 1 }.take(max)
+        if (kept.isNotEmpty()) return kept
+        val best = all.maxByOrNull { overlap(want, words(it.text) - skip) } ?: return emptyList()
+        return if (overlap(want, words(best.text) - skip) >= 2) listOf(best) else emptyList()
+    }
+
+    /**
+     * True when two items say the same thing: most of their words match, or they come from the same
+     * line and share a word ("Get the leaves for Lily" and "Grab leaves for Lily").
+     */
+    fun sameItem(a: String, b: String, lineA: Int? = null, lineB: Int? = null): Boolean {
+        val wa = words(a)
+        val wb = words(b)
+        if (wa.isEmpty() || wb.isEmpty()) return NoteItems.key(a) == NoteItems.key(b)
+        val shared = wa.count { it in wb }
+        if (lineA != null && lineA == lineB && shared >= 1) return true
+        return shared.toDouble() / minOf(wa.size, wb.size) >= 0.75 || shared.toDouble() / (wa + wb).size >= 0.5
+    }
+
+    /** [items] with later near-copies left out (see [sameItem]). */
+    fun <T> withoutRepeats(items: List<T>, text: (T) -> String, line: (T) -> Int? = { null }): List<T> {
+        val out = mutableListOf<T>()
+        for (it in items) if (out.none { o -> sameItem(text(o), text(it), line(o), line(it)) }) out += it
+        return out
+    }
+
     private val stop = setOf(
         "the", "and", "for", "that", "this", "with", "will", "you", "your", "they", "them", "have", "has", "are", "was",
         "were", "can", "could", "should", "would", "about", "into", "from", "what", "when", "then", "there", "their",
@@ -319,7 +364,13 @@ object NotesFormat {
         summaryWithMoments(overview, keyPoints.map { it to emptyList() })
 
     /** The summary file, each key point followed by the moments behind it as "  > m:ss Who: words" lines. */
-    fun summaryWithMoments(overview: String, keyPoints: List<Pair<String, List<Source>>>): String = buildString {
+    fun summaryWithMoments(
+        overview: String,
+        keyPoints: List<Pair<String, List<Source>>>,
+        asides: List<Pair<String, List<Source>>> = emptyList(),
+        kind: String? = null,
+    ): String = buildString {
+        if (kind != null) append("<!-- kind: ").append(kind).append(" -->\n")
         append(OVERVIEW).append('\n').append(overview.trim()).append("\n\n")
         append(KEY_POINTS).append('\n')
         if (keyPoints.isEmpty()) append("- Nothing stood out.\n")
@@ -327,7 +378,28 @@ object NotesFormat {
             append("- ").append(p).append('\n')
             moments.forEach { append(sourceLine(it)).append('\n') }
         }
+        if (asides.isNotEmpty()) {
+            append('\n').append(ASIDES).append('\n')
+            asides.forEach { (p, moments) ->
+                append("- ").append(p).append('\n')
+                moments.forEach { append(sourceLine(it)).append('\n') }
+            }
+        }
     }.trimEnd()
+
+    /** The kind the notes were made for ("casual", "work", ...), or null for older notes. */
+    fun kind(summaryMd: String?): String? = summaryMd?.let { KIND.find(it)?.groupValues?.get(1) }
+
+    /** The text without the kind mark, for copying and sharing. */
+    fun withoutKind(md: String): String = md.replace(Regex("""<!--\s*kind:[^>]*-->\s*"""), "")
+
+    /** What the person recording said to themselves, in between talking with others, or empty. */
+    fun asides(summaryMd: String?): List<KeyPoint> {
+        if (summaryMd == null) return emptyList()
+        val a = summaryMd.indexOf(ASIDES)
+        if (a < 0) return emptyList()
+        return keyPoints(summaryMd.substring(a + ASIDES.length))
+    }
 
     private fun sourceLine(src: Source) =
         "  > " + Speakers.stamp(src.atMs) + " " + (src.who?.let { "$it: " } ?: "") + src.said.replace('\n', ' ')
@@ -342,7 +414,7 @@ object NotesFormat {
                 if (out.isNotEmpty()) out[out.size - 1] = out.last().let { it.copy(moments = it.moments + src) }
                 continue
             }
-            val t = raw.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim()
+            val t = lineRef(raw.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim()).first.trimEnd('|').trim()
             if (t.isNotEmpty()) out += KeyPoint(t, emptyList())
         }
         return out
@@ -356,7 +428,8 @@ object NotesFormat {
         val k = body.indexOf(KEY_POINTS)
         if (o < 0 || k < 0 || k < o) return null
         val overview = body.substring(o + OVERVIEW.length, k).trim()
-        val points = body.substring(k + KEY_POINTS.length).trim()
+        val rest = body.substring(k + KEY_POINTS.length)
+        val points = rest.substringBefore(ASIDES).trim()
         return overview to points
     }
 

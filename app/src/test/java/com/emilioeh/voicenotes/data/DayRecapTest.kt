@@ -73,9 +73,21 @@ class DayRecapTest {
         val noNotes = n.copy(recording = rec("b", ms(today, 10)), overview = null)
         val p = DayRecap.prompt(listOf(n, noNotes), emptyList())
         assertTrue(p.contains("Recording 1: Talk a"))
-        assertTrue(p.contains("People: Ana\n"))
+        assertTrue(p.contains("With: Ana\n"))
         assertTrue(!p.contains("Talk b"))
         val cut = DayRecap.prompt(listOf(n.copy(overview = "x ".repeat(2000))), emptyList(), perNote = 300)
         assertTrue(cut.length < 1200)
+    }
+
+    @Test fun youAreWhoeverIsInMostRecordings() {
+        assertEquals("Sam", DayRecap.youOf(listOf(setOf("Sam", "Lily"), setOf("Sam", "Kai"), setOf("Ana"))))
+        assertNull(DayRecap.youOf(listOf(setOf("Sam", "Lily"))))
+        assertNull(DayRecap.youOf(listOf(setOf("Ana"), setOf("Ben"), setOf("Cy"))))
+    }
+
+    @Test fun kindOfRecordingIsReadLeniently() {
+        assertEquals("casual", com.emilioeh.voicenotes.ai.NotesMaker.kindOf("Casual."))
+        assertEquals("errand", com.emilioeh.voicenotes.ai.NotesMaker.kindOf("errand"))
+        assertEquals("work", com.emilioeh.voicenotes.ai.NotesMaker.kindOf("I think it's a chat"))
     }
 }
