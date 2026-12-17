@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -676,6 +677,8 @@ class MainFlowsTest {
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText(TODO_1, substring = true))
         shot("11b-recap-follow-up")
 
+        // Back to the top, where the day arrows are.
+        compose.onNodeWithTag("recap-list").performScrollToIndex(0)
         compose.onNodeWithTag("recap-older").performClick()
         waitText("Yesterday")
         waitText("Budget call")
