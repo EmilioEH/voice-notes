@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -653,5 +654,41 @@ class MainFlowsTest {
         log("second recording names=" + app.store.speakerNames(rec2.id))
         assertTrue("Ana should be recognized by voice", app.store.speakerNames(rec2.id).containsValue("Ana"))
         app.voiceprints.forget("Ana")
+    }
+
+    /**
+     * The Recap page: today's recording with what was decided and what to follow up, the arrow to
+     * the day before, and a tap on a recording that opens its note.
+     */
+    @Test fun t11_recapPage() {
+        grantAll(); E2e.clearAll()
+        E2e.seedMeeting()
+        E2e.seedMeeting(title = "Budget call", ageMs = 24 * 3_600_000L)
+        launch()
+        waitText("Recap")
+        compose.onNodeWithTag("switch-recap").performClick()
+        waitText("What you talked about")
+        assertTrue("Today", seen("Today"))
+        assertTrue("today's recording", seen(MEETING_TITLE))
+        assertTrue("not yesterday's", !seen("Budget call"))
+        shot("11a-recap-today")
+        compose.onNodeWithTag("recap-list").performScrollToNode(hasText("To follow up"))
+        compose.onNodeWithTag("recap-list").performScrollToNode(hasText(TODO_1, substring = true))
+        shot("11b-recap-follow-up")
+
+        compose.onNodeWithTag("recap-older").performClick()
+        waitText("Yesterday")
+        waitText("Budget call")
+        assertTrue("only that day", !seen(MEETING_TITLE))
+        shot("11c-recap-yesterday")
+        compose.onNodeWithTag("recap-newer").performClick()
+        waitText("Today")
+        waitText(MEETING_TITLE)
+
+        compose.onNodeWithTag("recap-list").performScrollToNode(hasText(MEETING_TITLE))
+        compose.onNodeWithText(MEETING_TITLE, useUnmergedTree = true).performClick()
+        waitText("Overview")
+        E2e.device.pressBack()
+        waitText("What you talked about")
     }
 }
