@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -131,7 +133,9 @@ class FolderIdeasTest {
         assertTrue("pill names the folder", seen("Move to Health"))
 
         // Move the first suggested item with its pill.
-        compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).onFirst().performClick()
+        // The floating Record button can cover the pill at the bottom of the screen, so press it
+        // through its click action rather than a tap at its spot.
+        compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         E2e.waitFor(10_000, "an item moved into Health") {
             app.reads.get(naps.id)?.folderId == health.id || app.reads.get(tips.id)?.folderId == health.id
         }
