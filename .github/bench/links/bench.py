@@ -26,8 +26,13 @@ def ask(system, user, max_tokens, temperature):
     r = post(LLM + "/v1/chat/completions", {
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": max_tokens, "temperature": temperature, "top_p": 0.95,
+        # The app turns thinking off (llama_jni.cpp enable_thinking = false), so the bench does too.
+        "chat_template_kwargs": {"enable_thinking": False},
     })
-    return r["choices"][0]["message"]["content"] or ""
+    m = r["choices"][0]["message"]
+    if m.get("reasoning_content"):
+        print("note: model also wrote", len(m["reasoning_content"]), "characters of thinking", file=sys.stderr)
+    return m.get("content") or ""
 
 
 def embed(texts):
