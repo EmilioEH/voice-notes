@@ -174,9 +174,9 @@ object Links {
     // closest tag pair of a real link scored about 0.35 to 0.6, while the middle of all pairs was about 0.19.
 
     /** How similar two abstract tags must be, at best, for a pair to count at all. */
-    const val MIN_BEST = 0.30f
+    const val MIN_BEST = 0.28f
     /** Lowest score a pair can have and still be shown. */
-    const val MIN_SCORE = 0.25f
+    const val MIN_SCORE = 0.20f
     /** Fewest tags for [centred] to take the shared direction out; fewer and the average is too unsteady. */
     const val MIN_TO_CENTRE = 8
 

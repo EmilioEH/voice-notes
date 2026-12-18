@@ -300,7 +300,7 @@ def main():
     for r in rows[:40]:
         md.append(f"| {r['score']:.3f} | {r['best']:.3f} | {r['abstract']:.3f} | {r['concrete']:.3f} | "
                   f"{r['a']} ~ {r['b']} | {r['sa']} ~ {r['sb']} |")
-    MIN_BEST, MIN_SCORE = 0.30, 0.25  # Links.kt
+    MIN_BEST, MIN_SCORE = 0.28, 0.20  # Links.kt
     passed = {tuple(sorted((r["a"], r["b"]))) for r in rows if r["best"] >= MIN_BEST and r["score"] >= MIN_SCORE}
     md.append(f"\n### At the app's limits (best {MIN_BEST}, score {MIN_SCORE}), before picking the top 30%\n")
     md.append(f"- expected found: {len(passed & exp)}/{len(exp)}; decoys passed: {len(passed & dec)}/{len(dec)}; "
