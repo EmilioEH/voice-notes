@@ -545,6 +545,8 @@ class Listener(
     }
 
     private fun write(dir: File, e: Int, i: Int, pcm: FloatArray, gap: Int): Made {
+        // A voice or speed change clears the cache while a sentence is being made: make the folder again.
+        dir.mkdirs()
         val f = File(dir, "${e}_$i.f32")
         val total = pcm.size + gap
         val bb = ByteBuffer.allocate(total * 4).order(ByteOrder.LITTLE_ENDIAN)
