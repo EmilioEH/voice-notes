@@ -210,7 +210,7 @@ class Connections(private val app: VoiceNotesApp) {
                 val keep = HashSet<Int>()
                 all.chunked(CHECK_BATCH).forEachIndexed { b, chunk ->
                     if (shouldStop()) throw Stopped()
-                    val reply = ask.ask(Links.CHECK_SYSTEM, Links.checkPrompt(chunk.map { it.text to it.quote }), 40, 0.1f)
+                    val reply = ask.ask(Links.CHECK_SYSTEM, Links.checkPrompt(chunk.map { it.text to it.quote }), 12 * chunk.size + 8, 0.1f)
                         ?: throw Stopped()
                     Links.parseKeep(reply, chunk.size).forEach { keep += b * CHECK_BATCH + it }
                 }

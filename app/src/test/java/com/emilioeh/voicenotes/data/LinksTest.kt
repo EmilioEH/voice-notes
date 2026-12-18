@@ -171,9 +171,9 @@ class LinksTest {
         val prompt = Links.checkPrompt(listOf("Ship a small beta first." to "Ana: let's ship a small beta on Friday", "The call took place in the office." to "Ben: hi everyone"))
         assertTrue(prompt.contains("1. Ship a small beta first."))
         assertTrue(prompt.contains("Said: \"Ben: hi everyone\""))
-        assertEquals(setOf(0), Links.parseKeep("1", 2))
-        assertEquals(setOf(0, 2), Links.parseKeep("Keep: 1, 3, 7\nbecause...", 3))
-        assertTrue(Links.parseKeep("NONE", 3).isEmpty())
+        assertEquals(setOf(0), Links.parseKeep("1 | keep\n2 | drop", 2))
+        assertEquals(setOf(0, 2), Links.parseKeep("1 | Keep\n2. drop\n**3** | keep\n7 | keep", 3))
+        assertTrue(Links.parseKeep("1 | drop\n2 | drop", 2).isEmpty())
         assertTrue(Links.parseKeep("", 3).isEmpty())
     }
 

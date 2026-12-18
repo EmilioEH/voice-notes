@@ -115,14 +115,21 @@ object Links {
         append("- What was said backs it up (a question alone, or words about something else, do not).\n")
         append("Drop notes that describe the setting or who is talking, small talk, play, jokes, a story's events, ")
         append("likes and dislikes, or plain facts with no lesson.\n\n")
-        append("Answer with only the numbers to keep, separated by commas, like: 2, 5. If none, answer NONE.")
+        append("Judge every note on its own. Answer with one line per note, in order, in this exact form:\n")
+        append("1 | keep\n2 | drop\n")
     }
+
+    private val KEEP_LINE = Regex("""^\s*\**\s*(\d+)\s*\**\s*[.):|-]*\s*\**\s*(keep|drop)\b""", RegexOption.IGNORE_CASE)
 
     /** The point numbers (from 0) the model kept. Anything it didn't clearly keep is dropped. */
     fun parseKeep(reply: String, count: Int): Set<Int> {
-        val first = reply.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return emptySet()
-        if (first.uppercase().startsWith("NONE")) return emptySet()
-        return Regex("""\d+""").findAll(first).mapNotNull { it.value.toIntOrNull() }.filter { it in 1..count }.map { it - 1 }.toSet()
+        val out = HashSet<Int>()
+        for (line in reply.lines()) {
+            val m = KEEP_LINE.find(line) ?: continue
+            val n = m.groupValues[1].toIntOrNull() ?: continue
+            if (n in 1..count && m.groupValues[2].equals("keep", true)) out += n - 1
+        }
+        return out
     }
 
     /** The model's key points for one part, keeping only those whose quote really is in the passage. */

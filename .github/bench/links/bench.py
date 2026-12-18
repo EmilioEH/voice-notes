@@ -215,15 +215,18 @@ def check_prompt(points):
           "- What was said backs it up (a question alone, or words about something else, do not).\n"
           "Drop notes that describe the setting or who is talking, small talk, play, jokes, a story's events, "
           "likes and dislikes, or plain facts with no lesson.\n\n"
-          "Answer with only the numbers to keep, separated by commas, like: 2, 5. If none, answer NONE.")
+          "Judge every note on its own. Answer with one line per note, in order, in this exact form:\n"
+          "1 | keep\n2 | drop\n")
     return s
 
 
 def parse_keep(reply, count):
-    lines = [l.strip() for l in reply.splitlines() if l.strip()]
-    if not lines or lines[0].upper().startswith("NONE"):
-        return set()
-    return {int(x) - 1 for x in re.findall(r"\d+", lines[0]) if 1 <= int(x) <= count}
+    out = set()
+    for line in reply.splitlines():
+        m = re.match(r"^\s*\**\s*(\d+)\s*\**\s*[.):|-]*\s*\**\s*(keep|drop)\b", line, re.I)
+        if m and 1 <= int(m.group(1)) <= count and m.group(2).lower() == "keep":
+            out.add(int(m.group(1)) - 1)
+    return out
 
 
 JUDGE_SYSTEM = ("You decide whether two ideas from different subjects share a real, specific idea underneath that would help "
@@ -311,9 +314,9 @@ def main():
             md.append(f"**{it['title']}**: casual, left out\n")
             continue
         cand = [p for p in it["points"] if p.get("said")]
-        reply = ask(CHECK_SYSTEM, check_prompt([(p["t"], p["said"]) for p in cand]), 40, 0.1)
+        reply = ask(CHECK_SYSTEM, check_prompt([(p["t"], p["said"]) for p in cand]), 12 * len(cand) + 8, 0.1)
         keep = parse_keep(reply, len(cand))
-        md.append(f"**{it['title']}** (reply `{reply.strip()[:60]}`)\n")
+        md.append(f"**{it['title']}** (reply `{' / '.join(reply.split())[:80]}`)\n")
         for n, p in enumerate(cand):
             ok = n in keep
             verdict = ("kept" if ok else "dropped") + (" (noise)" if p.get("noise") else "")
