@@ -276,9 +276,9 @@ object Links {
     /** Most links shown. */
     const val MAX_LINKS = 60
     /** Most links any one point takes part in, so one busy point doesn't fill the page. */
-    const val PER_POINT = 1
+    const val PER_POINT = 2
     /** Most links any one recording or reading takes part in. */
-    const val PER_ITEM = 2
+    const val PER_ITEM = 3
     /** Most pairs sent to the checker in one run, best scores first. */
     const val TO_JUDGE = 40
     /** Most pairs per point and per item among those sent to the checker (looser than what's shown). */

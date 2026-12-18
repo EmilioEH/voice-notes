@@ -263,7 +263,7 @@ def parse_judge(reply):
 
 MIN_BEST, MIN_SCORE = 0.28, 0.20
 TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM = 40, 2, 5
-MAX_LINKS, PER_POINT, PER_ITEM = 60, 1, 2
+MAX_LINKS, PER_POINT, PER_ITEM = 60, 2, 3
 
 
 def limit(links, most, per_point, per_item):
