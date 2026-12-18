@@ -170,10 +170,37 @@ object Links {
 
     // ------------------------------------------------------------------ matching
 
+    // The two limits below are for centred vectors (see [centred]). On made-up notes (connections bench) the
+    // closest tag pair of a real link scored about 0.35 to 0.6, while the middle of all pairs was about 0.19.
+
     /** How similar two abstract tags must be, at best, for a pair to count at all. */
-    const val MIN_BEST = 0.62f
+    const val MIN_BEST = 0.30f
     /** Lowest score a pair can have and still be shown. */
-    const val MIN_SCORE = 0.30f
+    const val MIN_SCORE = 0.25f
+    /** Fewest tags for [centred] to take the shared direction out; fewer and the average is too unsteady. */
+    const val MIN_TO_CENTRE = 8
+
+    /**
+     * The tag vectors with their average taken away, then set back to length 1. The embedding model puts all
+     * short phrases close together (about 0.8 alike on average), which hides what sets two ideas apart;
+     * taking out the shared part spreads them so related tags stand out.
+     */
+    fun centred(vectors: Map<String, FloatArray>): Map<String, FloatArray> {
+        if (vectors.size < MIN_TO_CENTRE) return vectors
+        val dims = vectors.values.first().size
+        val mean = FloatArray(dims)
+        for (v in vectors.values) for (i in 0 until min(dims, v.size)) mean[i] += v[i] / vectors.size
+        return vectors.mapValues { (_, v) ->
+            val c = FloatArray(dims) { i -> (if (i < v.size) v[i] else 0f) - mean[i] }
+            var n = 0.0
+            for (x in c) n += x * x
+            if (n > 1e-12) {
+                val inv = (1.0 / kotlin.math.sqrt(n)).toFloat()
+                for (i in c.indices) c[i] *= inv
+            }
+            c
+        }
+    }
     /** How much shared concrete subject counts against a pair. */
     const val CONCRETE_WEIGHT = 0.5f
     /** Pairs scored in full per point, after a quick first look. */

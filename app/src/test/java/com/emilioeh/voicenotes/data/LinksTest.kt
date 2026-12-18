@@ -114,6 +114,28 @@ class LinksTest {
         assertEquals(1, otherFolders.size)
     }
 
+    @Test fun centringSpreadsCrowdedVectorsApart() {
+        // Ten made-up tags that all lean the same way, with two that share a second direction.
+        val common = 0.9f
+        val vs = (0 until 10).associate { i ->
+            val x = FloatArray(12)
+            x[0] = common
+            x[1 + i] = 0.3f
+            if (i == 1) x[1] = 0.3f // tag 1 also leans toward tag 0's own direction
+            "tag$i" to v(*x)
+        }
+        val before = Links.dot(vs["tag0"]!!, vs["tag5"]!!)
+        val c = Links.centred(vs)
+        val after = Links.dot(c["tag0"]!!, c["tag5"]!!)
+        assertTrue("unrelated tags look alike before ($before)", before > 0.8f)
+        assertTrue("unrelated tags come apart after ($after)", after < 0.2f)
+        assertTrue(Links.dot(c["tag0"]!!, c["tag1"]!!) > after + 0.2f)
+        for (x in c.values) assertEquals(1f, Links.dot(x, x), 1e-4f)
+        // Too few tags to trust an average: left as they are.
+        val few = vs.entries.take(3).associate { it.key to it.value }
+        assertTrue(Links.centred(few) === few)
+    }
+
     @Test fun picksTheBestAndSpreadsThemOut() {
         fun link(a: String, b: String, s: Float) = Links.Link(Links.Point(a, "point $a"), Links.Point(b, "point $b"), "t", "t", s)
         val scored = (1..40).map { link("rec:hub", "read:$it", 0.9f - it * 0.01f) } +

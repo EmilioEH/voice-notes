@@ -247,14 +247,15 @@ class Connections(private val app: VoiceNotesApp) {
                     missing.chunked(64).forEachIndexed { i, chunk ->
                         if (shouldStop()) throw Stopped()
                         phase("Comparing ideas", i * 64f / missing.size)
-                        chunk.zip(e.clustering(chunk)).forEach { (t, v) -> vectors[t] = v }
+                        chunk.zip(e.similarity(chunk)).forEach { (t, v) -> vectors[t] = v }
                     }
                 }
                 val used = tagged.flatMap { it.tags.all }.toSet()
                 writeVectors(vectors.filterKeys { it in used })
             }
             phase("Finding links", null)
-            val found = Links.match(tagged, { vectors[it] }, { subjectOf(it) })
+            val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
+            val found = Links.match(tagged, { centred[it] }, { subjectOf(it) })
             val now = System.currentTimeMillis()
             writeLinks(now, found)
             _links.value = found

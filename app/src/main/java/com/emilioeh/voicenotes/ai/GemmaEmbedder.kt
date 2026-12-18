@@ -13,8 +13,11 @@ class GemmaEmbedder(path: String, threads: Int = 4) : Closeable {
         check(handle != 0L) { "The connections model could not be loaded. It may be damaged or not fully downloaded." }
     }
 
-    /** Vectors for short labels and phrases compared with each other (both sides the same kind). */
-    fun clustering(texts: List<String>): List<FloatArray> = embed(texts.map { clusteringPrompt(it) })
+    /**
+     * Vectors for short labels and phrases compared with each other (both sides the same kind). The
+     * connections bench ranked linked ideas best with the sentence similarity prompt.
+     */
+    fun similarity(texts: List<String>): List<FloatArray> = embed(texts.map { similarityPrompt(it) })
 
     @Synchronized
     fun embed(texts: List<String>): List<FloatArray> {
@@ -47,6 +50,6 @@ class GemmaEmbedder(path: String, threads: Int = 4) : Closeable {
         const val DIMS = 256
         private const val BATCH = 64
 
-        fun clusteringPrompt(text: String) = "task: clustering | query: ${text.trim()}"
+        fun similarityPrompt(text: String) = "task: sentence similarity | query: ${text.trim()}"
     }
 }
