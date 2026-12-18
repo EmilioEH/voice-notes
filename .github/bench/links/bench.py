@@ -4,11 +4,15 @@ shows the scores of the pairs we expect to link and of the look-alike pairs that
 
 The prompts and the scoring copy app/src/main/java/com/emilioeh/voicenotes/data/Links.kt; keep them in step.
 
-Usage: python -I bench.py items.json llm_url embed_url out.md
+Since the checker was added it runs the whole pipeline the app runs: the recording point check, key points
+from readings, tags (vague ones dropped), centred tag vectors, matching, then the checker (Qwen3 4B
+Instruct) on the best pairs, and reports what would be shown.
+
+Usage: python -I bench.py items.json llm_url embed_url judge_url out.md
 """
 import json, math, re, sys, urllib.request
 
-ITEMS, LLM, EMB, OUT = sys.argv[1:5]
+ITEMS, LLM, EMB, JUDGE, OUT = sys.argv[1:6]
 
 POINTS_SYSTEM = "You pull the main ideas out of a passage of writing. You only use what the passage says."
 TAGS_SYSTEM = "You label ideas from two angles: what each is concretely about, and the general pattern underneath it."
@@ -22,8 +26,8 @@ def post(url, body):
         return json.loads(r.read())
 
 
-def ask(system, user, max_tokens, temperature):
-    r = post(LLM + "/v1/chat/completions", {
+def ask(system, user, max_tokens, temperature, url=None):
+    r = post((url or LLM) + "/v1/chat/completions", {
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "max_tokens": max_tokens, "temperature": temperature, "top_p": 0.95,
         # The app turns thinking off (llama_jni.cpp enable_thinking = false), so the bench does too.
@@ -96,9 +100,12 @@ def points_prompt(section, most):
             "Write up to " + str(most) + " key ideas from this passage, the most important first. "
             "For each, one line: the idea in your own words, then a bar, then the quote. For example:\n"
             "Short daily practice does more than rare long sessions. | ten minutes every day did more than an hour on Sunday\n"
+            "An idea is a claim, a lesson, a finding, or a way of doing something that someone could use elsewhere. "
+            "Not an idea: what happens next in a story, who says what to whom, a description of a place or a scene, "
+            "or a passing remark. For a story, only write an idea if the story itself makes a point; otherwise write NONE. "
             "The idea is one plain sentence of 25 words or fewer that makes sense on its own. "
             "The quote is a short phrase of 5 to 20 words copied word for word from the passage that backs the idea. "
-            "If the passage has no real idea (a list of links, thanks, a table of contents, references), write NONE.")
+            "If the passage has no real idea (story events, a list of links, thanks, a table of contents, references), write NONE.")
 
 
 def parse_points(reply, section, most):
@@ -131,9 +138,12 @@ def tags_prompt(points):
          "N | concrete: tag; tag | abstract: tag; tag; tag\n\n"
          "Concrete tags name the specific subject, field, thing or people the idea is about, 1 to 3 words each "
          "(like \"toddler bedtime\", \"bridge design\", \"sales calls\").\n"
-         "Abstract tags name the general pattern, principle or tension underneath, in plain words that could just as "
-         "well describe something in a completely different field, 2 to 5 words each "
-         "(like \"small habits add up\", \"feedback comes too late\", \"trust is built slowly\"). "
+         "Abstract tags name the specific mechanism underneath: how one thing causes or changes another, in plain "
+         "words that could just as well describe something in a completely different field, 3 to 6 words each "
+         "(like \"small habits add up\", \"feedback comes too late\", \"trust is built slowly\", "
+         "\"rules work when they are visible\"). "
+         "Never use vague tags that would fit almost anything, like \"context shapes meaning\", \"shared experience\", "
+         "\"emotional resonance\", \"relationships matter\" or \"perspective changes things\". "
          "Never repeat a concrete word in an abstract tag.\n"
          "Give 2 concrete and 3 abstract tags per idea.\n\nIdeas:\n")
     for i, p in enumerate(points):
@@ -169,7 +179,7 @@ def parse_tags(reply, count):
         c, a = field(m.group(2), "concrete"), field(m.group(2), "abstract")
         if not a:
             continue
-        out[n - 1] = (c[:4], [x for x in a if x not in c][:5])
+        out[n - 1] = (c[:4], [x for x in a if x not in c and not is_vague(x)][:5])
     return out
 
 
@@ -183,135 +193,224 @@ def soft(a, b):
     return sum(max(dot(x, y) for y in b) for x in a) / len(a)
 
 
+
+VAGUE = set(['affect', 'affects', 'are', 'balance', 'be', 'can', 'change', 'changes', 'changing', 'complex', 'complexity', 'connect', 'connected', 'connection', 'connections', 'consequence', 'consequences', 'context', 'contexts', 'create', 'creates', 'danger', 'define', 'defined', 'defines', 'dictate', 'dictates', 'drive', 'drives', 'dynamic', 'dynamics', 'emotion', 'emotional', 'emotions', 'everything', 'exist', 'existence', 'exists', 'experience', 'experiences', 'feeling', 'feelings', 'grow', 'growth', 'has', 'have', 'human', 'identity', 'impact', 'impacts', 'importance', 'important', 'influence', 'influences', 'interaction', 'interactions', 'is', 'journey', 'key', 'life', 'matter', 'matters', 'meaning', 'meaningful', 'meanings', 'nature', 'obligation', 'obligations', 'others', 'people', 'personal', 'perspective', 'perspectives', 'potential', 'power', 'reality', 'relation', 'relationship', 'relationships', 'resonance', 'resonates', 'role', 'roles', 'scale', 'self', 'shape', 'shaped', 'shapes', 'shaping', 'share', 'shared', 'sharing', 'something', 'stories', 'story', 'thing', 'things', 'truth', 'understand', 'understanding', 'value', 'values', 'world'])
+SMALL = set(['a', 'an', 'and', 'by', 'for', 'from', 'how', 'in', 'its', 'of', 'on', 'or', 'our', 'the', 'their', 'to', 'what', 'with'])
+
+
+def is_vague(tag):
+    ws = [w for w in re.split(r"[^\w']+", tag.lower()) if w and w not in SMALL and not w.isdigit()]
+    return not ws or all(w in VAGUE for w in ws)
+
+
+CHECK_SYSTEM = "You sort notes from a recording into real ideas worth keeping and everything else. You are strict."
+
+
+def check_prompt(points):
+    s = "Each numbered note below is a key point from a recording, followed by what was said that backs it.\n\n"
+    for i, (p, said) in enumerate(points):
+        s += f"{i + 1}. {p.strip()}\n   Said: \"{said.strip()[:300]}\"\n"
+    s += ("\nKeep a note only if both are true:\n"
+          "- It is a real idea: a claim, a lesson, a decision with its reason, a finding, or a way of doing something.\n"
+          "- What was said backs it up (a question alone, or words about something else, do not).\n"
+          "Drop notes that describe the setting or who is talking, small talk, play, jokes, a story's events, "
+          "likes and dislikes, or plain facts with no lesson.\n\n"
+          "Answer with only the numbers to keep, separated by commas, like: 2, 5. If none, answer NONE.")
+    return s
+
+
+def parse_keep(reply, count):
+    lines = [l.strip() for l in reply.splitlines() if l.strip()]
+    if not lines or lines[0].upper().startswith("NONE"):
+        return set()
+    return {int(x) - 1 for x in re.findall(r"\d+", lines[0]) if 1 <= int(x) <= count}
+
+
+JUDGE_SYSTEM = ("You decide whether two ideas from different subjects share a real, specific idea underneath that would help "
+                "someone think about one by way of the other. You are strict: most pairs you see should fail.")
+JUDGE_PASS = 4
+
+
+def judge_prompt(a, aq, b, bq):
+    return ("Idea A: " + a.strip() + "\n" + "Backed by: \"" + aq.strip()[:300] + "\"\n\n"
+            "Idea B: " + b.strip() + "\n" + "Backed by: \"" + bq.strip()[:300] + "\"\n\n"
+            "Score the pair from 1 to 5:\n"
+            "5: both are real ideas, each is backed by its words, and they share a specific, surprising mechanism.\n"
+            "4: both are real ideas, each is backed, and they share a clear, specific mechanism.\n"
+            "3: a loose or obvious overlap.\n"
+            "2: they only share a vague theme (like \"context matters\", \"people have feelings\", \"things change\").\n"
+            "1: no real link, or either side is not a real idea: a description of a scene, small talk, play, "
+            "a story's events, a passing like, a question, or words that don't back the idea. "
+            "Also 1 when they only share a word that means different things.\n\n"
+            "Answer in one line: the score, a bar, then the shared idea in plain words, 3 to 12 words, "
+            "that would fit both. For example:\n4 | small steady inputs beat rare big ones")
+
+
+def parse_judge(reply):
+    for raw in reply.splitlines():
+        m = re.match(r"^\s*\**\s*(?:score\s*[:=]?\s*)?([1-5])\s*(?:/\s*5)?\s*\**\s*[|:\-]\s*(.*)$", raw, re.I)
+        if m:
+            return int(m.group(1)), m.group(2).strip().strip('"*\u201c\u201d.').strip()
+    for raw in reply.splitlines():
+        m = re.match(r"^\s*\**\s*([1-5])\s*\**\s*$", raw)
+        if m:
+            return int(m.group(1)), ""
+    return None
+
+
+MIN_BEST, MIN_SCORE = 0.28, 0.20
+TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM = 40, 2, 5
+MAX_LINKS, PER_POINT, PER_ITEM = 60, 1, 2
+
+
+def limit(links, most, per_point, per_item):
+    uses, items, pairs, out = {}, {}, set(), []
+    for l in sorted(links, key=lambda l: -l["score"]):
+        if len(out) >= most:
+            break
+        ip = tuple(sorted((l["a"], l["b"])))
+        if ip in pairs:
+            continue
+        ka, kb = (l["a"], l["ta"]), (l["b"], l["tb"])
+        if uses.get(ka, 0) >= per_point or uses.get(kb, 0) >= per_point:
+            continue
+        if items.get(l["a"], 0) >= per_item or items.get(l["b"], 0) >= per_item:
+            continue
+        pairs.add(ip)
+        for k in (ka, kb):
+            uses[k] = uses.get(k, 0) + 1
+        for k in (l["a"], l["b"]):
+            items[k] = items.get(k, 0) + 1
+        out.append(l)
+    return out
+
+
+def centred(vec):
+    keys = list(vec)
+    if len(keys) < 8:
+        return vec
+    m = [sum(vec[k][d] for k in keys) / len(keys) for d in range(len(vec[keys[0]]))]
+    out = {}
+    for k in keys:
+        v = [x - y for x, y in zip(vec[k], m)]
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        out[k] = [x / n for x in v]
+    return out
+
+
 def main():
     data = json.load(open(ITEMS))
     md = ["# Connections bench (made-up items)\n"]
-    pts = []  # (item, folder, text, quote)
+    pts = []  # dict(item, folder, text, quote, noise)
+    noisy_items = {it["id"] for it in data["items"] if it.get("noise") or it.get("casual")}
+    md.append("## Recording key points: the check\n")
+    for it in data["items"]:
+        if it["kind"] != "recording":
+            continue
+        if it.get("casual"):
+            md.append(f"**{it['title']}**: casual, left out\n")
+            continue
+        cand = [p for p in it["points"] if p.get("said")]
+        reply = ask(CHECK_SYSTEM, check_prompt([(p["t"], p["said"]) for p in cand]), 40, 0.1)
+        keep = parse_keep(reply, len(cand))
+        md.append(f"**{it['title']}** (reply `{reply.strip()[:60]}`)\n")
+        for n, p in enumerate(cand):
+            ok = n in keep
+            verdict = ("kept" if ok else "dropped") + (" (noise)" if p.get("noise") else "")
+            right = ok != bool(p.get("noise"))
+            md.append(f"- {'✅' if right else '❌'} {verdict}: {p['t']}")
+            if ok:
+                pts.append(dict(item=it["id"], folder=it["folder"], text=p["t"], quote=p["said"], noise=bool(p.get("noise"))))
+        md.append("")
+
     md.append("## Key points from readings\n")
     for it in data["items"]:
-        if it["kind"] == "recording":
-            for p in it["points"]:
-                pts.append((it["id"], it["folder"], p, ""))
+        if it["kind"] != "reading":
             continue
         secs = sections([tuple(b) for b in it["blocks"]])
         most = 2 if len(secs) > 4 else 3
         for text, _ in secs:
             reply = ask(POINTS_SYSTEM, points_prompt(text, most), 320, 0.2)
             got, dropped = parse_points(reply, text, most)
-            md.append(f"**{it['title']}** ({len(got)} kept, {len(dropped)} dropped for a quote not in the text)\n")
+            md.append(f"**{it['title']}**{' (a story with no point: should give none)' if it.get('noise') else ''}: "
+                      f"{len(got)} kept, {len(dropped)} dropped for a quote not in the text\n")
             for idea, q in got:
                 md.append(f"- {idea}  \n  _\"{q}\"_")
-                pts.append((it["id"], it["folder"], idea, q))
-            for d in dropped:
-                md.append(f"- dropped: `{d}`")
-            md.append("<details><summary>raw reply</summary>\n\n```\n" + reply + "\n```\n</details>\n")
+                pts.append(dict(item=it["id"], folder=it["folder"], text=idea, quote=q, noise=bool(it.get("noise"))))
+            md.append("")
 
     md.append("## Tags\n")
     tags = []
+    raw_vague = 0
     for k in range(0, len(pts), 8):
         batch = pts[k:k + 8]
-        reply = ask(TAGS_SYSTEM, tags_prompt([p[2] for p in batch]), 90 * len(batch), 0.3)
+        reply = ask(TAGS_SYSTEM, tags_prompt([p["text"] for p in batch]), 90 * len(batch), 0.3)
+        raw_vague += sum(1 for l in reply.splitlines() for t in field(l, "abstract") if is_vague(t))
         tags += parse_tags(reply, len(batch))
         md.append("<details><summary>raw reply</summary>\n\n```\n" + reply + "\n```\n</details>\n")
+    md.append(f"Vague abstract tags dropped: {raw_vague}\n")
     for p, (c, a) in zip(pts, tags):
-        md.append(f"- **{p[0]}**: {p[2]}  \n  concrete: {', '.join(c) or '(none)'} · abstract: {', '.join(a) or '(none)'}")
+        md.append(f"- **{p['item']}**: {p['text']}  \n  concrete: {', '.join(c) or '(none)'} · abstract: {', '.join(a) or '(none)'}")
 
     allt = sorted({t for c, a in tags for t in c + a})
+    vec = centred(dict(zip(allt, embed(allt, PREFIXES["similarity"])))) if allt else {}
+
+    rows = []
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            pi, pj = pts[i], pts[j]
+            if pi["item"] == pj["item"] or pi["folder"] == pj["folder"]:
+                continue
+            ai = [(t, vec[t]) for t in tags[i][1]]
+            aj = [(t, vec[t]) for t in tags[j][1]]
+            if not ai or not aj:
+                continue
+            best, ba, bb = max((dot(va, vb), ta, tb) for ta, va in ai for tb, vb in aj)
+            if best < MIN_BEST:
+                continue
+            A = (soft([v for _, v in ai], [v for _, v in aj]) + soft([v for _, v in aj], [v for _, v in ai])) / 2
+            ci, cj = [vec[t] for t in tags[i][0]], [vec[t] for t in tags[j][0]]
+            C = 0.0 if not ci or not cj else (soft(ci, cj) + soft(cj, ci)) / 2
+            score = (A + best) / 2 - CONCRETE_WEIGHT * C
+            if score < MIN_SCORE:
+                continue
+            rows.append(dict(a=pi["item"], b=pj["item"], ta=pi["text"], tb=pj["text"], qa=pi["quote"], qb=pj["quote"],
+                             noise=pi["noise"] or pj["noise"], score=score, tag=ba + " ~ " + bb))
     exp = {tuple(sorted(p)) for p in data["expect"]}
     dec = {tuple(sorted(p)) for p in data["decoys"]}
 
-    def score_rows(vec):
-        rows = []
-        for i in range(len(pts)):
-            for j in range(i + 1, len(pts)):
-                (si, fi, ti, _), (sj, fj, tj, _) = pts[i], pts[j]
-                if si == sj or fi == fj:
-                    continue
-                ai = [(t, vec[t]) for t in tags[i][1]]
-                aj = [(t, vec[t]) for t in tags[j][1]]
-                if not ai or not aj:
-                    continue
-                best, ba, bb = max((dot(va, vb), ta, tb) for ta, va in ai for tb, vb in aj)
-                A = (soft([v for _, v in ai], [v for _, v in aj]) + soft([v for _, v in aj], [v for _, v in ai])) / 2
-                ci, cj = [vec[t] for t in tags[i][0]], [vec[t] for t in tags[j][0]]
-                C = 0.0 if not ci or not cj else (soft(ci, cj) + soft(cj, ci)) / 2
-                score = (A + best) / 2 - CONCRETE_WEIGHT * C
-                rows.append(dict(a=si, b=sj, ta=ti, tb=tj, best=best, abstract=A, concrete=C, score=score, sa=ba, sb=bb))
-        rows.sort(key=lambda r: -r["score"])
-        return rows
+    def kind(r):
+        k = tuple(sorted((r["a"], r["b"])))
+        if r["noise"] or r["a"] in noisy_items or r["b"] in noisy_items:
+            return "noise"
+        return "expected" if k in exp else "decoy" if k in dec else "other"
 
-    def items_best(rows):
-        best = {}
-        for r in rows:
-            k = tuple(sorted((r["a"], r["b"])))
-            best[k] = max(best.get(k, -9), r["score"])
-        return best
-
-    def auc(best):
-        pos = [v for k, v in best.items() if k in exp]
-        neg = [v for k, v in best.items() if k not in exp]
-        if not pos or not neg:
-            return float("nan")
-        return sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg))
-
-    def centred(vec):
-        keys = list(vec)
-        m = [sum(vec[k][d] for k in keys) / len(keys) for d in range(len(vec[keys[0]]))]
-        out = {}
-        for k in keys:
-            v = [x - y for x, y in zip(vec[k], m)]
-            n = math.sqrt(sum(x * x for x in v)) or 1.0
-            out[k] = [x / n for x in v]
-        return out
-
-    md.append("\n## Embedding choices compared (item pairs)\n")
-    md.append("AUC: how often an expected pair outranks any other pair (1.0 perfect, 0.5 chance). "
-              "Top 10: expected pairs among the 10 best item pairs. Decoy rank: where the same-word pair lands.\n")
-    md.append("| prefix | centred | AUC | top 10 | decoy rank | all-tag mean similarity |")
+    sent = limit(rows, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM)
+    md.append(f"\n## The checker (Qwen3 4B Instruct) on {len(sent)} pairs, from {len(rows)} that passed matching\n")
+    md.append("| verdict | score | kind | items | shared idea | match score |")
     md.append("|---|---|---|---|---|---|")
-    results = []
-    for pname, pre in PREFIXES.items():
-        raw = dict(zip(allt, embed(allt, pre))) if allt else {}
-        for cen in (False, True):
-            vec = centred(raw) if cen else raw
-            keys = list(vec)
-            sims = [dot(vec[a], vec[b]) for x, a in enumerate(keys) for b in keys[x + 1:]]
-            rows = score_rows(vec)
-            best = items_best(rows)
-            order = sorted(best, key=lambda k: -best[k])
-            top = sum(1 for k in order[:10] if k in exp)
-            drank = next((n + 1 for n, k in enumerate(order) if k in dec), "-")
-            a = auc(best)
-            results.append((a, pname, cen, rows, best))
-            md.append(f"| {pname} | {'yes' if cen else 'no'} | {a:.3f} | {top}/10 | {drank} of {len(order)} | "
-                      f"{sum(sims) / max(1, len(sims)):.3f} |")
+    passed = []
+    for r in sent:
+        reply = ask(JUDGE_SYSTEM, judge_prompt(r["ta"], r["qa"], r["tb"], r["qb"]), 40, 0.2, JUDGE)
+        got = parse_judge(reply) or (0, "(unreadable: " + reply.strip()[:40] + ")")
+        r["judge"], r["idea"] = got
+        ok = got[0] >= JUDGE_PASS
+        if ok:
+            passed.append(dict(r, score=got[0] + r["score"]))
+        md.append(f"| {'pass' if ok else 'fail'} | {got[0]} | {kind(r)} | {r['a']} ~ {r['b']} | {got[1]} | {r['score']:.3f} |")
+    shown = limit(passed, MAX_LINKS, PER_POINT, PER_ITEM)
 
-    a, pname, cen, rows, best = max(results, key=lambda r: r[0])
-    md.append(f"\n## Best choice: prefix {pname}, centred {'yes' if cen else 'no'}\n")
-    md.append("### Item pairs, best first\n")
-    md.append("| kind | best pair score | items |")
-    md.append("|---|---|---|")
-    for k in sorted(best, key=lambda k: -best[k]):
-        kind = "expected" if k in exp else "decoy" if k in dec else "other"
-        md.append(f"| {kind} | {best[k]:.3f} | {k[0]} ~ {k[1]} |")
-    md.append("\n### Point pairs, top 40\n")
-    md.append("| score | best tag match | abstract | concrete | items | shared |")
-    md.append("|---|---|---|---|---|---|")
-    for r in rows[:40]:
-        md.append(f"| {r['score']:.3f} | {r['best']:.3f} | {r['abstract']:.3f} | {r['concrete']:.3f} | "
-                  f"{r['a']} ~ {r['b']} | {r['sa']} ~ {r['sb']} |")
-    MIN_BEST, MIN_SCORE = 0.28, 0.20  # Links.kt
-    passed = {tuple(sorted((r["a"], r["b"]))) for r in rows if r["best"] >= MIN_BEST and r["score"] >= MIN_SCORE}
-    md.append(f"\n### At the app's limits (best {MIN_BEST}, score {MIN_SCORE}), before picking the top 30%\n")
-    md.append(f"- expected found: {len(passed & exp)}/{len(exp)}; decoys passed: {len(passed & dec)}/{len(dec)}; "
-              f"other pairs passed: {len(passed - exp - dec)}")
-    md.append("\n### Score spread\n")
-    for name, key in (("best tag match", "best"), ("score", "score")):
-        vals = sorted(r[key] for r in rows)
-        if vals:
-            q = lambda f: vals[min(len(vals) - 1, int(f * len(vals)))]
-            md.append(f"- {name}: min {vals[0]:.3f}, 25% {q(.25):.3f}, median {q(.5):.3f}, 75% {q(.75):.3f}, 90% {q(.9):.3f}, max {vals[-1]:.3f}")
+    md.append("\n## What the Links tab would show\n")
+    counts = {}
+    for r in shown:
+        counts[kind(r)] = counts.get(kind(r), 0) + 1
+        md.append(f"- **{kind(r)}** · Both about: {r['idea']}  \n  A ({r['a']}): {r['ta']}  \n  B ({r['b']}): {r['tb']}")
+    found = {tuple(sorted((r["a"], r["b"]))) for r in shown} & exp
+    md.append(f"\n**Summary:** {len(shown)} shown; expected {len(found)}/{len(exp)}; "
+              f"noise {counts.get('noise', 0)}; decoys {counts.get('decoy', 0)}; other {counts.get('other', 0)}. "
+              f"Sent to checker: {len(sent)} (noise among them {sum(1 for r in sent if kind(r) == 'noise')}).")
     open(OUT, "w").write("\n".join(md) + "\n")
     print("\n".join(md))
+
 
 main()

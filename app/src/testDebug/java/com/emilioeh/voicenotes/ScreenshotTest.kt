@@ -240,10 +240,13 @@ class ScreenshotTest {
                         "How towns grow",
                     )
                 }
-                // Files stay between tests here, so set the two models up (or take them away) each time.
-                for (id in listOf(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID, com.emilioeh.voicenotes.models.ModelCatalog.LINKS_EMBED_ID)) {
+                // Files stay between tests here, so set the models up (or take two away) each time. The checker
+                // model is also the notes model other tests use, so it's only ever added.
+                val cat = com.emilioeh.voicenotes.models.ModelCatalog
+                for (id in listOf(cat.LINKS_LLM_ID, cat.LINKS_EMBED_ID, cat.LINKS_JUDGE_ID)) {
                     val f = c.models.file(c.models.byId(id)!!)
-                    if (linked) f.apply { parentFile?.mkdirs(); writeText("test") } else f.delete()
+                    if (linked) { if (!f.exists()) f.apply { parentFile?.mkdirs(); writeText("test") } }
+                    else if (id != cat.LINKS_JUDGE_ID) f.delete()
                 }
                 c.models.rescan()
                 if (!linked) java.io.File(c.filesDir, "connections/links.json").delete()
@@ -257,7 +260,7 @@ class ScreenshotTest {
                         .put("b", point("read:${read.id}", "Towns that grow in small steps adapt better than planned ones.", "Each small change shows what people actually use.", -1L, 0))
                         .put("tag", "small steps beat big plans").put("tagB", "learning by small changes").put("score", 0.61)
                     java.io.File(dir, "links.json").writeText(
-                        org.json.JSONObject().put("madeAt", System.currentTimeMillis()).put("links", org.json.JSONArray().put(link)).toString(),
+                        org.json.JSONObject().put("v", com.emilioeh.voicenotes.data.Connections.VERSION).put("madeAt", System.currentTimeMillis()).put("links", org.json.JSONArray().put(link)).toString(),
                     )
                     c.connections.reload()
                 }

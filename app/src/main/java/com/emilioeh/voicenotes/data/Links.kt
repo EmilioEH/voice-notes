@@ -1,6 +1,5 @@
 package com.emilioeh.voicenotes.data
 
-import kotlin.math.ceil
 import kotlin.math.min
 
 /**
@@ -8,12 +7,15 @@ import kotlin.math.min
  * while being about different things on the surface.
  *
  * The steps (plain Kotlin here, so it can be tested off the phone):
- * 1. Key points per item: a recording's notes already list them, each with the moment it was said.
+ * 1. Key points per item: a recording's notes already list them, each with the moment it was said; the
+ *    language model keeps only real ideas that what was said backs up. Casual recordings are left out.
  *    A reading's are pulled out by the language model, each with a quote checked against the text.
  * 2. Tags per point, from the language model: concrete ones (what it's about) and abstract ones (the
  *    pattern underneath, in words that could fit another field).
  * 3. Matching in code: two points link when their abstract tags mean the same thing while their
- *    concrete tags don't.
+ *    concrete tags don't. Vague tags that would fit anything are dropped first.
+ * 4. A checker (a second, different language model) reads the best pairs and only lets through those that
+ *    share a specific idea; the rest are never shown.
  */
 object Links {
 
@@ -86,9 +88,41 @@ object Links {
         append("Write up to ").append(most).append(" key ideas from this passage, the most important first. ")
         append("For each, one line: the idea in your own words, then a bar, then the quote. For example:\n")
         append("Short daily practice does more than rare long sessions. | ten minutes every day did more than an hour on Sunday\n")
+        append("An idea is a claim, a lesson, a finding, or a way of doing something that someone could use elsewhere. ")
+        append("Not an idea: what happens next in a story, who says what to whom, a description of a place or a scene, ")
+        append("or a passing remark. For a story, only write an idea if the story itself makes a point; otherwise write NONE. ")
         append("The idea is one plain sentence of 25 words or fewer that makes sense on its own. ")
         append("The quote is a short phrase of 5 to 20 words copied word for word from the passage that backs the idea. ")
-        append("If the passage has no real idea (a list of links, thanks, a table of contents, references), write NONE.")
+        append("If the passage has no real idea (story events, a list of links, thanks, a table of contents, references), write NONE.")
+    }
+
+    // ------------------------------------------------------------------ checking a recording's key points
+
+    const val CHECK_SYSTEM = "You sort notes from a recording into real ideas worth keeping and everything else. You are strict."
+
+    /**
+     * Asks which of a recording's key points are real ideas backed by what was said. [points] are (point, what was
+     * said) pairs; the model answers with the numbers to keep.
+     */
+    fun checkPrompt(points: List<Pair<String, String>>): String = buildString {
+        append("Each numbered note below is a key point from a recording, followed by what was said that backs it.\n\n")
+        points.forEachIndexed { i, (p, said) ->
+            append(i + 1).append(". ").append(p.replace('\n', ' ').trim()).append('\n')
+            append("   Said: \"").append(said.replace('\n', ' ').trim().take(300)).append("\"\n")
+        }
+        append("\nKeep a note only if both are true:\n")
+        append("- It is a real idea: a claim, a lesson, a decision with its reason, a finding, or a way of doing something.\n")
+        append("- What was said backs it up (a question alone, or words about something else, do not).\n")
+        append("Drop notes that describe the setting or who is talking, small talk, play, jokes, a story's events, ")
+        append("likes and dislikes, or plain facts with no lesson.\n\n")
+        append("Answer with only the numbers to keep, separated by commas, like: 2, 5. If none, answer NONE.")
+    }
+
+    /** The point numbers (from 0) the model kept. Anything it didn't clearly keep is dropped. */
+    fun parseKeep(reply: String, count: Int): Set<Int> {
+        val first = reply.lines().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return emptySet()
+        if (first.uppercase().startsWith("NONE")) return emptySet()
+        return Regex("""\d+""").findAll(first).mapNotNull { it.value.toIntOrNull() }.filter { it in 1..count }.map { it - 1 }.toSet()
     }
 
     /** The model's key points for one part, keeping only those whose quote really is in the passage. */
@@ -132,12 +166,39 @@ object Links {
         append("N | concrete: tag; tag | abstract: tag; tag; tag\n\n")
         append("Concrete tags name the specific subject, field, thing or people the idea is about, 1 to 3 words each ")
         append("(like \"toddler bedtime\", \"bridge design\", \"sales calls\").\n")
-        append("Abstract tags name the general pattern, principle or tension underneath, in plain words that could just as ")
-        append("well describe something in a completely different field, 2 to 5 words each ")
-        append("(like \"small habits add up\", \"feedback comes too late\", \"trust is built slowly\"). ")
+        append("Abstract tags name the specific mechanism underneath: how one thing causes or changes another, in plain ")
+        append("words that could just as well describe something in a completely different field, 3 to 6 words each ")
+        append("(like \"small habits add up\", \"feedback comes too late\", \"trust is built slowly\", ")
+        append("\"rules work when they are visible\"). ")
+        append("Never use vague tags that would fit almost anything, like \"context shapes meaning\", \"shared experience\", ")
+        append("\"emotional resonance\", \"relationships matter\" or \"perspective changes things\". ")
         append("Never repeat a concrete word in an abstract tag.\n")
         append("Give 2 concrete and 3 abstract tags per idea.\n\nIdeas:\n")
         points.forEachIndexed { i, p -> append(i + 1).append(". ").append(p.replace('\n', ' ').trim()).append('\n') }
+    }
+
+    /**
+     * Words that say nothing specific on their own. An abstract tag made only of these (plus small words) fits
+     * almost any two ideas, so it's dropped: "context shapes meaning", "shared experience", "emotional resonance".
+     */
+    private val VAGUE = setOf(
+        "context", "contexts", "meaning", "meanings", "meaningful", "shape", "shapes", "shaped", "shaping", "experience", "experiences",
+        "shared", "sharing", "share", "emotion", "emotions", "emotional", "resonance", "resonates", "connection", "connections",
+        "connected", "connect", "relationship", "relationships", "relation", "perspective", "perspectives", "matter", "matters",
+        "importance", "important", "impact", "impacts", "potential", "dynamic", "dynamics", "influence", "influences",
+        "change", "changes", "changing", "growth", "grow", "understanding", "understand", "human", "nature", "life", "value",
+        "values", "identity", "power", "complexity", "complex", "balance", "journey", "story", "stories", "role", "roles",
+        "define", "defines", "defined", "dictate", "dictates", "exist", "exists", "existence", "danger", "consequence",
+        "consequences", "scale", "obligation", "obligations", "interaction", "interactions", "personal", "people", "things",
+        "thing", "self", "others", "world", "reality", "truth", "feelings", "feeling", "everything", "something", "key",
+        "can", "be", "is", "are", "has", "have", "matter", "affects", "affect", "creates", "create", "drives", "drive",
+    )
+    private val SMALL = setOf("a", "an", "the", "of", "to", "in", "on", "and", "or", "for", "with", "by", "from", "our", "its", "their", "how", "what")
+
+    /** True for an abstract tag too vague to link anything (see [VAGUE]). */
+    fun isVague(tag: String): Boolean {
+        val ws = tag.lowercase().split(Regex("""[^\p{L}']+""")).filter { it.isNotBlank() && it !in SMALL }
+        return ws.isEmpty() || ws.all { it in VAGUE }
     }
 
     private val TAG_LINE = Regex("""^\s*\**\s*(\d+)\s*[.):|-]?\s*(.*)$""")
@@ -153,7 +214,7 @@ object Links {
             val concrete = field(rest, "concrete")
             val abstract = field(rest, "abstract")
             if (abstract.isEmpty()) continue
-            out[n - 1] = Tags(concrete.take(4), abstract.filterNot { it in concrete }.take(5))
+            out[n - 1] = Tags(concrete.take(4), abstract.filterNot { it in concrete || isVague(it) }.take(5))
         }
         return out
     }
@@ -208,7 +269,14 @@ object Links {
     /** Most links shown. */
     const val MAX_LINKS = 60
     /** Most links any one point takes part in, so one busy point doesn't fill the page. */
-    const val PER_POINT = 2
+    const val PER_POINT = 1
+    /** Most links any one recording or reading takes part in. */
+    const val PER_ITEM = 2
+    /** Most pairs sent to the checker in one run, best scores first. */
+    const val TO_JUDGE = 40
+    /** Most pairs per point and per item among those sent to the checker (looser than what's shown). */
+    const val JUDGE_PER_POINT = 2
+    const val JUDGE_PER_ITEM = 5
 
     /**
      * Pairs of points from different items (and different folders, when both are filed) whose abstract
@@ -263,31 +331,75 @@ object Links {
             if (score < MIN_SCORE) continue
             scored += Link(x.t.point, y.t.point, bestA, bestB, score)
         }
-        return pick(scored)
+        return scored.sortedByDescending { it.score }
     }
 
     /**
-     * The best links: the top 30% (at least a few, at most [MAX_LINKS]), each point in at most [PER_POINT]
-     * links and each pair of items linked once.
+     * The pairs worth sending to the checker: best scores first, each pair of items once, and no point or item
+     * in too many, so one busy item can't use up the checker's time.
      */
-    fun pick(scored: List<Link>): List<Link> {
-        if (scored.isEmpty()) return emptyList()
-        val sorted = scored.sortedByDescending { it.score }
-        val want = min(MAX_LINKS, maxOf(min(sorted.size, 5), ceil(sorted.size * 0.3).toInt()))
+    fun toJudge(scored: List<Link>): List<Link> =
+        limit(scored, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM)
+
+    /** The links to show, from those the checker passed: each point once, each item in at most [PER_ITEM]. */
+    fun pick(passed: List<Link>): List<Link> = limit(passed, MAX_LINKS, PER_POINT, PER_ITEM)
+
+    private fun limit(links: List<Link>, most: Int, perPoint: Int, perItem: Int): List<Link> {
         val uses = HashMap<String, Int>()
+        val items = HashMap<String, Int>()
         val itemPairs = HashSet<String>()
         val out = ArrayList<Link>()
-        for (l in sorted) {
-            if (out.size >= want) break
+        for (l in links.sortedByDescending { it.score }) {
+            if (out.size >= most) break
             val ip = listOf(l.a.source, l.b.source).sorted().joinToString("~")
             if (ip in itemPairs) continue
-            if ((uses[l.a.key] ?: 0) >= PER_POINT || (uses[l.b.key] ?: 0) >= PER_POINT) continue
+            if ((uses[l.a.key] ?: 0) >= perPoint || (uses[l.b.key] ?: 0) >= perPoint) continue
+            if ((items[l.a.source] ?: 0) >= perItem || (items[l.b.source] ?: 0) >= perItem) continue
             itemPairs += ip
-            uses[l.a.key] = (uses[l.a.key] ?: 0) + 1
-            uses[l.b.key] = (uses[l.b.key] ?: 0) + 1
+            for (k in listOf(l.a.key, l.b.key)) uses[k] = (uses[k] ?: 0) + 1
+            for (k in listOf(l.a.source, l.b.source)) items[k] = (items[k] ?: 0) + 1
             out += l
         }
         return out
+    }
+
+    // ------------------------------------------------------------------ the checker
+
+    const val JUDGE_SYSTEM =
+        "You decide whether two ideas from different subjects share a real, specific idea underneath that would help " +
+            "someone think about one by way of the other. You are strict: most pairs you see should fail."
+
+    /** Lowest checker score (1 to 5) a pair needs to be shown. */
+    const val JUDGE_PASS = 4
+
+    fun judgePrompt(a: Point, b: Point): String = buildString {
+        append("Idea A: ").append(a.text.trim()).append('\n')
+        append("Backed by: \"").append(a.quote.replace('\n', ' ').trim().take(300)).append("\"\n\n")
+        append("Idea B: ").append(b.text.trim()).append('\n')
+        append("Backed by: \"").append(b.quote.replace('\n', ' ').trim().take(300)).append("\"\n\n")
+        append("Score the pair from 1 to 5:\n")
+        append("5: both are real ideas, each is backed by its words, and they share a specific, surprising mechanism.\n")
+        append("4: both are real ideas, each is backed, and they share a clear, specific mechanism.\n")
+        append("3: a loose or obvious overlap.\n")
+        append("2: they only share a vague theme (like \"context matters\", \"people have feelings\", \"things change\").\n")
+        append("1: no real link, or either side is not a real idea: a description of a scene, small talk, play, ")
+        append("a story's events, a passing like, a question, or words that don't back the idea. ")
+        append("Also 1 when they only share a word that means different things.\n\n")
+        append("Answer in one line: the score, a bar, then the shared idea in plain words, 3 to 12 words, ")
+        append("that would fit both. For example:\n4 | small steady inputs beat rare big ones")
+    }
+
+    /** The checker's score and the shared idea it named, or null if the reply can't be read. */
+    fun parseJudge(reply: String): Pair<Int, String>? {
+        for (raw in reply.lines()) {
+            val m = Regex("""^\s*\**\s*(?:score\s*[:=]?\s*)?([1-5])\s*(?:/\s*5)?\s*\**\s*[|:\-]\s*(.*)$""", RegexOption.IGNORE_CASE)
+                .find(raw) ?: continue
+            val idea = m.groupValues[2].trim().trim('"', '*', '“', '”', '.').trim()
+            return m.groupValues[1].toInt() to idea
+        }
+        // A bare score on its own line, with the idea left out.
+        val bare = reply.lines().firstNotNullOfOrNull { Regex("""^\s*\**\s*([1-5])\s*\**\s*$""").find(it) } ?: return null
+        return bare.groupValues[1].toInt() to ""
     }
 
     /** For each vector in [a], how close the nearest one in [b] is, on average. */

@@ -1,8 +1,8 @@
 name: Connections bench
 
 # Runs the phone's key points, tags and matching steps on made-up items (.github/bench/links/items.json)
-# with Gemma 4 E2B and EmbeddingGemma 2 through llama.cpp at the same version the app pins, and prints
-# the pair scores and a threshold table to the job summary. Runs when the bench or the matching code changes.
+# with Gemma 4 E2B, EmbeddingGemma 2 and the checker (Qwen3 4B Instruct) through llama.cpp at the same version
+# the app pins, and prints what the Links tab would show to the job summary. Runs when the bench or the matching code changes.
 on:
   push:
     branches-ignore: [main]
@@ -10,6 +10,7 @@ on:
       - .github/bench/links/**
       - .github/workflows/links-bench.yml
       - app/src/main/java/com/emilioeh/voicenotes/data/Links.kt
+      - app/src/main/java/com/emilioeh/voicenotes/data/Connections.kt
   workflow_dispatch:
 
 concurrency:
@@ -37,20 +38,23 @@ jobs:
             https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf
           curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o models/llm.gguf \
             https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o models/judge.gguf \
+            https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
           ls -l models
-      - name: Start the two models
+      - name: Start the three models
         run: |
           S=llama/build/bin/llama-server
           nohup $S -m models/llm.gguf --port 8080 -c 4096 -t 4 --jinja > llm.log 2>&1 &
           nohup $S -m models/embed.gguf --port 8081 --embeddings --pooling mean -c 2048 -b 2048 -ub 2048 -t 2 > embed.log 2>&1 &
-          for p in 8080 8081; do
+          nohup $S -m models/judge.gguf --port 8082 -c 2048 -t 2 --jinja > judge.log 2>&1 &
+          for p in 8080 8081 8082; do
             for i in $(seq 1 120); do curl -sf localhost:$p/health >/dev/null && break; sleep 2; done
-            curl -sf localhost:$p/health || { tail -50 llm.log embed.log; exit 1; }
+            curl -sf localhost:$p/health || { tail -50 llm.log embed.log judge.log; exit 1; }
           done
       - name: Run the bench
-        run: python3 -I .github/bench/links/bench.py "$PWD/.github/bench/links/items.json" http://localhost:8080 http://localhost:8081 "$PWD/bench.md"
+        run: python3 -I .github/bench/links/bench.py "$PWD/.github/bench/links/items.json" http://localhost:8080 http://localhost:8081 http://localhost:8082 "$PWD/bench.md"
       - name: Summary
         if: always()
         run: |
           [ -f bench.md ] && cat bench.md >> "$GITHUB_STEP_SUMMARY"
-          tail -n 40 llm.log embed.log || true
+          tail -n 40 llm.log embed.log judge.log || true

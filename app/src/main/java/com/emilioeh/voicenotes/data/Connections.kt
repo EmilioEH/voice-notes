@@ -20,7 +20,7 @@ import java.io.File
  *
  * The work runs as a job ([com.emilioeh.voicenotes.work.JobManager]): when asked on the
  * Connections page, or while the phone charges. Only one big model is in memory at a time: the
- * language model for key points and tags, then the meaning model for matching.
+ * language model for key points and tags, then the meaning model for matching, then the checker.
  */
 class Connections(private val app: VoiceNotesApp) {
 
@@ -51,6 +51,7 @@ class Connections(private val app: VoiceNotesApp) {
     private val itemsDir = File(dir, "items").apply { mkdirs() }
     private val linksFile = File(dir, "links.json")
     private val vectorsFile = File(dir, "tags.vec")
+    private val judgedFile = File(dir, "judged.json")
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -60,13 +61,14 @@ class Connections(private val app: VoiceNotesApp) {
 
     @Volatile private var loaded = false
 
-    /** The two models connections need. */
+    /** The three models connections need. */
     val models: List<ModelInfo> get() = listOfNotNull(
         app.models.byId(ModelCatalog.LINKS_LLM_ID),
         app.models.byId(ModelCatalog.LINKS_EMBED_ID),
+        app.models.byId(ModelCatalog.LINKS_JUDGE_ID),
     )
 
-    val modelsReady: Boolean get() = models.size == 2 && models.all { it.id in app.models.installed.value }
+    val modelsReady: Boolean get() = models.size == 3 && models.all { it.id in app.models.installed.value }
 
     fun ensureLoaded() {
         if (loaded) return
@@ -133,7 +135,7 @@ class Connections(private val app: VoiceNotesApp) {
     private data class Source(
         val key: String,
         val stamp: Long,
-        /** A recording's points straight from its notes, or null for a reading (the model finds them). */
+        /** A recording's points from its notes, before the check, or null for a reading (the model finds them). */
         val notePoints: List<Links.Point>?,
         val blocks: List<com.emilioeh.voicenotes.listen.Block> = emptyList(),
     )
@@ -145,15 +147,16 @@ class Connections(private val app: VoiceNotesApp) {
             val summary = store.output(r.id, OutputType.SUMMARY) ?: continue
             val split = NotesFormat.splitSummary(summary) ?: continue
             val key = "rec:${r.id}"
+            // Casual recordings (play, chats at home) give no ideas worth linking.
             val casual = NotesFormat.kind(summary) == NotesFormat.CASUAL
-            val kps = if (casual) NotesFormat.asides(summary) else NotesFormat.keyPoints(split.second)
-            val points = kps
+            val points = if (casual) emptyList() else NotesFormat.keyPoints(split.second)
                 .filterNot { it.text.startsWith("Nothing stood out") || it.text.length < 12 }
-                .take(PER_RECORDING)
-                .map { kp ->
-                    val m = kp.moments.firstOrNull()
-                    Links.Point(key, kp.text, m?.second.orEmpty(), m?.first ?: -1L)
+                .mapNotNull { kp ->
+                    // A point needs words that back it; the check below looks at whether they do.
+                    val m = kp.moments.firstOrNull { it.second.isNotBlank() } ?: return@mapNotNull null
+                    Links.Point(key, kp.text, m.second, m.first)
                 }
+                .take(PER_RECORDING)
             out += Source(key, summary.hashCode().toLong() * 31 + VERSION, points)
         }
         for (rd in app.reads.reads.value) {
@@ -174,6 +177,8 @@ class Connections(private val app: VoiceNotesApp) {
     fun run(
         ask: Ask,
         releaseLanguageModel: () -> Unit,
+        judge: Ask,
+        releaseJudge: () -> Unit,
         shouldStop: () -> Boolean,
         progress: (String, Float?) -> Unit,
     ) {
@@ -189,17 +194,29 @@ class Connections(private val app: VoiceNotesApp) {
             val keys = sources.map { it.key }.toSet()
             itemsDir.listFiles().orEmpty().forEach { f -> if (keyOfFile(f) !in keys) f.delete() }
 
-            // 1. Key points: recordings straight from their notes, readings from the language model.
+            // 1. Key points: recordings from their notes, keeping only real ideas that what was said backs up;
+            //    readings from the language model.
             val readings = ArrayList<Source>()
+            val recordings = ArrayList<Source>()
             for (s in sources) {
                 val saved = readItem(s.key)
                 if (saved != null && saved.stamp == s.stamp) continue
-                if (s.notePoints != null) {
-                    val kept = saved?.points.orEmpty().associateBy { it.point.text }
-                    writeItem(s.key, Item(s.stamp, s.notePoints.map { p -> kept[p.text]?.copy(point = p) ?: Saved(p, null) }))
-                } else {
-                    readings += s
+                if (s.notePoints != null) recordings += s else readings += s
+            }
+            recordings.forEachIndexed { i, s ->
+                if (shouldStop()) throw Stopped()
+                phase("Checking key points", i.toFloat() / recordings.size)
+                val all = s.notePoints.orEmpty()
+                val keep = HashSet<Int>()
+                all.chunked(CHECK_BATCH).forEachIndexed { b, chunk ->
+                    if (shouldStop()) throw Stopped()
+                    val reply = ask.ask(Links.CHECK_SYSTEM, Links.checkPrompt(chunk.map { it.text to it.quote }), 40, 0.1f)
+                        ?: throw Stopped()
+                    Links.parseKeep(reply, chunk.size).forEach { keep += b * CHECK_BATCH + it }
                 }
+                val kept = readItem(s.key)?.points.orEmpty().associateBy { it.point.text }
+                val points = all.filterIndexed { n, _ -> n in keep }
+                writeItem(s.key, Item(s.stamp, points.map { p -> kept[p.text]?.copy(point = p) ?: Saved(p, null) }))
             }
             readings.forEachIndexed { i, s ->
                 if (shouldStop()) throw Stopped()
@@ -255,7 +272,28 @@ class Connections(private val app: VoiceNotesApp) {
             }
             phase("Finding links", null)
             val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
-            val found = Links.match(tagged, { centred[it] }, { subjectOf(it) })
+            val candidates = Links.toJudge(Links.match(tagged, { centred[it] }, { subjectOf(it) }))
+
+            // 4. The checker reads each possible link; only the ones it passes are shown. Its answers are kept,
+            //    so a pair is only read once.
+            val judged = readJudged()
+            val fresh = HashMap<String, Pair<Int, String>>()
+            candidates.forEachIndexed { i, l ->
+                val k = pairKey(l)
+                judged[k]?.let { fresh[k] = it; return@forEachIndexed }
+                if (shouldStop()) throw Stopped()
+                phase("Checking links", i.toFloat() / candidates.size)
+                val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b), 40, 0.2f) ?: throw Stopped()
+                fresh[k] = Links.parseJudge(reply) ?: (0 to "")
+            }
+            releaseJudge()
+            writeJudged(fresh)
+            val passed = candidates.mapNotNull { l ->
+                val (score, idea) = fresh[pairKey(l)] ?: return@mapNotNull null
+                if (score < Links.JUDGE_PASS) null
+                else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)
+            }
+            val found = Links.pick(passed)
             val now = System.currentTimeMillis()
             writeLinks(now, found)
             _links.value = found
@@ -313,16 +351,38 @@ class Connections(private val app: VoiceNotesApp) {
     private fun pointJson(p: Links.Point) = JSONObject().put("s", p.source).put("t", p.text).put("q", p.quote).put("at", p.atMs).put("b", p.block)
     private fun pointOf(o: JSONObject) = Links.Point(o.getString("s"), o.getString("t"), o.optString("q"), o.optLong("at", -1), o.optInt("b", -1))
 
+    private fun pairKey(l: Links.Link): String =
+        listOf(l.a.key + "\u0000" + l.a.quote, l.b.key + "\u0000" + l.b.quote).sorted().joinToString("\u0001")
+
+    private fun readJudged(): Map<String, Pair<Int, String>> = runCatching {
+        if (!judgedFile.exists()) return emptyMap()
+        val o = JSONObject(judgedFile.readText())
+        if (o.optInt("v") != JUDGE_VERSION) return emptyMap()
+        val arr = o.getJSONArray("pairs")
+        (0 until arr.length()).associate { i ->
+            val p = arr.getJSONObject(i)
+            p.getString("k") to (p.getInt("s") to p.optString("i"))
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun writeJudged(map: Map<String, Pair<Int, String>>) {
+        val arr = JSONArray()
+        for ((k, v) in map) arr.put(JSONObject().put("k", k).put("s", v.first).put("i", v.second))
+        atomicWrite(judgedFile, JSONObject().put("v", JUDGE_VERSION).put("pairs", arr).toString())
+    }
+
     private fun writeLinks(madeAt: Long, list: List<Links.Link>) {
         val arr = JSONArray()
         for (l in list) arr.put(JSONObject().put("a", pointJson(l.a)).put("b", pointJson(l.b))
             .put("tag", l.shared).put("tagB", l.sharedB).put("score", l.score.toDouble()))
-        atomicWrite(linksFile, JSONObject().put("madeAt", madeAt).put("links", arr).toString())
+        atomicWrite(linksFile, JSONObject().put("v", VERSION).put("madeAt", madeAt).put("links", arr).toString())
     }
 
     private fun readLinks(): Pair<Long, List<Links.Link>> = runCatching {
         if (!linksFile.exists()) return 0L to emptyList()
         val o = JSONObject(linksFile.readText())
+        // Links found the old way aren't shown; the next run finds them again.
+        if (o.optInt("v") != VERSION) return 0L to emptyList()
         val arr = o.getJSONArray("links")
         o.optLong("madeAt") to (0 until arr.length()).map { i ->
             val l = arr.getJSONObject(i)
@@ -369,12 +429,18 @@ class Connections(private val app: VoiceNotesApp) {
 
     companion object {
         /** Bumped when how points or tags are made changes, so everything is looked at again. */
-        const val VERSION = 1
+        const val VERSION = 2
+        /** Bumped when the checker's question changes, so kept answers are thrown away. */
+        const val JUDGE_VERSION = 1
+        /** Key points checked in one question. */
+        const val CHECK_BATCH = 8
         /** Most key points taken from one recording's notes. */
         const val PER_RECORDING = 8
         const val THREADS = 4
         /** Room the language model gets for connections: a part of a reading plus the question. */
         const val CONTEXT = 4096
+        /** Room the checker gets: two key points with their quotes plus the question. */
+        const val JUDGE_CONTEXT = 2048
         private const val VEC_MAGIC = 0x564D5456 // "VMTV"
     }
 }

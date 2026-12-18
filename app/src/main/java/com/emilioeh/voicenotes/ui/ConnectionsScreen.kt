@@ -172,7 +172,7 @@ fun openPoint(p: Links.Point): Screen {
     }
 }
 
-/** Before the first run: the two models connections need, with one button for both. */
+/** Before the first run: the models connections need, with one button for all. */
 @Composable
 private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads: Map<String, DownloadProgress>, onGet: (ModelInfo) -> Unit) {
     val look = LocalLook.current
@@ -183,8 +183,9 @@ private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Get connections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
             Text(
-                "Two models do this on your phone: Gemma 4 E2B reads for the key ideas and labels them, and " +
-                    "EmbeddingGemma compares them. Nothing leaves your phone.",
+                "Three models do this on your phone: Gemma 4 E2B reads for the key ideas and labels them, " +
+                    "EmbeddingGemma compares them, and Qwen3 4B checks each link and throws out weak ones. " +
+                    "Nothing leaves your phone.",
                 style = MaterialTheme.typography.bodyLarge,
             )
             for (m in needed) {

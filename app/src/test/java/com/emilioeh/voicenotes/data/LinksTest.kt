@@ -142,7 +142,47 @@ class LinksTest {
             (1..20).map { link("rec:x$it", "read:y$it", 0.5f) }
         val picked = Links.pick(scored)
         assertTrue(picked.size <= Links.MAX_LINKS)
-        assertTrue(picked.count { it.a.source == "rec:hub" } <= Links.PER_POINT)
+        assertTrue(picked.count { it.a.source == "rec:hub" } <= Links.PER_ITEM)
         assertEquals(0.89f, picked.first().score, 0.0001f)
+        // Nothing is shown just to fill the page: no links in, no links out.
+        assertTrue(Links.pick(emptyList()).isEmpty())
+    }
+
+    @Test fun eachItemShowsUpInAFewLinksAtMost() {
+        fun link(a: String, pa: String, b: String, s: Float) = Links.Link(Links.Point(a, pa), Links.Point(b, "point $b"), "t", "t", s)
+        // One recording with many points, each pairing with a different reading.
+        val busy = (1..10).map { link("rec:busy", "point $it of the busy one", "read:$it", 0.9f - it * 0.01f) }
+        val picked = Links.pick(busy)
+        assertEquals(Links.PER_ITEM, picked.count { it.a.source == "rec:busy" })
+        val sent = Links.toJudge(busy)
+        assertEquals(Links.JUDGE_PER_ITEM, sent.size)
+    }
+
+    @Test fun dropsVagueTags() {
+        for (t in listOf("context shapes meaning", "shared experience", "emotional resonance", "potential danger exists",
+            "scale dictates consequence", "relationships define obligations")) assertTrue(t, Links.isVague(t))
+        for (t in listOf("small habits add up", "feedback comes too late", "trust is built slowly", "room for error"))
+            assertTrue(t, !Links.isVague(t))
+        val tags = Links.parseTags("1 | concrete: kite flying; wind | abstract: shared experience; small pulls add up; context shapes meaning", 1)
+        assertEquals(listOf("small pulls add up"), tags[0].abstract)
+    }
+
+    @Test fun readsWhichRecordingPointsToKeep() {
+        val prompt = Links.checkPrompt(listOf("Ship a small beta first." to "Ana: let's ship a small beta on Friday", "The call took place in the office." to "Ben: hi everyone"))
+        assertTrue(prompt.contains("1. Ship a small beta first."))
+        assertTrue(prompt.contains("Said: \"Ben: hi everyone\""))
+        assertEquals(setOf(0), Links.parseKeep("1", 2))
+        assertEquals(setOf(0, 2), Links.parseKeep("Keep: 1, 3, 7\nbecause...", 3))
+        assertTrue(Links.parseKeep("NONE", 3).isEmpty())
+        assertTrue(Links.parseKeep("", 3).isEmpty())
+    }
+
+    @Test fun readsTheCheckersVerdict() {
+        assertEquals(4 to "small steady inputs beat rare big ones", Links.parseJudge("4 | small steady inputs beat rare big ones"))
+        assertEquals(2 to "both mention change", Links.parseJudge("Score: 2 - both mention change."))
+        assertEquals(5 to "slack keeps systems from breaking", Links.parseJudge("**5** | \"slack keeps systems from breaking\""))
+        assertEquals(null, Links.parseJudge("I can't tell."))
+        val p = Links.judgePrompt(Links.Point("rec:1", "Idea one here.", "words one"), Links.Point("read:2", "Idea two here.", "words two"))
+        assertTrue(p.contains("Idea A: Idea one here.") && p.contains("Backed by: \"words two\""))
     }
 }

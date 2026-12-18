@@ -71,6 +71,8 @@ object ModelCatalog {
     const val LINKS_EMBED_ID = "embeddinggemma-2"
     /** The language model that pulls key points out of reading and labels each point for connections. */
     const val LINKS_LLM_ID = "gemma4-e2b"
+    /** Checks each possible connection; a different model from the one that found it. */
+    const val LINKS_JUDGE_ID = "qwen3-4b-2507"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(

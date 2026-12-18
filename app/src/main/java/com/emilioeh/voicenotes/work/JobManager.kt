@@ -288,7 +288,7 @@ class JobManager(private val context: Context) {
             is Job.Speakers -> "Speaker labels"
             is Job.Generate -> (if (job.type.isNotes) "Notes" else job.type.label) + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
             is Job.NameFolders -> return "Folder names with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
-            is Job.Connections -> return "Connections with Gemma 4 E2B and EmbeddingGemma 2"
+            is Job.Connections -> return "Connections with Gemma 4 E2B, EmbeddingGemma 2 and Qwen3 4B"
             is Job.Recap -> return "Daily recap for ${java.time.LocalDate.ofEpochDay(job.day)} with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
@@ -729,11 +729,13 @@ class JobManager(private val context: Context) {
         val app = VoiceNotesApp.instance
         val links = app.connections
         val model = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID) ?: return
+        val checker = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_JUDGE_ID) ?: return
         val settings = app.settings.current
         update(JobProgress(job, "Looking for connections"))
         whisper.release()
         sherpa.release()
         var loaded = false
+        var checkerLoaded = false
         links.run(
             ask = ask@{ system, user, maxTokens, temperature ->
                 if (cancelCurrent || shouldStop()) return@ask null
@@ -745,6 +747,16 @@ class JobManager(private val context: Context) {
                     ?.let { Summarizer.cleanOutput(it) }
             },
             releaseLanguageModel = { llama.release(); loaded = false },
+            judge = judge@{ system, user, maxTokens, temperature ->
+                if (cancelCurrent || shouldStop()) return@judge null
+                if (!checkerLoaded) {
+                    llama.load(app.models.file(checker).absolutePath, com.emilioeh.voicenotes.data.Connections.JUDGE_CONTEXT, settings.threads)
+                    checkerLoaded = true
+                }
+                llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { })
+                    ?.let { Summarizer.cleanOutput(it) }
+            },
+            releaseJudge = { if (checkerLoaded) { llama.release(); checkerLoaded = false } },
             shouldStop = { cancelCurrent || shouldStop() },
             progress = { phase, fraction -> update(JobProgress(job, phase, fraction)) },
         )

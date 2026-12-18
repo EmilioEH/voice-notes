@@ -1,22 +1,46 @@
 {
-  "_note": "Made-up items for the connections bench. No real recordings, names or family details.",
+  "_note": "Made-up items for the connections bench. No real recordings, names or family details. Points marked noise (scene descriptions, small talk, trivia, a question as the only backing, a story's events) and items marked noise or casual should never appear in a shown link.",
   "items": [
     {"id": "rec:launch", "folder": "Work", "kind": "recording", "title": "Launch review",
-     "points": ["Shipping a small beta every week caught problems earlier than the one big spring launch did.",
-                "The team only noticed the sign-up drop-off after a month of data had come in."]},
+     "points": [
+       {"t": "Shipping a small beta every week caught problems earlier than the one big spring launch did.", "said": "Speaker 1: every weekly beta caught something, the spring launch only showed us problems after it was out"},
+       {"t": "The team only noticed the sign-up drop-off after a month of data had come in.", "said": "Speaker 2: we didn't see the drop in sign-ups until a whole month of numbers came in"},
+       {"t": "The meeting took place in the small conference room on the third floor.", "said": "Speaker 1: sorry, the big room was booked so we're up here on three", "noise": true},
+       {"t": "Someone mentioned liking the new coffee machine.", "said": "Speaker 2: the new coffee machine is great by the way", "noise": true}
+     ]},
     {"id": "rec:bedtime", "folder": "Home", "kind": "recording", "title": "Bedtime routine",
-     "points": ["The tooth brushing chart started working once each step was made tiny.",
-                "We only learned the nap was too late when the evening meltdowns began hours later."]},
+     "points": [
+       {"t": "The tooth brushing chart started working once each step was made tiny.", "said": "Me: once we broke it into tiny steps, one sticker each, the chart finally worked"},
+       {"t": "We only learned the nap was too late when the evening meltdowns began hours later.", "said": "Me: the late nap only showed up as meltdowns at night, hours after"},
+       {"t": "The conversation happens during a personal moment at home.", "said": "Me: okay, let's sit down here", "noise": true}
+     ]},
     {"id": "rec:pt", "folder": "Health", "kind": "recording", "title": "Physical therapy visit",
-     "points": ["Ten minutes of stretches every day does more than one long session a week."]},
+     "points": [
+       {"t": "Ten minutes of stretches every day does more than one long session a week.", "said": "Therapist: ten minutes daily beats an hour once a week, every time"},
+       {"t": "Stretching helps the knee recover.", "said": "Me: does stretching actually help the knee?", "noise": true}
+     ]},
     {"id": "rec:tomatoes", "folder": "Garden", "kind": "recording", "title": "Tomato notes",
-     "points": ["The leaves only yellowed weeks after the soil had gone wrong, so the fix came too late."]},
+     "points": [
+       {"t": "The leaves only yellowed weeks after the soil had gone wrong, so the fix came too late.", "said": "Me: by the time the leaves went yellow the soil had been off for weeks"}
+     ]},
     {"id": "rec:river", "folder": "Outdoors", "kind": "recording", "title": "River trail walk",
-     "points": ["We walked along the bank of the river until the footbridge was washed out."]},
+     "points": [
+       {"t": "We walked along the bank of the river until the footbridge was washed out.", "said": "Me: we followed the bank until the footbridge was gone", "noise": true}
+     ]},
     {"id": "rec:fees", "folder": "Money", "kind": "recording", "title": "Call about fees",
-     "points": ["The bank raised the monthly fee on the checking account without much notice."]},
+     "points": [
+       {"t": "The bank raised the monthly fee on the checking account without much notice.", "said": "Agent: the monthly fee went up last cycle", "noise": true}
+     ]},
     {"id": "rec:bread", "folder": "Cooking", "kind": "recording", "title": "Bread class",
-     "points": ["A slow overnight rise gives the dough flavor that rushing it with heat never does."]},
+     "points": [
+       {"t": "A slow overnight rise gives the dough flavor that rushing it with heat never does.", "said": "Teacher: let it rise overnight, heat makes it fast but you lose all the flavor"},
+       {"t": "The teacher's favorite movie is about a fish.", "said": "Teacher: my favorite movie is the one with the fish", "noise": true}
+     ]},
+    {"id": "rec:blocks", "folder": "Home", "kind": "recording", "title": "Building blocks play", "casual": true,
+     "points": [
+       {"t": "Stacking the blocks taller makes the tower more likely to fall.", "said": "Me: if we go higher it might fall over"},
+       {"t": "The blocks were used to make a pretend pizza.", "said": "Me: is this a pizza? Can I have a slice?"}
+     ]},
     {"id": "read:saving", "folder": "Money", "kind": "reading", "title": "Why small deposits win",
      "blocks": [
        ["Why small deposits win", true],
@@ -30,6 +54,13 @@
        ["The great road networks of the ancient world were rarely planned as a whole. Crews extended them a few miles each season, joining towns that already traded, and each finished stretch paid for the next by speeding up trade and moving troops faster.", false],
        ["Builders learned from failure slowly. A badly drained section might look fine for years before frost heaved the stones apart, so the lessons about drainage reached the next generation of builders long after the original mistakes were made.", false],
        ["By the time the network was famous, it was the sum of thousands of small decisions made by people who never saw the whole of it.", false]
+     ]},
+    {"id": "read:lighthouse", "folder": "Stories", "kind": "reading", "title": "The lighthouse cat", "noise": true,
+     "blocks": [
+       ["Chapter one", true],
+       ["The cat lived at the top of the lighthouse with an old keeper named Odo. Every evening Odo climbed the hundred stairs with a lamp and a tin of sardines, and the cat followed him, complaining at every landing.", false],
+       ["One stormy night the lamp went out. Odo dropped the sardines, the tin rolled down the stairs, and the cat chased it all the way to the bottom, where it found a small boat tied to the rocks with a sleeping girl inside.", false],
+       ["The girl woke up, sneezed, and asked the cat whether this was the island with the giant pears. The cat, who had never seen a pear, said nothing and walked back up the stairs.", false]
      ]}
   ],
   "expect": [
