@@ -92,7 +92,7 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
         value = withContext(Dispatchers.Default) { links.shown() }
     }
     val needed = remember(installed) { links.models }
-    val ready = needed.size == 2 && needed.all { it.id in installed }
+    val ready = needed.size == 3 && needed.all { it.id in installed }
     val busy = status.running || current?.job is Job.Connections
     val waiting = queue.any { it is Job.Connections }
 
@@ -147,7 +147,7 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                 if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
                     item(key = "none") {
                         Text(
-                            "No links yet. They show up once there are key ideas from at least two different subjects.",
+                            "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp).testTag("links-none"),
