@@ -1,0 +1,42 @@
+{
+  "_note": "Made-up items for the connections bench. No real recordings, names or family details.",
+  "items": [
+    {"id": "rec:launch", "folder": "Work", "kind": "recording", "title": "Launch review",
+     "points": ["Shipping a small beta every week caught problems earlier than the one big spring launch did.",
+                "The team only noticed the sign-up drop-off after a month of data had come in."]},
+    {"id": "rec:bedtime", "folder": "Home", "kind": "recording", "title": "Bedtime routine",
+     "points": ["The tooth brushing chart started working once each step was made tiny.",
+                "We only learned the nap was too late when the evening meltdowns began hours later."]},
+    {"id": "rec:pt", "folder": "Health", "kind": "recording", "title": "Physical therapy visit",
+     "points": ["Ten minutes of stretches every day does more than one long session a week."]},
+    {"id": "rec:tomatoes", "folder": "Garden", "kind": "recording", "title": "Tomato notes",
+     "points": ["The leaves only yellowed weeks after the soil had gone wrong, so the fix came too late."]},
+    {"id": "rec:river", "folder": "Outdoors", "kind": "recording", "title": "River trail walk",
+     "points": ["We walked along the bank of the river until the footbridge was washed out."]},
+    {"id": "rec:fees", "folder": "Money", "kind": "recording", "title": "Call about fees",
+     "points": ["The bank raised the monthly fee on the checking account without much notice."]},
+    {"id": "rec:bread", "folder": "Cooking", "kind": "recording", "title": "Bread class",
+     "points": ["A slow overnight rise gives the dough flavor that rushing it with heat never does."]},
+    {"id": "read:saving", "folder": "Money", "kind": "reading", "title": "Why small deposits win",
+     "blocks": [
+       ["Why small deposits win", true],
+       ["Most people wait to invest until they have a large sum ready. That habit costs them more than any fee. A modest amount added every month, starting now, usually ends up larger than a big deposit made ten years later, because each month's growth earns growth of its own.", false],
+       ["The hard part is not the math but the patience. In the first years the balance looks almost unchanged, and many savers stop right before the curve bends upward. Automatic transfers help because they remove the monthly decision.", false],
+       ["There is also a quieter lesson about feedback. Markets report results with a long delay, so a saver who checks daily sees mostly noise and tends to react to it. Looking once a quarter leads to calmer and usually better choices.", false]
+     ]},
+    {"id": "read:roads", "folder": "History", "kind": "reading", "title": "How the old roads were built",
+     "blocks": [
+       ["How the old roads were built", true],
+       ["The great road networks of the ancient world were rarely planned as a whole. Crews extended them a few miles each season, joining towns that already traded, and each finished stretch paid for the next by speeding up trade and moving troops faster.", false],
+       ["Builders learned from failure slowly. A badly drained section might look fine for years before frost heaved the stones apart, so the lessons about drainage reached the next generation of builders long after the original mistakes were made.", false],
+       ["By the time the network was famous, it was the sum of thousands of small decisions made by people who never saw the whole of it.", false]
+     ]}
+  ],
+  "expect": [
+    ["rec:launch", "rec:bedtime"], ["rec:launch", "read:saving"], ["rec:bedtime", "rec:pt"],
+    ["rec:pt", "read:saving"], ["rec:launch", "rec:tomatoes"], ["rec:bedtime", "rec:tomatoes"],
+    ["rec:tomatoes", "read:roads"], ["read:saving", "read:roads"], ["rec:launch", "read:roads"],
+    ["rec:bread", "read:saving"]
+  ],
+  "decoys": [["rec:river", "rec:fees"]]
+}
