@@ -240,12 +240,15 @@ class ScreenshotTest {
                         "How towns grow",
                     )
                 }
+                // Files stay between tests here, so set the two models up (or take them away) each time.
+                for (id in listOf(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID, com.emilioeh.voicenotes.models.ModelCatalog.LINKS_EMBED_ID)) {
+                    val f = c.models.file(c.models.byId(id)!!)
+                    if (linked) f.apply { parentFile?.mkdirs(); writeText("test") } else f.delete()
+                }
+                c.models.rescan()
+                if (!linked) java.io.File(c.filesDir, "connections/links.json").delete()
+                c.connections.reload()
                 if (linked) {
-                    for (id in listOf(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID, com.emilioeh.voicenotes.models.ModelCatalog.LINKS_EMBED_ID)) {
-                        val m = c.models.byId(id)!!
-                        c.models.file(m).apply { parentFile?.mkdirs(); writeText("test") }
-                    }
-                    c.models.rescan()
                     val dir = java.io.File(c.filesDir, "connections").apply { mkdirs() }
                     fun point(src: String, t: String, q: String, at: Long, b: Int) =
                         org.json.JSONObject().put("s", src).put("t", t).put("q", q).put("at", at).put("b", b)
