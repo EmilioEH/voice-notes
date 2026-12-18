@@ -30,6 +30,14 @@ class IndexJobService : JobService() {
             var left = 0
             try {
                 left = app.knowledge.indexPending(shouldStop = { stopped })
+                // Then connections, the heavier model work, while the phone is still charging.
+                val links = app.connections
+                links.ensureLoaded()
+                links.refreshStatus()
+                if (!stopped && links.modelsReady && links.hasWork) {
+                    app.jobs.findConnectionsNow { stopped }
+                    if (links.hasWork && links.status.value.error == null) left++
+                }
             } catch (t: Throwable) {
                 CrashReporter.crumb("index job: $t")
             } finally {

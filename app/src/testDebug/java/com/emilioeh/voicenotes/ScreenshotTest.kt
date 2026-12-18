@@ -220,6 +220,70 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-night") fun recapCoverDark() = recapScreen("recap-cover-dark")
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recapUnfoldedLight() = recapScreen("recap-unfolded-light")
 
+    /**
+     * The Links page (connections), opened with the switch on Home. With [linked], both models count as
+     * downloaded and one made-up link between a meeting and a reading is shown; without, the page asks
+     * for the two models.
+     */
+    private fun linksScreen(name: String, linked: Boolean) {
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
+            compose.mainClock.advanceTimeBy(500)
+            s.onActivity { a ->
+                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                val c = vm.core
+                val rec = seedMeeting(c)
+                c.reads.reads.value.forEach { c.reads.delete(it.id) }
+                val read = kotlinx.coroutines.runBlocking {
+                    c.reads.addText(
+                        "Cities that grow one street at a time adapt better than cities built from one grand plan. " +
+                            "Each small change shows what people actually use.",
+                        "How towns grow",
+                    )
+                }
+                if (linked) {
+                    for (id in listOf(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID, com.emilioeh.voicenotes.models.ModelCatalog.LINKS_EMBED_ID)) {
+                        val m = c.models.byId(id)!!
+                        c.models.file(m).apply { parentFile?.mkdirs(); writeText("test") }
+                    }
+                    c.models.rescan()
+                    val dir = java.io.File(c.filesDir, "connections").apply { mkdirs() }
+                    fun point(src: String, t: String, q: String, at: Long, b: Int) =
+                        org.json.JSONObject().put("s", src).put("t", t).put("q", q).put("at", at).put("b", b)
+                    val link = org.json.JSONObject()
+                        .put("a", point("rec:${rec.id}", "Ship a small beta first and learn from the testers.", "I think we can ship the beta on Friday.", 4_000L, -1))
+                        .put("b", point("read:${read.id}", "Towns that grow in small steps adapt better than planned ones.", "Each small change shows what people actually use.", -1L, 0))
+                        .put("tag", "small steps beat big plans").put("tagB", "learning by small changes").put("score", 0.61)
+                    java.io.File(dir, "links.json").writeText(
+                        org.json.JSONObject().put("madeAt", System.currentTimeMillis()).put("links", org.json.JSONArray().put(link)).toString(),
+                    )
+                    c.connections.reload()
+                }
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithTag("switch-links").performClick()
+            val want = if (linked) "link-card" else "links-models"
+            repeat(40) {
+                if (compose.onAllNodesWithTag(want).fetchSemanticsNodes().isNotEmpty()) return@repeat
+                Thread.sleep(50)
+                compose.mainClock.advanceTimeBy(100)
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onRoot().captureRoboImage("$OUT/$name.png")
+            compose.onNodeWithTag(want).assertExists()
+            if (linked) {
+                compose.onNodeWithText("Both about: small steps beat big plans").assertExists()
+                compose.onNodeWithTag("links-find").assertExists()
+            } else {
+                compose.onNodeWithTag("links-get").assertExists()
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = "$COVER-notnight") fun linksCoverLight() = linksScreen("links-cover-light", linked = true)
+    @Test @Config(qualifiers = "$COVER-night") fun linksCoverDark() = linksScreen("links-cover-dark", linked = true)
+    @Test @Config(qualifiers = "$UNFOLDED-notnight") fun linksUnfoldedLight() = linksScreen("links-unfolded-light", linked = true)
+    @Test @Config(qualifiers = "$COVER-notnight") fun linksModelsCoverLight() = linksScreen("links-models-cover-light", linked = false)
+
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
         val rec = seedMeeting(app)
         screen(

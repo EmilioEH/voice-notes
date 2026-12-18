@@ -67,6 +67,7 @@ add_library(voicenotes SHARED
     jni_util.cpp
     whisper_jni.cpp
     llama_jni.cpp
+    embed_jni.cpp
     tts_jni.cpp)
 
 target_link_libraries(voicenotes PRIVATE whisper llama llama-common mtmd)

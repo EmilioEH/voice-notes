@@ -49,10 +49,13 @@ sealed class Job {
     data class NameFolders(override val id: Long, override val recordingId: String = FOLDER_IDEAS) : Job()
     /** Writes the daily recap's short paragraph for one day (an epoch day). Not about one recording. */
     data class Recap(override val id: Long, val day: Long, override val recordingId: String = RECAP + day) : Job()
+    /** Finds connections between key points across recordings and readings. Not about one recording. */
+    data class Connections(override val id: Long, override val recordingId: String = CONNECTIONS) : Job()
 
     companion object {
         const val FOLDER_IDEAS = "folder-ideas"
         const val RECAP = "recap-"
+        const val CONNECTIONS = "connections"
     }
 }
 
@@ -143,6 +146,34 @@ class JobManager(private val context: Context) {
         enqueue(Job.Recap(ids.getAndIncrement(), day.toEpochDay()))
     }
 
+    /** Finds connections now (see data/Connections). */
+    fun findConnections() {
+        if (!VoiceNotesApp.instance.connections.modelsReady) return
+        enqueue(Job.Connections(ids.getAndIncrement()))
+    }
+
+    /**
+     * Finds connections on the calling thread, for the charging job. Returns false straight away when
+     * other work is running, so it never competes with a recording's notes.
+     */
+    fun findConnectionsNow(shouldStop: () -> Boolean): Boolean {
+        if (_queue.value.isNotEmpty() || !running.compareAndSet(false, true)) return false
+        val job = Job.Connections(ids.getAndIncrement())
+        try {
+            cancelCurrent = false
+            runConnections(job, { _current.value = it }, shouldStop)
+        } catch (t: Throwable) {
+            com.emilioeh.voicenotes.diag.CrashReporter.crumb("connections while charging: $t")
+        } finally {
+            _current.value = null
+            llama.release()
+            running.set(false)
+        }
+        // Anything queued meanwhile still runs.
+        if (_queue.value.isNotEmpty()) runCatching { context.startService(Intent(context, ProcessingService::class.java)) }
+        return true
+    }
+
     private fun enqueue(job: Job) {
         val dup = (_queue.value + listOfNotNull(_current.value?.job)).any { it.sameWorkAs(job) }
         if (dup) return
@@ -164,6 +195,7 @@ class JobManager(private val context: Context) {
         this is Job.Speakers && other is Job.Speakers -> recordingId == other.recordingId
         this is Job.NameFolders && other is Job.NameFolders -> true
         this is Job.Recap && other is Job.Recap -> day == other.day
+        this is Job.Connections && other is Job.Connections -> true
         this is Job.Generate && other is Job.Generate ->
             recordingId == other.recordingId && (type == other.type || (type.isNotes && other.type.isNotes)) && question == other.question
         else -> false
@@ -217,8 +249,11 @@ class JobManager(private val context: Context) {
                     is Job.Generate -> runGenerate(job, update)
                     is Job.NameFolders -> runNameFolders(job, update)
                     is Job.Recap -> runRecap(job, update)
+                    is Job.Connections -> runConnections(job, update) { false }
                 }
             } catch (c: CancelledException) {
+                _messages.tryEmit("Stopped")
+            } catch (c: com.emilioeh.voicenotes.data.Connections.Stopped) {
                 _messages.tryEmit("Stopped")
             } catch (c: Summarizer.Cancelled) {
                 _messages.tryEmit("Stopped")
@@ -253,6 +288,7 @@ class JobManager(private val context: Context) {
             is Job.Speakers -> "Speaker labels"
             is Job.Generate -> (if (job.type.isNotes) "Notes" else job.type.label) + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
             is Job.NameFolders -> return "Folder names with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
+            is Job.Connections -> return "Connections with Gemma 4 E2B and EmbeddingGemma 2"
             is Job.Recap -> return "Daily recap for ${java.time.LocalDate.ofEpochDay(job.day)} with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
@@ -689,6 +725,31 @@ class JobManager(private val context: Context) {
      * Writes a day's "In short" paragraph from the notes of that day's recordings. Quiet: no
      * notification, the recap page shows it when it's there.
      */
+    private fun runConnections(job: Job.Connections, update: (JobProgress) -> Unit, shouldStop: () -> Boolean) {
+        val app = VoiceNotesApp.instance
+        val links = app.connections
+        val model = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID) ?: return
+        val settings = app.settings.current
+        update(JobProgress(job, "Looking for connections"))
+        whisper.release()
+        sherpa.release()
+        var loaded = false
+        links.run(
+            ask = ask@{ system, user, maxTokens, temperature ->
+                if (cancelCurrent || shouldStop()) return@ask null
+                if (!loaded) {
+                    llama.load(app.models.file(model).absolutePath, com.emilioeh.voicenotes.data.Connections.CONTEXT, settings.threads)
+                    loaded = true
+                }
+                llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { })
+                    ?.let { Summarizer.cleanOutput(it) }
+            },
+            releaseLanguageModel = { llama.release(); loaded = false },
+            shouldStop = { cancelCurrent || shouldStop() },
+            progress = { phase, fraction -> update(JobProgress(job, phase, fraction)) },
+        )
+    }
+
     private fun runRecap(job: Job.Recap, update: (JobProgress) -> Unit) {
         val app = VoiceNotesApp.instance
         val day = java.time.LocalDate.ofEpochDay(job.day)

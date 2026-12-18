@@ -69,6 +69,19 @@ object LlamaNative {
     external fun nativeSetThreads(handle: Long, threads: Int)
 }
 
+/** Text embeddings through llama.cpp (EmbeddingGemma 2, for connections). */
+object EmbedNative {
+    init { NativeLib.ensureLoaded() }
+
+    external fun nativeEmbedLoad(modelPath: String, threads: Int): Long
+    external fun nativeEmbedSize(handle: Long): Int
+    /** One vector per text, [dims] long each, packed one after another; null on failure. */
+    external fun nativeEmbed(handle: Long, texts: Array<ByteArray>, dims: Int): FloatArray?
+    external fun nativeEmbedLastError(handle: Long): String
+    external fun nativeEmbedAbort(handle: Long)
+    external fun nativeEmbedFree(handle: Long)
+}
+
 interface TtsListener {
     /** Audio frames made so far for the current piece of text. */
     fun onFrames(frames: Int)

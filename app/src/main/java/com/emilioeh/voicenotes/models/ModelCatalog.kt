@@ -67,6 +67,10 @@ object ModelCatalog {
     const val OLD_SPEAKER_SEGMENTATION = "model.onnx"
     /** The meaning model behind search, Ask and folder suggestions (the knowledge index). */
     const val SEARCH_ID = "arctic-embed-m"
+    /** The meaning model behind connections: matches the ideas behind key points (EmbeddingGemma 2). */
+    const val LINKS_EMBED_ID = "embeddinggemma-2"
+    /** The language model that pulls key points out of reading and labels each point for connections. */
+    const val LINKS_LLM_ID = "gemma4-e2b"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
@@ -145,6 +149,15 @@ object ModelCatalog {
             110_145_162L + 231_508L,
             extraFiles = listOf("vocab.txt"),
             subdir = "arctic-embed-m-v1.5",
+        ),
+
+        // Connections: compares the ideas behind key points. Runs through llama.cpp.
+        ModelInfo(
+            LINKS_EMBED_ID, ModelKind.SEARCH, "EmbeddingGemma 2 (connections)",
+            "Google's meaning model. Finds key points in different subjects that share an idea.",
+            "ggml-org/embeddinggemma-2-GGUF", "embeddinggemma-2-Q8_0.gguf",
+            309_855_456L,
+            subdir = "embeddinggemma-2",
         ),
 
         ModelInfo(

@@ -41,6 +41,9 @@ class VoiceNotesApp : Application() {
     /** Passages of every recording and reading with their meaning, for search, Ask and folder suggestions. */
     val knowledge by lazy { com.emilioeh.voicenotes.data.KnowledgeIndex(this) }
 
+    /** Key points from different subjects that share an idea underneath. */
+    val connections by lazy { com.emilioeh.voicenotes.data.Connections(this) }
+
     /** Each day's short recap paragraph, written by the language model. */
     val recaps by lazy { com.emilioeh.voicenotes.data.RecapStore(java.io.File(filesDir, "recaps")) }
 
@@ -90,6 +93,31 @@ class VoiceNotesApp : Application() {
         watchForQuickActions()
         keepIndexUpToDate()
         keepFolderIdeasUpToDate()
+        keepConnectionsWaiting()
+    }
+
+    /**
+     * Notes when recordings or readings are new or changed for connections, and asks for the charging
+     * job to look for connections then. Nothing runs here: the work waits for the charger or a tap.
+     */
+    private fun keepConnectionsWaiting() {
+        appScope.launchCatching {
+            kotlinx.coroutines.flow.combine(
+                store.version,
+                reads.reads.map { r -> r.map { it.id to it.blocks.size } }.distinctUntilChanged(),
+                models.installed,
+                jobs.current.map { it == null }.distinctUntilChanged(),
+            ) { v, r, m, idle -> listOf(v, r, m.size, idle) }
+                .debounce(15_000)
+                .collect {
+                    if (jobs.current.value != null) return@collect
+                    connections.ensureLoaded()
+                    connections.refreshStatus()
+                    if (connections.modelsReady && connections.hasWork) {
+                        com.emilioeh.voicenotes.work.IndexJobService.schedule(this@VoiceNotesApp)
+                    }
+                }
+        }
     }
 
     /**
