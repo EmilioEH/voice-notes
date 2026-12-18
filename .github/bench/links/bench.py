@@ -35,8 +35,19 @@ def ask(system, user, max_tokens, temperature):
     return m.get("content") or ""
 
 
-def embed(texts):
-    r = post(EMB + "/v1/embeddings", {"input": ["task: clustering | query: " + t for t in texts]})
+PREFIXES = {
+    "clustering": "task: clustering | query: ",
+    "similarity": "task: sentence similarity | query: ",
+    "none": "",
+}
+
+
+def embed(texts, prefix="task: clustering | query: "):
+    r = post(EMB + "/v1/embeddings", {"input": [prefix + t for t in texts]})
+    if not hasattr(embed, "said"):
+        embed.said = True
+        v = r["data"][0]["embedding"]
+        print("embedding size", len(v), "length", math.sqrt(sum(x * x for x in v)), file=sys.stderr)
     out = []
     for d in sorted(r["data"], key=lambda d: d["index"]):
         v = d["embedding"][:DIMS]
@@ -83,8 +94,8 @@ def sections(blocks, size=1200, most=8):
 def points_prompt(section, most):
     return ("Passage:\n<<<\n" + section.strip() + "\n>>>\n\n"
             "Write up to " + str(most) + " key ideas from this passage, the most important first. "
-            "For each, one line in this exact form:\n"
-            "idea | exact quote\n"
+            "For each, one line: the idea in your own words, then a bar, then the quote. For example:\n"
+            "Short daily practice does more than rare long sessions. | ten minutes every day did more than an hour on Sunday\n"
             "The idea is one plain sentence of 25 words or fewer that makes sense on its own. "
             "The quote is a short phrase of 5 to 20 words copied word for word from the passage that backs the idea. "
             "If the passage has no real idea (a list of links, thanks, a table of contents, references), write NONE.")
@@ -95,6 +106,7 @@ def parse_points(reply, section, most):
     out, dropped = [], []
     for raw in reply.splitlines():
         line = re.sub(r"^\d+[.)]\s*", "", raw.strip().lstrip("-").lstrip("*").strip())
+        line = re.sub(r"(?i)^(key )?idea\s*\d*\s*[:.)]\s*", "", line)
         bar = line.find("|")
         if bar <= 0:
             continue
@@ -205,50 +217,96 @@ def main():
         md.append(f"- **{p[0]}**: {p[2]}  \n  concrete: {', '.join(c) or '(none)'} · abstract: {', '.join(a) or '(none)'}")
 
     allt = sorted({t for c, a in tags for t in c + a})
-    vec = dict(zip(allt, embed(allt))) if allt else {}
-
-    rows = []
-    for i in range(len(pts)):
-        for j in range(i + 1, len(pts)):
-            (si, fi, ti, _), (sj, fj, tj, _) = pts[i], pts[j]
-            if si == sj or fi == fj:
-                continue
-            ai = [(t, vec[t]) for t in tags[i][1]]
-            aj = [(t, vec[t]) for t in tags[j][1]]
-            if not ai or not aj:
-                continue
-            best, ba, bb = max((dot(va, vb), ta, tb) for ta, va in ai for tb, vb in aj)
-            A = (soft([v for _, v in ai], [v for _, v in aj]) + soft([v for _, v in aj], [v for _, v in ai])) / 2
-            ci, cj = [vec[t] for t in tags[i][0]], [vec[t] for t in tags[j][0]]
-            C = 0.0 if not ci or not cj else (soft(ci, cj) + soft(cj, ci)) / 2
-            score = (A + best) / 2 - CONCRETE_WEIGHT * C
-            rows.append(dict(a=si, b=sj, ta=ti, tb=tj, best=best, abstract=A, concrete=C, score=score, sa=ba, sb=bb))
-
     exp = {tuple(sorted(p)) for p in data["expect"]}
     dec = {tuple(sorted(p)) for p in data["decoys"]}
-    def kind(r):
-        k = tuple(sorted((r["a"], r["b"])))
-        return "expected" if k in exp else "decoy" if k in dec else "other"
 
-    rows.sort(key=lambda r: -r["score"])
-    md.append("\n## Every pair of points, best first\n")
-    md.append("| kind | score | best tag match | abstract | concrete | items | shared |")
-    md.append("|---|---|---|---|---|---|---|")
-    for r in rows:
-        md.append(f"| {kind(r)} | {r['score']:.3f} | {r['best']:.3f} | {r['abstract']:.3f} | {r['concrete']:.3f} | "
+    def score_rows(vec):
+        rows = []
+        for i in range(len(pts)):
+            for j in range(i + 1, len(pts)):
+                (si, fi, ti, _), (sj, fj, tj, _) = pts[i], pts[j]
+                if si == sj or fi == fj:
+                    continue
+                ai = [(t, vec[t]) for t in tags[i][1]]
+                aj = [(t, vec[t]) for t in tags[j][1]]
+                if not ai or not aj:
+                    continue
+                best, ba, bb = max((dot(va, vb), ta, tb) for ta, va in ai for tb, vb in aj)
+                A = (soft([v for _, v in ai], [v for _, v in aj]) + soft([v for _, v in aj], [v for _, v in ai])) / 2
+                ci, cj = [vec[t] for t in tags[i][0]], [vec[t] for t in tags[j][0]]
+                C = 0.0 if not ci or not cj else (soft(ci, cj) + soft(cj, ci)) / 2
+                score = (A + best) / 2 - CONCRETE_WEIGHT * C
+                rows.append(dict(a=si, b=sj, ta=ti, tb=tj, best=best, abstract=A, concrete=C, score=score, sa=ba, sb=bb))
+        rows.sort(key=lambda r: -r["score"])
+        return rows
+
+    def items_best(rows):
+        best = {}
+        for r in rows:
+            k = tuple(sorted((r["a"], r["b"])))
+            best[k] = max(best.get(k, -9), r["score"])
+        return best
+
+    def auc(best):
+        pos = [v for k, v in best.items() if k in exp]
+        neg = [v for k, v in best.items() if k not in exp]
+        if not pos or not neg:
+            return float("nan")
+        return sum((p > n) + 0.5 * (p == n) for p in pos for n in neg) / (len(pos) * len(neg))
+
+    def centred(vec):
+        keys = list(vec)
+        m = [sum(vec[k][d] for k in keys) / len(keys) for d in range(len(vec[keys[0]]))]
+        out = {}
+        for k in keys:
+            v = [x - y for x, y in zip(vec[k], m)]
+            n = math.sqrt(sum(x * x for x in v)) or 1.0
+            out[k] = [x / n for x in v]
+        return out
+
+    md.append("\n## Embedding choices compared (item pairs)\n")
+    md.append("AUC: how often an expected pair outranks any other pair (1.0 perfect, 0.5 chance). "
+              "Top 10: expected pairs among the 10 best item pairs. Decoy rank: where the same-word pair lands.\n")
+    md.append("| prefix | centred | AUC | top 10 | decoy rank | all-tag mean similarity |")
+    md.append("|---|---|---|---|---|---|")
+    results = []
+    for pname, pre in PREFIXES.items():
+        raw = dict(zip(allt, embed(allt, pre))) if allt else {}
+        for cen in (False, True):
+            vec = centred(raw) if cen else raw
+            keys = list(vec)
+            sims = [dot(vec[a], vec[b]) for x, a in enumerate(keys) for b in keys[x + 1:]]
+            rows = score_rows(vec)
+            best = items_best(rows)
+            order = sorted(best, key=lambda k: -best[k])
+            top = sum(1 for k in order[:10] if k in exp)
+            drank = next((n + 1 for n, k in enumerate(order) if k in dec), "-")
+            a = auc(best)
+            results.append((a, pname, cen, rows, best))
+            md.append(f"| {pname} | {'yes' if cen else 'no'} | {a:.3f} | {top}/10 | {drank} of {len(order)} | "
+                      f"{sum(sims) / max(1, len(sims)):.3f} |")
+
+    a, pname, cen, rows, best = max(results, key=lambda r: r[0])
+    md.append(f"\n## Best choice: prefix {pname}, centred {'yes' if cen else 'no'}\n")
+    md.append("### Item pairs, best first\n")
+    md.append("| kind | best pair score | items |")
+    md.append("|---|---|---|")
+    for k in sorted(best, key=lambda k: -best[k]):
+        kind = "expected" if k in exp else "decoy" if k in dec else "other"
+        md.append(f"| {kind} | {best[k]:.3f} | {k[0]} ~ {k[1]} |")
+    md.append("\n### Point pairs, top 40\n")
+    md.append("| score | best tag match | abstract | concrete | items | shared |")
+    md.append("|---|---|---|---|---|---|")
+    for r in rows[:40]:
+        md.append(f"| {r['score']:.3f} | {r['best']:.3f} | {r['abstract']:.3f} | {r['concrete']:.3f} | "
                   f"{r['a']} ~ {r['b']} | {r['sa']} ~ {r['sb']} |")
-
-    # Item-level: a pair of items counts as found if any of its point pairs passes.
-    md.append("\n## Thresholds against the expected pairs (item level)\n")
-    md.append("| min best | min score | expected found | decoys passed | other passed |")
-    md.append("|---|---|---|---|---|")
-    for mb in (0.50, 0.55, 0.60, 0.62, 0.65, 0.70, 0.75):
-        for ms in (0.20, 0.25, 0.30, 0.35, 0.40):
-            passed = {tuple(sorted((r["a"], r["b"]))) for r in rows if r["best"] >= mb and r["score"] >= ms}
-            md.append(f"| {mb:.2f} | {ms:.2f} | {len(passed & exp)}/{len(exp)} | {len(passed & dec)}/{len(dec)} | "
-                      f"{len(passed - exp - dec)} |")
+    md.append("\n### Score spread\n")
+    for name, key in (("best tag match", "best"), ("score", "score")):
+        vals = sorted(r[key] for r in rows)
+        if vals:
+            q = lambda f: vals[min(len(vals) - 1, int(f * len(vals)))]
+            md.append(f"- {name}: min {vals[0]:.3f}, 25% {q(.25):.3f}, median {q(.5):.3f}, 75% {q(.75):.3f}, 90% {q(.9):.3f}, max {vals[-1]:.3f}")
     open(OUT, "w").write("\n".join(md) + "\n")
     print("\n".join(md))
-
 
 main()

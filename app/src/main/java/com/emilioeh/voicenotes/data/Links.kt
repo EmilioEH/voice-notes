@@ -84,8 +84,8 @@ object Links {
     fun pointsPrompt(section: String, most: Int): String = buildString {
         append("Passage:\n<<<\n").append(section.trim()).append("\n>>>\n\n")
         append("Write up to ").append(most).append(" key ideas from this passage, the most important first. ")
-        append("For each, one line in this exact form:\n")
-        append("idea | exact quote\n")
+        append("For each, one line: the idea in your own words, then a bar, then the quote. For example:\n")
+        append("Short daily practice does more than rare long sessions. | ten minutes every day did more than an hour on Sunday\n")
         append("The idea is one plain sentence of 25 words or fewer that makes sense on its own. ")
         append("The quote is a short phrase of 5 to 20 words copied word for word from the passage that backs the idea. ")
         append("If the passage has no real idea (a list of links, thanks, a table of contents, references), write NONE.")
@@ -97,6 +97,7 @@ object Links {
         val out = ArrayList<Pair<String, String>>()
         for (raw in reply.lines()) {
             val line = raw.trim().removePrefix("-").removePrefix("*").trim().replace(Regex("""^\d+[.)]\s*"""), "")
+                .replace(Regex("""(?i)^(key )?idea\s*\d*\s*[:.)]\s*"""), "")
             val bar = line.indexOf('|')
             if (bar <= 0) continue
             val idea = line.substring(0, bar).trim().trim('"', '*').trim()

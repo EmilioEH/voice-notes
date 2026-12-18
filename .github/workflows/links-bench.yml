@@ -53,4 +53,4 @@ jobs:
         if: always()
         run: |
           [ -f bench.md ] && cat bench.md >> "$GITHUB_STEP_SUMMARY"
-          tail -30 llm.log embed.log || true
+          tail -n 40 llm.log embed.log || true
