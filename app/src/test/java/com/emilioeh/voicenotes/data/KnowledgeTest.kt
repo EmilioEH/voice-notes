@@ -78,4 +78,12 @@ class KnowledgeTest {
         assertEquals(VectorSearch.PER_ITEM, hits.count { it.key == "rec:a" })
         assertEquals(1, hits.count { it.key == "rec:b" })
     }
+
+    @Test fun thePieceBeingAskedAboutCanGiveMore() {
+        val many = (1..10).map { "p$it" to unit(1f, it / 100f) }.toTypedArray()
+        val items = listOf(item("read:book", *many), item("read:other", *many))
+        val hits = VectorSearch.search(items, unit(1f, 0f), "q", { "f1" }, Scope("read:book", setOf("f1")), limit = 20, pieceLimit = 8)
+        assertEquals(8, hits.count { it.key == "read:book" })
+        assertEquals(VectorSearch.PER_ITEM, hits.count { it.key == "read:other" })
+    }
 }

@@ -55,13 +55,20 @@ object Documents {
         val spine = opf.select("spine > itemref").filter { it.attr("linear") != "no" }.mapNotNull { hrefs[it.attr("idref")] }
 
         val blocks = mutableListOf<Block>()
+        var page = 0
         for (href in spine) {
             val path = resolve(base, href)
             val html = files[path] ?: continue
             val doc = Jsoup.parse(String(html, Charsets.UTF_8))
             doc.select("script, style, nav, aside, sup, svg, img, table, figure, figcaption").remove()
+            // The printed book's page numbers, where the file marks them: each paragraph keeps the page it starts on.
+            val pages = java.util.IdentityHashMap<Element, Int>()
+            for (el in doc.body().select("h1, h2, h3, h4, p, li, blockquote, [epub:type], [role], [class]")) {
+                if (isPageMark(el)) { pageNumberOf(el)?.let { page = it }; continue }
+                if (page > 0 && el.tagName().matches(Regex("h[1-4]|p|li|blockquote"))) pages[el] = page
+            }
             doc.allElements.filter { isNoteOrPageMark(it) }.forEach { it.remove() }
-            val chapter = chapterBlocks(doc.body(), title)
+            val chapter = chapterBlocks(doc.body(), title, pages)
             val first = chapter.firstOrNull { it.heading }?.text
             if (first != null && isBackMatter(first)) continue
             if (chapter.none { !it.heading }) continue
@@ -83,6 +90,21 @@ object Documents {
         return out.joinToString("/")
     }
 
+    private fun isPageMark(e: Element): Boolean {
+        val type = (e.attr("epub:type") + " " + e.attr("role")).lowercase()
+        if (type.contains("pagebreak")) return true
+        return Regex("\\b(pagenum|page-?number|page-?break)\\b").containsMatchIn(e.className().lowercase())
+    }
+
+    /** The printed page a page mark starts, from its label, title or id ("page12", "p12"); null for roman numerals. */
+    internal fun pageNumberOf(e: Element): Int? {
+        for (s in listOf(e.attr("aria-label"), e.attr("title"), e.text(), e.id())) {
+            val m = Regex("^\\D{0,8}?(\\d{1,4})$").find(s.trim()) ?: continue
+            return m.groupValues[1].toIntOrNull()?.takeIf { it > 0 }
+        }
+        return null
+    }
+
     private fun isNoteOrPageMark(e: Element): Boolean {
         val type = (e.attr("epub:type") + " " + e.attr("role")).lowercase()
         if (Regex("footnote|endnote|rearnote|noteref|pagebreak|doc-backlink").containsMatchIn(type)) return true
@@ -98,7 +120,7 @@ object Documents {
 
     private fun isBackMatter(h: String) = backMatter.matches(h.trim().trimEnd(':', '.'))
 
-    private fun chapterBlocks(root: Element, bookTitle: String): List<Block> {
+    private fun chapterBlocks(root: Element, bookTitle: String, pages: Map<Element, Int> = emptyMap()): List<Block> {
         val out = mutableListOf<Block>()
         for (el in root.select("h1, h2, h3, h4, p, li, blockquote")) {
             if (el.tagName() in setOf("li", "blockquote") && el.select("p, li").any { it !== el }) continue
@@ -107,10 +129,10 @@ object Documents {
             if (text.isBlank()) continue
             if (heading) {
                 if (text.equals(bookTitle, ignoreCase = true) && out.isEmpty()) continue
-                out += Block(text, heading = true)
+                out += Block(text, heading = true, page = pages[el] ?: 0)
             } else {
                 if (ArticleText.isBoilerplate(text)) continue
-                out += Block(text)
+                out += Block(text, page = pages[el] ?: 0)
             }
         }
         return out.filterIndexed { i, b -> !b.heading || (i + 1 < out.size && !out[i + 1].heading) }

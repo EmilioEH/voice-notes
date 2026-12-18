@@ -130,6 +130,8 @@ fun ActionPill(
     icon: Int? = null,
     main: Boolean = true,
     enabled: Boolean = true,
+    /** Room on each side of the words; less lets two buttons with icons share a row on one line. */
+    side: androidx.compose.ui.unit.Dp = 24.dp,
 ) {
     val look = LocalLook.current
     val source = remember { MutableInteractionSource() }
@@ -145,7 +147,7 @@ fun ActionPill(
         modifier = modifier.squish(source).heightIn(min = 56.dp),
     ) {
         Row(
-            Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+            Modifier.padding(horizontal = side, vertical = 16.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -153,7 +155,7 @@ fun ActionPill(
                 IconRes(icon, null)
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.titleMedium, maxLines = 2)
         }
     }
 }

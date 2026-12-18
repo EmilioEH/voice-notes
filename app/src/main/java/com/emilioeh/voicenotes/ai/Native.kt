@@ -65,6 +65,8 @@ object LlamaNative {
     external fun nativeDescription(handle: Long): String
     external fun nativeAbort(handle: Long)
     external fun nativeFree(handle: Long)
+    /** How many of the phone's cores the model uses from now on, without loading it again. */
+    external fun nativeSetThreads(handle: Long, threads: Int)
 }
 
 interface TtsListener {

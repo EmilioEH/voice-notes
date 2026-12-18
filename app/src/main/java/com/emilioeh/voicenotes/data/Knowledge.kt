@@ -83,7 +83,11 @@ data class Hit(val key: String, val chunk: Chunk, val score: Float, val tier: Ti
 object VectorSearch {
     /** How much a passage gains when it holds the question's rarer words, such as a name. */
     const val WORD_BOOST = 0.06f
-    /** At most this many passages of one recording or reading, so one long item doesn't fill the list. */
+    /**
+     * At most this many passages of one recording or reading, so one long item doesn't fill the list.
+     * The piece being asked about can give more ([search]'s pieceLimit): in a whole book, the passage
+     * that answers is often not among the first three.
+     */
     const val PER_ITEM = 3
 
     /** About where Arctic Embed's scores go from "on topic" (0.4 and up) to "unrelated" (under 0.2). */
@@ -113,6 +117,7 @@ object VectorSearch {
         scope: Scope = Scope(),
         limit: Int = 10,
         minScore: Float = 0f,
+        pieceLimit: Int = PER_ITEM,
     ): List<Hit> {
         val words = terms(query).map { Regex("\\b" + Regex.escape(it)) }
         val all = ArrayList<Hit>()
@@ -133,7 +138,7 @@ object VectorSearch {
                 if (score >= minScore) best += Hit(item.key, item.chunks[c], score, tier)
             }
             best.sortByDescending { it.score }
-            all += best.take(PER_ITEM)
+            all += best.take(if (tier == Tier.THIS_PIECE) pieceLimit else PER_ITEM)
         }
         val rank = { h: Hit -> if (h.score >= RELEVANT) h.tier.ordinal else Tier.ELSEWHERE.ordinal }
         return all.sortedWith(compareBy(rank).thenByDescending { it.score }).take(limit)

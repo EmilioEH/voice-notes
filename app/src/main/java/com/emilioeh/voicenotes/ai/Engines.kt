@@ -131,6 +131,13 @@ class LlamaEngine {
     /** Prompt tokens the last [generate] continued from instead of reading them again. */
     val lastReused: Int get() = if (handle != 0L) LlamaNative.nativeLastReused(handle) else 0
 
+    /** Uses [threads] cores from now on, without loading the model again. */
+    @Synchronized
+    fun setThreads(threads: Int) {
+        val h = handle
+        if (h != 0L && threads > 0) LlamaNative.nativeSetThreads(h, threads)
+    }
+
     fun abort() {
         cancelled = true
         val h = handle

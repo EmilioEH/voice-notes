@@ -414,6 +414,14 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeDescription(JNIEnv * env, jobj
 }
 
 JNIEXPORT void JNICALL
+Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeSetThreads(JNIEnv *, jobject, jlong jhandle, jint threads) {
+    auto * h = reinterpret_cast<LlamaHandle *>(jhandle);
+    if (h && h->ctx && threads > 0) {
+        llama_set_n_threads(h->ctx, threads, threads);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeAbort(JNIEnv *, jobject, jlong jhandle) {
     auto * h = reinterpret_cast<LlamaHandle *>(jhandle);
     if (h) {
