@@ -135,6 +135,9 @@ class Listener(
     private var spokenSec = 0.0
     private var spokenWords = 0
     private var genJob: Job? = null
+    /** Rests the voice, the script step and the player a minute after a pause (see [rest]). */
+    private var restJob: Job? = null
+    private val restScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var scriptJob: Job? = null
     private val director = LlamaEngine()
     private var player: SentencePlayer? = null
@@ -243,6 +246,7 @@ class Listener(
         if (s.readId == null || s.sentences.isEmpty()) return
         if (s.needsVoice) return
         if (s.finished) seek(0)
+        restJob?.cancel(); restJob = null
         _state.update { it.copy(playing = true, finished = false, error = null) }
         startMaking()
         val p = player ?: SentencePlayer().also { player = it; it.start(cursor) }
@@ -253,6 +257,32 @@ class Listener(
     fun pause() {
         player?.paused = true
         _state.update { it.copy(playing = false, waiting = false) }
+        restLater()
+    }
+
+    private fun restLater() {
+        restJob?.cancel()
+        restJob = restScope.launch {
+            delay(REST_AFTER_MS)
+            // An answer being worked out or spoken keeps the models: wait for it.
+            while (asideBusy || askHold) delay(5_000)
+            if (!_state.value.playing) rest()
+        }
+    }
+
+    /**
+     * Stops all work while paused: making the voice ahead, the script step (which frees its model) and
+     * the player's thread. What was already made is kept, and Play starts it all again from here, so a
+     * paused piece uses no processor time in the background.
+     */
+    private fun rest() {
+        note("resting while paused")
+        player?.stop()
+        player = null
+        genJob?.cancel(); genJob = null
+        scriptJob?.cancel(); scriptJob = null
+        director.abort()
+        scriptScope.launch { director.release() }
     }
 
     fun toggle() = if (_state.value.playing) pause() else play()
@@ -346,6 +376,7 @@ class Listener(
     /** Stops listening and frees the models (the page stays saved). */
     fun close() {
         opening = null
+        restJob?.cancel(); restJob = null
         player?.stop()
         player = null
         genJob?.cancel(); genJob = null
@@ -626,6 +657,7 @@ class Listener(
         }
         if (ended) {
             player?.paused = true
+            restLater()
             before.readId?.let { reads.setPosition(it, 0, pairs.size) }
         }
         _state.update {
@@ -745,6 +777,7 @@ class Listener(
         const val KOKORO_ID = "kokoro-82m"
         /** Sentences made ahead of the listener. */
         private const val AHEAD = 24
+        private const val REST_AFTER_MS = 60_000L
         /** A sentence this close to the listener is read plainly if the script hasn't reached it. */
         private const val URGENT = 2
         /** How far the script step runs ahead of the listener. */

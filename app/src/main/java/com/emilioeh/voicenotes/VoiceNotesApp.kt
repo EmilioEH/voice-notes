@@ -81,7 +81,11 @@ class VoiceNotesApp : Application() {
         store.listener = { id, deleted -> if (deleted) mirror.removed(id) else mirror.changed(id) }
         runs.onChange = { mirror.runsChanged() }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: android.app.Activity) { startedActivities++ }
+            override fun onActivityStarted(a: android.app.Activity) {
+                startedActivities++
+                // Folder ideas found while the app was closed get their names now that it's open.
+                if (startedActivities == 1) runCatching { folderIdeas.nameIfWaiting() }
+            }
             override fun onActivityStopped(a: android.app.Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0) }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityResumed(a: android.app.Activity) {}
