@@ -260,7 +260,11 @@ class ScreenshotTest {
                         .put("b", point("read:${read.id}", "Towns that grow in small steps adapt better than planned ones.", "Each small change shows what people actually use.", -1L, 0))
                         .put("tag", "small steps beat big plans").put("tagB", "learning by small changes").put("score", 0.61)
                     java.io.File(dir, "links.json").writeText(
-                        org.json.JSONObject().put("v", com.emilioeh.voicenotes.data.Connections.VERSION).put("madeAt", System.currentTimeMillis()).put("links", org.json.JSONArray().put(link)).toString(),
+                        org.json.JSONObject().put("v", com.emilioeh.voicenotes.data.Connections.VERSION).put("madeAt", System.currentTimeMillis())
+                            .put("links", org.json.JSONArray().put(link))
+                            .put("maybe", org.json.JSONArray().put(org.json.JSONObject(link.toString()).put("a", link.getJSONObject("b")).put("b", link.getJSONObject("a")).put("tag", "trying it out before deciding").put("score", 3.4)))
+                            .put("funnel", org.json.JSONObject().put("ideas", 12).put("pairs", 6).put("checked", 6).put("passed", 1).put("maybe", 1).put("unread", 0))
+                            .toString(),
                     )
                     c.connections.reload()
                 }
@@ -278,6 +282,7 @@ class ScreenshotTest {
             compose.onNodeWithTag(want).assertExists()
             if (linked) {
                 compose.onNodeWithText("Both about: small steps beat big plans").assertExists()
+                compose.onNodeWithText("Last look: 12 ideas, 6 possible links. The checker read them: 1 passed, 1 close call.").assertExists()
                 compose.onNodeWithTag("links-find").assertExists()
             } else {
                 compose.onNodeWithTag("links-get").assertExists()

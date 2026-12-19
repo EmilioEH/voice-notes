@@ -44,6 +44,13 @@ class Connections(private val app: VoiceNotesApp) {
         val error: String? = null,
     )
 
+    /**
+     * How far the last look got: ideas compared, possible links matching found, how many the checker
+     * read, how many it passed, and close calls (scored 3 of 5). [unread] counts answers the checker
+     * gave that couldn't be read; those pairs are asked again next time.
+     */
+    data class Funnel(val ideas: Int, val pairs: Int, val checked: Int, val passed: Int, val maybe: Int, val unread: Int = 0)
+
     /** A link ready to show, with each side's title and folder. */
     data class Shown(val link: Links.Link, val titleA: String, val folderA: String?, val titleB: String, val folderB: String?)
 
@@ -58,6 +65,13 @@ class Connections(private val app: VoiceNotesApp) {
 
     private val _links = MutableStateFlow<List<Links.Link>>(emptyList())
     val links: StateFlow<List<Links.Link>> = _links.asStateFlow()
+
+    /** Close calls from the last look: pairs the checker scored 3 of 5, shown apart as "Maybe". */
+    private val _maybe = MutableStateFlow<List<Links.Link>>(emptyList())
+    val maybe: StateFlow<List<Links.Link>> = _maybe.asStateFlow()
+
+    private val _funnel = MutableStateFlow<Funnel?>(null)
+    val funnel: StateFlow<Funnel?> = _funnel.asStateFlow()
 
     @Volatile private var loaded = false
 
@@ -74,9 +88,11 @@ class Connections(private val app: VoiceNotesApp) {
         if (loaded) return
         synchronized(this) {
             if (loaded) return
-            val (madeAt, list) = readLinks()
-            _links.value = list
-            _status.value = _status.value.copy(madeAt = madeAt)
+            val saved = readLinks()
+            _links.value = saved.links
+            _maybe.value = saved.maybe
+            _funnel.value = saved.funnel
+            _status.value = _status.value.copy(madeAt = saved.madeAt)
             loaded = true
         }
         refreshStatus()
@@ -108,12 +124,21 @@ class Connections(private val app: VoiceNotesApp) {
 
     fun shown(): List<Shown> {
         ensureLoaded()
-        return _links.value.mapNotNull { l ->
+        return toShown(_links.value)
+    }
+
+    /** The close calls, ready to show. */
+    fun shownMaybe(): List<Shown> {
+        ensureLoaded()
+        return toShown(_maybe.value)
+    }
+
+    private fun toShown(list: List<Links.Link>): List<Shown> =
+        list.mapNotNull { l ->
             val ta = titleOf(l.a.source) ?: return@mapNotNull null
             val tb = titleOf(l.b.source) ?: return@mapNotNull null
             Shown(l, ta, folderNameOf(l.a.source), tb, folderNameOf(l.b.source))
         }
-    }
 
     private fun titleOf(key: String): String? {
         val id = key.substringAfter(':')
@@ -272,19 +297,23 @@ class Connections(private val app: VoiceNotesApp) {
             }
             phase("Finding links", null)
             val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
-            val candidates = Links.toJudge(Links.match(tagged, { centred[it] }, { subjectOf(it) }))
+            val matched = Links.match(tagged, { centred[it] }, { subjectOf(it) })
+            val candidates = Links.toJudge(matched)
 
             // 4. The checker reads each possible link; only the ones it passes are shown. Its answers are kept,
             //    so a pair is only read once.
             val judged = readJudged()
             val fresh = HashMap<String, Pair<Int, String>>()
+            var unread = 0
             candidates.forEachIndexed { i, l ->
                 val k = pairKey(l)
                 judged[k]?.let { fresh[k] = it; return@forEachIndexed }
                 if (shouldStop()) throw Stopped()
                 phase("Checking links", i.toFloat() / candidates.size)
                 val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b), 40, 0.2f) ?: throw Stopped()
-                fresh[k] = Links.parseJudge(reply) ?: (0 to "")
+                // An answer that can't be read isn't kept, so the pair is asked again next time.
+                val verdict = Links.parseJudge(reply)
+                if (verdict == null) unread++ else fresh[k] = verdict
             }
             releaseJudge()
             writeJudged(fresh)
@@ -294,9 +323,19 @@ class Connections(private val app: VoiceNotesApp) {
                 else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)
             }
             val found = Links.pick(passed)
+            val close = Links.pick(candidates.mapNotNull { l ->
+                val (score, idea) = fresh[pairKey(l)] ?: return@mapNotNull null
+                if (score != Links.JUDGE_PASS - 1) null
+                else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)
+            }).take(MAX_MAYBE)
+            val funnel = Funnel(tagged.size, matched.size, candidates.size, passed.size,
+                candidates.count { fresh[pairKey(it)]?.first == Links.JUDGE_PASS - 1 }, unread)
+            CrashReporter.crumb("connections: $funnel")
             val now = System.currentTimeMillis()
-            writeLinks(now, found)
+            writeLinks(now, found, close, funnel)
             _links.value = found
+            _maybe.value = close
+            _funnel.value = funnel
             _status.value = _status.value.copy(madeAt = now)
         } catch (t: Throwable) {
             if (t !is Stopped) {
@@ -359,8 +398,8 @@ class Connections(private val app: VoiceNotesApp) {
         val o = JSONObject(judgedFile.readText())
         if (o.optInt("v") != JUDGE_VERSION) return emptyMap()
         val arr = o.getJSONArray("pairs")
-        (0 until arr.length()).associate { i ->
-            val p = arr.getJSONObject(i)
+        // A score of 0 was an answer that couldn't be read (earlier builds kept those): ask again.
+        (0 until arr.length()).map { i -> arr.getJSONObject(i) }.filter { it.getInt("s") in 1..5 }.associate { p ->
             p.getString("k") to (p.getInt("s") to p.optString("i"))
         }
     }.getOrDefault(emptyMap())
@@ -371,24 +410,35 @@ class Connections(private val app: VoiceNotesApp) {
         atomicWrite(judgedFile, JSONObject().put("v", JUDGE_VERSION).put("pairs", arr).toString())
     }
 
-    private fun writeLinks(madeAt: Long, list: List<Links.Link>) {
-        val arr = JSONArray()
+    private class Saved(val madeAt: Long, val links: List<Links.Link>, val maybe: List<Links.Link>, val funnel: Funnel?)
+
+    private fun linksJson(list: List<Links.Link>) = JSONArray().also { arr ->
         for (l in list) arr.put(JSONObject().put("a", pointJson(l.a)).put("b", pointJson(l.b))
             .put("tag", l.shared).put("tagB", l.sharedB).put("score", l.score.toDouble()))
-        atomicWrite(linksFile, JSONObject().put("v", VERSION).put("madeAt", madeAt).put("links", arr).toString())
     }
 
-    private fun readLinks(): Pair<Long, List<Links.Link>> = runCatching {
-        if (!linksFile.exists()) return 0L to emptyList()
+    private fun linksOf(arr: JSONArray?): List<Links.Link> = if (arr == null) emptyList() else (0 until arr.length()).map { i ->
+        val l = arr.getJSONObject(i)
+        Links.Link(pointOf(l.getJSONObject("a")), pointOf(l.getJSONObject("b")), l.optString("tag"), l.optString("tagB"), l.optDouble("score").toFloat())
+    }
+
+    private fun writeLinks(madeAt: Long, list: List<Links.Link>, maybe: List<Links.Link>, funnel: Funnel) {
+        val f = JSONObject().put("ideas", funnel.ideas).put("pairs", funnel.pairs).put("checked", funnel.checked)
+            .put("passed", funnel.passed).put("maybe", funnel.maybe).put("unread", funnel.unread)
+        atomicWrite(linksFile, JSONObject().put("v", VERSION).put("madeAt", madeAt)
+            .put("links", linksJson(list)).put("maybe", linksJson(maybe)).put("funnel", f).toString())
+    }
+
+    private fun readLinks(): Saved = runCatching {
+        if (!linksFile.exists()) return Saved(0L, emptyList(), emptyList(), null)
         val o = JSONObject(linksFile.readText())
         // Links found the old way aren't shown; the next run finds them again.
-        if (o.optInt("v") != VERSION) return 0L to emptyList()
-        val arr = o.getJSONArray("links")
-        o.optLong("madeAt") to (0 until arr.length()).map { i ->
-            val l = arr.getJSONObject(i)
-            Links.Link(pointOf(l.getJSONObject("a")), pointOf(l.getJSONObject("b")), l.optString("tag"), l.optString("tagB"), l.optDouble("score").toFloat())
+        if (o.optInt("v") != VERSION) return Saved(0L, emptyList(), emptyList(), null)
+        val funnel = o.optJSONObject("funnel")?.let {
+            Funnel(it.optInt("ideas"), it.optInt("pairs"), it.optInt("checked"), it.optInt("passed"), it.optInt("maybe"), it.optInt("unread"))
         }
-    }.getOrDefault(0L to emptyList())
+        Saved(o.optLong("madeAt"), linksOf(o.optJSONArray("links")), linksOf(o.optJSONArray("maybe")), funnel)
+    }.getOrDefault(Saved(0L, emptyList(), emptyList(), null))
 
     private fun readVectors(): MutableMap<String, FloatArray> {
         val out = HashMap<String, FloatArray>()
@@ -432,6 +482,24 @@ class Connections(private val app: VoiceNotesApp) {
         const val VERSION = 2
         /** Bumped when the checker's question changes, so kept answers are thrown away. */
         const val JUDGE_VERSION = 1
+        /** Close calls shown at most. */
+        const val MAX_MAYBE = 10
+
+        /** How far the last look got, in a sentence for the Links tab. */
+        fun funnelText(f: Funnel): String = buildString {
+            append("Last look: ").append(count(f.ideas, "idea"))
+            if (f.pairs == 0) {
+                append(", and none were close enough to pair up.")
+            } else {
+                append(", ").append(count(f.pairs, "possible link")).append(". ")
+                append("The checker read ").append(if (f.checked == f.pairs) "them" else "the closest ${f.checked}")
+                append(": ").append(f.passed).append(" passed")
+                append(if (f.maybe == 1) ", 1 close call." else ", ${f.maybe} close calls.")
+            }
+            if (f.unread > 0) append(" ").append(count(f.unread, "answer")).append(" couldn't be read and will be asked again.")
+        }
+
+        private fun count(n: Int, one: String) = "$n " + if (n == 1) one else one + "s"
         /** Key points checked in one question. */
         const val CHECK_BATCH = 8
         /** Most key points taken from one recording's notes. */

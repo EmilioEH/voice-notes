@@ -71,6 +71,8 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
     val links = app.connections
     val status by links.status.collectAsStateWithLifecycle()
     val found by links.links.collectAsStateWithLifecycle()
+    val close by links.maybe.collectAsStateWithLifecycle()
+    val funnel by links.funnel.collectAsStateWithLifecycle()
     val recordings by app.store.recordings.collectAsStateWithLifecycle()
     val version by app.store.version.collectAsStateWithLifecycle()
     val reads by app.reads.reads.collectAsStateWithLifecycle()
@@ -90,6 +92,9 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
     }
     val shown by produceState(emptyList<Connections.Shown>(), found, recordings, reads, folders) {
         value = withContext(Dispatchers.Default) { links.shown() }
+    }
+    val shownMaybe by produceState(emptyList<Connections.Shown>(), close, recordings, reads, folders) {
+        value = withContext(Dispatchers.Default) { links.shownMaybe() }
     }
     val needed = remember(installed) { links.models }
     val ready = needed.size == 3 && needed.all { it.id in installed }
@@ -135,6 +140,7 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                     } else {
                         LinksState(
                             status = status,
+                            funnel = funnel,
                             busy = busy,
                             phase = (current?.takeIf { it.job is Job.Connections })?.phase ?: status.phase,
                             fraction = (current?.takeIf { it.job is Job.Connections })?.fraction ?: status.fraction,
@@ -147,7 +153,8 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                 if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
                     item(key = "none") {
                         Text(
-                            "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
+                            if (shownMaybe.isNotEmpty()) "No strong links yet. The close calls below are the nearest it found."
+                            else "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp).testTag("links-none"),
@@ -156,6 +163,21 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                 }
                 items(shown, key = { it.link.a.key + "~" + it.link.b.key }) { s ->
                     LinkCard(s, onOpen = { p -> vm.navigate(openPoint(p)) })
+                }
+                if (shownMaybe.isNotEmpty() && !busy) {
+                    item(key = "maybe-head") {
+                        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).testTag("links-maybe"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Maybe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Close calls: the checker gave these 3 out of 5, one short of showing as a link.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(shownMaybe, key = { "maybe:" + it.link.a.key + "~" + it.link.b.key }) { s ->
+                        LinkCard(s, maybe = true, onOpen = { p -> vm.navigate(openPoint(p)) })
+                    }
                 }
             }
         }
@@ -226,6 +248,7 @@ private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads
 @Composable
 private fun LinksState(
     status: Connections.Status,
+    funnel: Connections.Funnel?,
     busy: Boolean,
     phase: String?,
     fraction: Float?,
@@ -261,10 +284,18 @@ private fun LinksState(
                     Text(counts, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("links-counts"))
                     if (status.madeAt > 0) {
                         Text(
-                            "Last looked " + whenText(status.madeAt) + ". It looks again while your phone charges.",
+                            "Last looked " + whenText(status.madeAt) + ". It looks again while your phone charges and isn't in use.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        funnel?.let {
+                            Text(
+                                Connections.funnelText(it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("links-funnel"),
+                            )
+                        }
                     } else {
                         Text(
                             "It looks while your phone charges, or now if you like. The first look reads every note and saved piece, so it takes a while.",
@@ -299,19 +330,19 @@ private fun whenText(ms: Long): String {
 
 /** One link: the shared idea on top, then each side with the words that back it. */
 @Composable
-fun LinkCard(s: Connections.Shown, onOpen: (Links.Point) -> Unit) {
+fun LinkCard(s: Connections.Shown, maybe: Boolean = false, onOpen: (Links.Point) -> Unit) {
     val dark = LocalLook.current.dark
-    val chip = if (dark) NightGlow.Mint else Confetti.Mint
+    val chip = if (maybe) (if (dark) NightGlow.Peach else Confetti.Sunshine) else if (dark) NightGlow.Mint else Confetti.Mint
     val sideA = if (dark) NightGlow.Sky else Confetti.Sky
     val sideB = if (dark) NightGlow.Rose else Confetti.Bubblegum
-    Panel(Modifier.fillMaxWidth().testTag("link-card")) {
+    Panel(Modifier.fillMaxWidth().testTag(if (maybe) "maybe-card" else "link-card")) {
         Column(Modifier.padding(vertical = 12.dp)) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier.clip(CircleShape).background(chip.copy(alpha = 0.22f)).padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        "Both about: " + s.link.shared,
+                        (if (maybe) "Maybe both about: " else "Both about: ") + s.link.shared,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
