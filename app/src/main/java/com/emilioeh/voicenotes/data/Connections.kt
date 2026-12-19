@@ -410,7 +410,7 @@ class Connections(private val app: VoiceNotesApp) {
         atomicWrite(judgedFile, JSONObject().put("v", JUDGE_VERSION).put("pairs", arr).toString())
     }
 
-    private class Saved(val madeAt: Long, val links: List<Links.Link>, val maybe: List<Links.Link>, val funnel: Funnel?)
+    private class SavedLinks(val madeAt: Long, val links: List<Links.Link>, val maybe: List<Links.Link>, val funnel: Funnel?)
 
     private fun linksJson(list: List<Links.Link>) = JSONArray().also { arr ->
         for (l in list) arr.put(JSONObject().put("a", pointJson(l.a)).put("b", pointJson(l.b))
@@ -429,16 +429,16 @@ class Connections(private val app: VoiceNotesApp) {
             .put("links", linksJson(list)).put("maybe", linksJson(maybe)).put("funnel", f).toString())
     }
 
-    private fun readLinks(): Saved = runCatching {
-        if (!linksFile.exists()) return Saved(0L, emptyList(), emptyList(), null)
+    private fun readLinks(): SavedLinks = runCatching {
+        if (!linksFile.exists()) return SavedLinks(0L, emptyList(), emptyList(), null)
         val o = JSONObject(linksFile.readText())
         // Links found the old way aren't shown; the next run finds them again.
-        if (o.optInt("v") != VERSION) return Saved(0L, emptyList(), emptyList(), null)
+        if (o.optInt("v") != VERSION) return SavedLinks(0L, emptyList(), emptyList(), null)
         val funnel = o.optJSONObject("funnel")?.let {
             Funnel(it.optInt("ideas"), it.optInt("pairs"), it.optInt("checked"), it.optInt("passed"), it.optInt("maybe"), it.optInt("unread"))
         }
-        Saved(o.optLong("madeAt"), linksOf(o.optJSONArray("links")), linksOf(o.optJSONArray("maybe")), funnel)
-    }.getOrDefault(Saved(0L, emptyList(), emptyList(), null))
+        SavedLinks(o.optLong("madeAt"), linksOf(o.optJSONArray("links")), linksOf(o.optJSONArray("maybe")), funnel)
+    }.getOrDefault(SavedLinks(0L, emptyList(), emptyList(), null))
 
     private fun readVectors(): MutableMap<String, FloatArray> {
         val out = HashMap<String, FloatArray>()
