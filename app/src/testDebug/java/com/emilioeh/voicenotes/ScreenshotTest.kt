@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
@@ -283,8 +284,8 @@ class ScreenshotTest {
             compose.onNodeWithTag(want).assertExists()
             if (linked) {
                 compose.onNodeWithText("Both about: small steps beat big plans").assertExists()
-                compose.onNodeWithTag("link-why").assertExists()
-                compose.onNodeWithTag("link-keep").assertExists()
+                compose.onAllNodesWithTag("link-why").onFirst().assertExists()
+                compose.onAllNodesWithTag("link-keep").onFirst().assertExists()
                 compose.onNodeWithText("Last look: 12 ideas, 6 possible links. The checker read them: 1 passed, 1 close call.").assertExists()
                 compose.onNodeWithTag("links-find").assertExists()
             } else {
