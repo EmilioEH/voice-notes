@@ -1,0 +1,391 @@
+package com.emilioeh.voicenotes.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FabPosition
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.emilioeh.voicenotes.data.Connections
+import com.emilioeh.voicenotes.data.Links
+import com.emilioeh.voicenotes.models.DownloadProgress
+import com.emilioeh.voicenotes.models.ModelInfo
+import com.emilioeh.voicenotes.models.ModelManager
+import com.emilioeh.voicenotes.work.Job
+import com.emilioeh.voicenotes.work.RecordingService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/**
+ * Connections: key points from different recordings and readings that share an idea underneath.
+ * The fourth page on the Notes | To-dos | Recap | Links switch. Each link shows both sides with the
+ * words that back them; a tap opens the recording at that moment or the reading at that paragraph.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActions) {
+    val app = vm.core
+    val links = app.connections
+    val status by links.status.collectAsStateWithLifecycle()
+    val found by links.links.collectAsStateWithLifecycle()
+    val close by links.maybe.collectAsStateWithLifecycle()
+    val funnel by links.funnel.collectAsStateWithLifecycle()
+    val recordings by app.store.recordings.collectAsStateWithLifecycle()
+    val version by app.store.version.collectAsStateWithLifecycle()
+    val reads by app.reads.reads.collectAsStateWithLifecycle()
+    val folders by app.folders.folders.collectAsStateWithLifecycle()
+    val installed by app.models.installed.collectAsStateWithLifecycle()
+    val downloads by app.models.downloads.collectAsStateWithLifecycle()
+    val recorder by RecordingService.state.collectAsStateWithLifecycle()
+    val current by app.jobs.current.collectAsStateWithLifecycle()
+    val queue by app.jobs.queue.collectAsStateWithLifecycle()
+    val openCount = remember(version, recordings) { com.emilioeh.voicenotes.data.NoteItems.loops(app.store).count { it.doneAt == null } }
+
+    LaunchedEffect(version, reads, installed) {
+        withContext(Dispatchers.Default) {
+            links.ensureLoaded()
+            links.refreshStatus()
+        }
+    }
+    val shown by produceState(emptyList<Connections.Shown>(), found, recordings, reads, folders) {
+        value = withContext(Dispatchers.Default) { links.shown() }
+    }
+    val shownMaybe by produceState(emptyList<Connections.Shown>(), close, recordings, reads, folders) {
+        value = withContext(Dispatchers.Default) { links.shownMaybe() }
+    }
+    val needed = remember(installed) { links.models }
+    val ready = needed.size == 3 && needed.all { it.id in installed }
+    val busy = status.running || current?.job is Job.Connections
+    val waiting = queue.any { it is Job.Connections }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                colors = barColors(),
+                title = { Text("Vox Motif", style = MaterialTheme.typography.headlineMedium) },
+            )
+        },
+        floatingActionButton = {
+            RecordPill(
+                recording = recorder.active,
+                elapsedMs = recorder.elapsedMs,
+                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(null) },
+            )
+        },
+        floatingActionButtonPosition = FabPosition.Center,
+        snackbarHost = host,
+    ) { pad ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+            val side = readableSide(maxWidth)
+            LazyColumn(
+                Modifier.fillMaxSize().testTag("links-list"),
+                contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item(key = "switch") { PageSwitch(Page.LINKS, todoCount = openCount) { vm.showPage(it) } }
+                item(key = "intro") {
+                    Text(
+                        "Ideas from different recordings and readings that share something underneath.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+                item(key = "state") {
+                    if (!ready) {
+                        GetModels(needed, installed, downloads) { m -> app.models.download(m)?.let { vm.message(it) } }
+                    } else {
+                        LinksState(
+                            status = status,
+                            funnel = funnel,
+                            busy = busy,
+                            phase = (current?.takeIf { it.job is Job.Connections })?.phase ?: status.phase,
+                            fraction = (current?.takeIf { it.job is Job.Connections })?.fraction ?: status.fraction,
+                            waiting = waiting,
+                            onFind = { app.jobs.findConnections() },
+                            onStop = { current?.job?.takeIf { it is Job.Connections }?.let { app.jobs.cancel(it) } },
+                        )
+                    }
+                }
+                if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
+                    item(key = "none") {
+                        Text(
+                            if (shownMaybe.isNotEmpty()) "No strong links yet. The close calls below are the nearest it found."
+                            else "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp).testTag("links-none"),
+                        )
+                    }
+                }
+                items(shown, key = { it.link.a.key + "~" + it.link.b.key }) { s ->
+                    LinkCard(s, onOpen = { p -> vm.navigate(openPoint(p)) })
+                }
+                if (shownMaybe.isNotEmpty() && !busy) {
+                    item(key = "maybe-head") {
+                        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).testTag("links-maybe"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Maybe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Close calls: the checker gave these 3 out of 5, one short of showing as a link.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    items(shownMaybe, key = { "maybe:" + it.link.a.key + "~" + it.link.b.key }) { s ->
+                        LinkCard(s, maybe = true, onOpen = { p -> vm.navigate(openPoint(p)) })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Where a tap on one side of a link goes: the moment in the recording, or the paragraph in the reading. */
+fun openPoint(p: Links.Point): Screen {
+    val id = p.source.substringAfter(':')
+    return if (p.source.startsWith("rec:")) {
+        Screen.Detail(id, if (p.atMs >= 0) Jump(atMs = p.atMs, text = p.quote, play = true) else Jump(section = "Key points"))
+    } else {
+        Screen.Reading(id, Jump(block = p.block, text = p.quote))
+    }
+}
+
+/** Before the first run: the models connections need, with one button for all. */
+@Composable
+private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads: Map<String, DownloadProgress>, onGet: (ModelInfo) -> Unit) {
+    val look = LocalLook.current
+    val accent = if (look.dark) NightGlow.Lavender else Confetti.Violet
+    val missing = needed.filter { it.id !in installed }
+    val total = missing.sumOf { it.sizeBytes }
+    Panel(Modifier.fillMaxWidth().animateContentSize().testTag("links-models")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Get connections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
+            Text(
+                "Three models do this on your phone: Gemma 4 E2B reads for the key ideas and labels them, " +
+                    "EmbeddingGemma compares them, and Qwen3 4B checks each link and throws out weak ones. " +
+                    "Nothing leaves your phone.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            for (m in needed) {
+                val d = downloads[m.id]
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.name.substringBefore(" ("), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                        Text(
+                            when {
+                                m.id in installed -> "Ready"
+                                d?.failed != null -> "Didn't finish"
+                                d != null -> d.note ?: ModelManager.formatBytes(d.downloaded) + " of " + ModelManager.formatBytes(m.sizeBytes)
+                                else -> ModelManager.formatBytes(m.sizeBytes)
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (d != null && m.id !in installed && d.failed == null) {
+                        val f = d.fraction
+                        if (f != null) LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth())
+                        else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    d?.failed?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            val idle = missing.filter { downloads[it.id] == null || downloads[it.id]?.failed != null }
+            if (idle.isNotEmpty()) {
+                Button(onClick = { idle.forEach(onGet) }, modifier = Modifier.testTag("links-get")) {
+                    Text(if (idle.size == missing.size) "Download both (${ModelManager.formatBytes(total)})" else "Download the rest")
+                }
+            }
+        }
+    }
+}
+
+/** What's ready, what's waiting, and the button to look now. */
+@Composable
+private fun LinksState(
+    status: Connections.Status,
+    funnel: Connections.Funnel?,
+    busy: Boolean,
+    phase: String?,
+    fraction: Float?,
+    waiting: Boolean,
+    onFind: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val look = LocalLook.current
+    val accent = if (look.dark) NightGlow.Lavender else Confetti.Violet
+    Panel(Modifier.fillMaxWidth().animateContentSize().testTag("links-state")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                busy -> {
+                    Text(phase ?: "Looking for connections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
+                    if (fraction != null) LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "This runs on your phone and can take a while the first time.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onStop) { Text("Stop") }
+                    }
+                }
+                else -> {
+                    val counts = buildString {
+                        append(plural(status.points, "key idea")).append(" from ").append(plural(status.items, "recording or reading", "recordings and readings"))
+                        if (status.waiting > 0) append(". ").append(status.waiting).append(" new or changed since the last look")
+                        append('.')
+                    }
+                    Text(counts, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("links-counts"))
+                    if (status.madeAt > 0) {
+                        Text(
+                            "Last looked " + whenText(status.madeAt) + ". It looks again while your phone charges and isn't in use.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        funnel?.let {
+                            Text(
+                                Connections.funnelText(it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("links-funnel"),
+                            )
+                        }
+                    } else {
+                        Text(
+                            "It looks while your phone charges, or now if you like. The first look reads every note and saved piece, so it takes a while.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    status.error?.let { Text("The last look stopped: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    Button(onClick = onFind, enabled = !waiting, modifier = Modifier.testTag("links-find")) {
+                        Text(if (waiting) "Waiting for other work" else "Find links now")
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun plural(n: Int, one: String, many: String = one + "s") = "$n " + if (n == 1) one else many
+
+private fun whenText(ms: Long): String {
+    val zone = ZoneId.systemDefault()
+    val at = Instant.ofEpochMilli(ms).atZone(zone)
+    val time = at.toLocalTime().format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val day = at.toLocalDate()
+    val today = LocalDate.now(zone)
+    return when (day) {
+        today -> "today at $time"
+        today.minusDays(1) -> "yesterday at $time"
+        else -> day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) + " at $time"
+    }
+}
+
+/** One link: the shared idea on top, then each side with the words that back it. */
+@Composable
+fun LinkCard(s: Connections.Shown, maybe: Boolean = false, onOpen: (Links.Point) -> Unit) {
+    val dark = LocalLook.current.dark
+    val chip = if (maybe) (if (dark) NightGlow.Peach else Confetti.Sunshine) else if (dark) NightGlow.Mint else Confetti.Mint
+    val sideA = if (dark) NightGlow.Sky else Confetti.Sky
+    val sideB = if (dark) NightGlow.Rose else Confetti.Bubblegum
+    Panel(Modifier.fillMaxWidth().testTag(if (maybe) "maybe-card" else "link-card")) {
+        Column(Modifier.padding(vertical = 12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.clip(CircleShape).background(chip.copy(alpha = 0.22f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        (if (maybe) "Maybe both about: " else "Both about: ") + s.link.shared,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            LinkSide(s.link.a, s.titleA, s.folderA, sideA) { onOpen(s.link.a) }
+            Row(Modifier.padding(start = 26.dp)) {
+                Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant))
+            }
+            LinkSide(s.link.b, s.titleB, s.folderB, sideB) { onOpen(s.link.b) }
+        }
+    }
+}
+
+@Composable
+private fun LinkSide(p: Links.Point, title: String, folder: String?, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = 6.dp).size(10.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                (if (p.source.startsWith("rec:")) "Recording" else "Reading") + " · " + title + (folder?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(p.text, style = MaterialTheme.typography.bodyLarge)
+            if (p.quote.isNotBlank()) {
+                Text(
+                    "“" + p.quote.trim().take(220) + "”",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

@@ -289,8 +289,10 @@ private fun whenColor(w: TodoTime.When): Color {
     }
 }
 
-/** The three pages at the top of Home: Notes, To-dos and the daily Recap. */
-enum class Page(val label: String, val tag: String) { NOTES("Notes", "switch-notes"), TODOS("To-dos", "switch-todos"), RECAP("Recap", "switch-recap") }
+/** The pages at the top of Home: Notes, To-dos, the daily Recap and Links (connections). */
+enum class Page(val label: String, val tag: String) {
+    NOTES("Notes", "switch-notes"), TODOS("To-dos", "switch-todos"), RECAP("Recap", "switch-recap"), LINKS("Links", "switch-links")
+}
 
 /**
  * The Notes | To-dos | Recap switch at the top of Home, the to-dos page and the recap page.

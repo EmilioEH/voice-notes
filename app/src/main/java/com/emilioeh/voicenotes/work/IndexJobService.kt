@@ -30,6 +30,15 @@ class IndexJobService : JobService() {
             var left = 0
             try {
                 left = app.knowledge.indexPending(shouldStop = { stopped })
+                if (!stopped) app.folderIdeas.nameIfWaiting()
+                // Then connections, the heavier model work, while the phone is still charging.
+                val links = app.connections
+                links.ensureLoaded()
+                links.refreshStatus()
+                if (!stopped && links.modelsReady && links.hasWork) {
+                    app.jobs.findConnectionsNow { stopped }
+                    if (links.hasWork && links.status.value.error == null) left++
+                }
             } catch (t: Throwable) {
                 CrashReporter.crumb("index job: $t")
             } finally {
@@ -53,12 +62,17 @@ class IndexJobService : JobService() {
     companion object {
         private const val JOB_ID = 4201
 
-        /** Asks Android to run the indexing the next time the phone is charging. */
+        /**
+         * Asks Android to run the indexing and link finding the next time the phone is charging and not
+         * in use (usually overnight). Picking the phone up or unplugging it stops the work.
+         */
         fun schedule(context: Context) {
             val js = context.getSystemService(JobScheduler::class.java) ?: return
-            if (js.getPendingJob(JOB_ID) != null) return
+            // A job asked for by an older version may lack the "not in use" condition: replace it.
+            if (js.getPendingJob(JOB_ID)?.isRequireDeviceIdle == true) return
             val info = JobInfo.Builder(JOB_ID, ComponentName(context, IndexJobService::class.java))
                 .setRequiresCharging(true)
+                .setRequiresDeviceIdle(true)
                 .setRequiresBatteryNotLow(true)
                 .build()
             runCatching { js.schedule(info) }

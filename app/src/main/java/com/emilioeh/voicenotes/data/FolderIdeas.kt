@@ -364,14 +364,21 @@ class FolderIdeas(private val app: VoiceNotesApp) {
             groupSig = sig
         }
         publish()
-        // The language model names them better, if one is downloaded.
-        if (next.any { !it.named } && app.models.selected(com.emilioeh.voicenotes.models.ModelKind.LLM) != null) {
-            app.jobs.nameFolderIdeas()
-        }
+        // The language model names them better, if one is downloaded. That's heavy work, so it runs
+        // while the app is on screen or the phone is charging; otherwise it waits (see nameIfWaiting).
+        if (next.any { !it.named }) nameIfWaiting()
     }
 
     /** Shows the ideas again from what's kept (after Undo, or when items moved). */
     fun reshow() = publish()
+
+    /** Asks the language model to name new folder ideas, if any wait and the app is open or the phone charges. */
+    fun nameIfWaiting() {
+        if (app.models.selected(com.emilioeh.voicenotes.models.ModelKind.LLM) == null) return
+        if (!app.isForeground && !app.knowledge.isCharging) return
+        if (synchronized(entries) { groups.none { !it.named } }) return
+        app.jobs.nameFolderIdeas()
+    }
 
     private fun publish() {
         val out = HashMap<String, FolderIdea>()

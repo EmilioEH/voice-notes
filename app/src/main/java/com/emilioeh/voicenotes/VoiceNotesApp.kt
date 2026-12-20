@@ -41,6 +41,9 @@ class VoiceNotesApp : Application() {
     /** Passages of every recording and reading with their meaning, for search, Ask and folder suggestions. */
     val knowledge by lazy { com.emilioeh.voicenotes.data.KnowledgeIndex(this) }
 
+    /** Key points from different subjects that share an idea underneath. */
+    val connections by lazy { com.emilioeh.voicenotes.data.Connections(this) }
+
     /** Each day's short recap paragraph, written by the language model. */
     val recaps by lazy { com.emilioeh.voicenotes.data.RecapStore(java.io.File(filesDir, "recaps")) }
 
@@ -78,7 +81,11 @@ class VoiceNotesApp : Application() {
         store.listener = { id, deleted -> if (deleted) mirror.removed(id) else mirror.changed(id) }
         runs.onChange = { mirror.runsChanged() }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityStarted(a: android.app.Activity) { startedActivities++ }
+            override fun onActivityStarted(a: android.app.Activity) {
+                startedActivities++
+                // Folder ideas found while the app was closed get their names now that it's open.
+                if (startedActivities == 1) runCatching { folderIdeas.nameIfWaiting() }
+            }
             override fun onActivityStopped(a: android.app.Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0) }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityResumed(a: android.app.Activity) {}
@@ -90,6 +97,31 @@ class VoiceNotesApp : Application() {
         watchForQuickActions()
         keepIndexUpToDate()
         keepFolderIdeasUpToDate()
+        keepConnectionsWaiting()
+    }
+
+    /**
+     * Notes when recordings or readings are new or changed for connections, and asks for the charging
+     * job to look for connections then. Nothing runs here: the work waits for the charger or a tap.
+     */
+    private fun keepConnectionsWaiting() {
+        appScope.launchCatching {
+            kotlinx.coroutines.flow.combine(
+                store.version,
+                reads.reads.map { r -> r.map { it.id to it.blocks.size } }.distinctUntilChanged(),
+                models.installed,
+                jobs.current.map { it == null }.distinctUntilChanged(),
+            ) { v, r, m, idle -> listOf(v, r, m.size, idle) }
+                .debounce(15_000)
+                .collect {
+                    if (jobs.current.value != null) return@collect
+                    connections.ensureLoaded()
+                    connections.refreshStatus()
+                    if (connections.modelsReady && connections.hasWork) {
+                        com.emilioeh.voicenotes.work.IndexJobService.schedule(this@VoiceNotesApp)
+                    }
+                }
+        }
     }
 
     /**

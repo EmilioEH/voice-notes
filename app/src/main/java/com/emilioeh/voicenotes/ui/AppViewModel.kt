@@ -27,6 +27,8 @@ sealed class Screen {
     data object Todos : Screen()
     /** The daily recap: one day's recordings, what was learned, and what to follow up on. */
     data object Recap : Screen()
+    /** Connections: ideas that link across recordings and readings. */
+    data object Links : Screen()
     data object Recorder : Screen()
     /** A note; [jump] opens it at a passage a search found. */
     data class Detail(val id: String, val jump: Jump? = null) : Screen()
@@ -108,7 +110,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showPage(page: Page) {
         val s = _stack.value
         val base = when {
-            s.size >= 2 && s[s.size - 2] == Screen.Home && (s.last() == Screen.Todos || s.last() == Screen.Recap) -> s.dropLast(1)
+            s.size >= 2 && s[s.size - 2] == Screen.Home && (s.last() == Screen.Todos || s.last() == Screen.Recap || s.last() == Screen.Links) -> s.dropLast(1)
             s.lastOrNull() == Screen.Home -> s
             else -> listOf(Screen.Home)
         }
@@ -116,6 +118,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Page.NOTES -> base
             Page.TODOS -> base + Screen.Todos
             Page.RECAP -> base + Screen.Recap
+            Page.LINKS -> base + Screen.Links
         }
     }
 

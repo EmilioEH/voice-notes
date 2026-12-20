@@ -1,0 +1,514 @@
+package com.emilioeh.voicenotes.data
+
+import com.emilioeh.voicenotes.VoiceNotesApp
+import com.emilioeh.voicenotes.ai.GemmaEmbedder
+import com.emilioeh.voicenotes.diag.CrashReporter
+import com.emilioeh.voicenotes.models.ModelCatalog
+import com.emilioeh.voicenotes.models.ModelInfo
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+
+/**
+ * Connections on the phone (see [Links] for how they're found). Kept in filesDir/connections:
+ * each item's key points and tags, the meaning vector of every tag, and the links last found.
+ *
+ * The work runs as a job ([com.emilioeh.voicenotes.work.JobManager]): when asked on the
+ * Connections page, or while the phone charges. Only one big model is in memory at a time: the
+ * language model for key points and tags, then the meaning model for matching, then the checker.
+ */
+class Connections(private val app: VoiceNotesApp) {
+
+    /** Asks the language model; null when stopped. */
+    fun interface Ask {
+        fun ask(system: String, user: String, maxTokens: Int, temperature: Float): String?
+    }
+
+    class Stopped : Exception()
+
+    data class Status(
+        val running: Boolean = false,
+        val phase: String? = null,
+        val fraction: Float? = null,
+        /** Recordings and readings whose key points are ready. */
+        val items: Int = 0,
+        val points: Int = 0,
+        /** Recordings and readings not looked at yet, or changed since. */
+        val waiting: Int = 0,
+        val madeAt: Long = 0,
+        val error: String? = null,
+    )
+
+    /**
+     * How far the last look got: ideas compared, possible links matching found, how many the checker
+     * read, how many it passed, and close calls (scored 3 of 5). [unread] counts answers the checker
+     * gave that couldn't be read; those pairs are asked again next time.
+     */
+    data class Funnel(val ideas: Int, val pairs: Int, val checked: Int, val passed: Int, val maybe: Int, val unread: Int = 0)
+
+    /** A link ready to show, with each side's title and folder. */
+    data class Shown(val link: Links.Link, val titleA: String, val folderA: String?, val titleB: String, val folderB: String?)
+
+    private val dir = File(app.filesDir, "connections").apply { mkdirs() }
+    private val itemsDir = File(dir, "items").apply { mkdirs() }
+    private val linksFile = File(dir, "links.json")
+    private val vectorsFile = File(dir, "tags.vec")
+    private val judgedFile = File(dir, "judged.json")
+
+    private val _status = MutableStateFlow(Status())
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    private val _links = MutableStateFlow<List<Links.Link>>(emptyList())
+    val links: StateFlow<List<Links.Link>> = _links.asStateFlow()
+
+    /** Close calls from the last look: pairs the checker scored 3 of 5, shown apart as "Maybe". */
+    private val _maybe = MutableStateFlow<List<Links.Link>>(emptyList())
+    val maybe: StateFlow<List<Links.Link>> = _maybe.asStateFlow()
+
+    private val _funnel = MutableStateFlow<Funnel?>(null)
+    val funnel: StateFlow<Funnel?> = _funnel.asStateFlow()
+
+    @Volatile private var loaded = false
+
+    /** The three models connections need. */
+    val models: List<ModelInfo> get() = listOfNotNull(
+        app.models.byId(ModelCatalog.LINKS_LLM_ID),
+        app.models.byId(ModelCatalog.LINKS_EMBED_ID),
+        app.models.byId(ModelCatalog.LINKS_JUDGE_ID),
+    )
+
+    val modelsReady: Boolean get() = models.size == 3 && models.all { it.id in app.models.installed.value }
+
+    fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val saved = readLinks()
+            _links.value = saved.links
+            _maybe.value = saved.maybe
+            _funnel.value = saved.funnel
+            _status.value = _status.value.copy(madeAt = saved.madeAt)
+            loaded = true
+        }
+        refreshStatus()
+    }
+
+    /** Reads the saved links again (after they were written from outside, as in tests). */
+    fun reload() {
+        synchronized(this) { loaded = false }
+        ensureLoaded()
+    }
+
+    /** Counts what's ready and what's waiting, without any model. */
+    fun refreshStatus() {
+        val sources = sources()
+        var ready = 0
+        var points = 0
+        for (s in sources) {
+            val saved = readItem(s.key)
+            if (saved != null && saved.stamp == s.stamp && saved.points.all { it.tagged }) {
+                ready++
+                points += saved.points.size
+            }
+        }
+        _status.value = _status.value.copy(items = ready, points = points, waiting = sources.size - ready)
+    }
+
+    /** True when something is new or changed since the links were last found. */
+    val hasWork: Boolean get() = _status.value.waiting > 0
+
+    fun shown(): List<Shown> {
+        ensureLoaded()
+        return toShown(_links.value)
+    }
+
+    /** The close calls, ready to show. */
+    fun shownMaybe(): List<Shown> {
+        ensureLoaded()
+        return toShown(_maybe.value)
+    }
+
+    private fun toShown(list: List<Links.Link>): List<Shown> =
+        list.mapNotNull { l ->
+            val ta = titleOf(l.a.source) ?: return@mapNotNull null
+            val tb = titleOf(l.b.source) ?: return@mapNotNull null
+            Shown(l, ta, folderNameOf(l.a.source), tb, folderNameOf(l.b.source))
+        }
+
+    private fun titleOf(key: String): String? {
+        val id = key.substringAfter(':')
+        return if (key.startsWith("rec:")) app.store.get(id)?.title else app.reads.get(id)?.title
+    }
+
+    private fun folderIdOf(key: String): String? {
+        val id = key.substringAfter(':')
+        return if (key.startsWith("rec:")) app.store.get(id)?.folderId else app.reads.get(id)?.folderId
+    }
+
+    private fun folderNameOf(key: String): String? = app.folders.get(folderIdOf(key))?.name
+
+    /** The top folder an item is filed under, so a subfolder counts as the same subject. */
+    private fun subjectOf(key: String): String? = folderIdOf(key)?.let { app.folders.path(it).firstOrNull()?.id ?: it }
+
+    // ------------------------------------------------------------------ what can be linked
+
+    private data class Source(
+        val key: String,
+        val stamp: Long,
+        /** A recording's points from its notes, before the check, or null for a reading (the model finds them). */
+        val notePoints: List<Links.Point>?,
+        val blocks: List<com.emilioeh.voicenotes.listen.Block> = emptyList(),
+    )
+
+    private fun sources(): List<Source> {
+        val out = ArrayList<Source>()
+        val store = app.store
+        for (r in store.recordings.value) {
+            val summary = store.output(r.id, OutputType.SUMMARY) ?: continue
+            val split = NotesFormat.splitSummary(summary) ?: continue
+            val key = "rec:${r.id}"
+            // Casual recordings (play, chats at home) give no ideas worth linking.
+            val casual = NotesFormat.kind(summary) == NotesFormat.CASUAL
+            val points = if (casual) emptyList() else NotesFormat.keyPoints(split.second)
+                .filterNot { it.text.startsWith("Nothing stood out") || it.text.length < 12 }
+                .mapNotNull { kp ->
+                    // A point needs words that back it; the check below looks at whether they do.
+                    val m = kp.moments.firstOrNull { it.second.isNotBlank() } ?: return@mapNotNull null
+                    Links.Point(key, kp.text, m.second, m.first)
+                }
+                .take(PER_RECORDING)
+            out += Source(key, summary.hashCode().toLong() * 31 + VERSION, points)
+        }
+        for (rd in app.reads.reads.value) {
+            if (rd.blocks.isEmpty()) continue
+            var h = rd.title.hashCode().toLong()
+            for (b in rd.blocks) h = h * 31 + b.text.hashCode() + (if (b.heading) 1 else 0)
+            out += Source("read:${rd.id}", h * 31 + VERSION, null, rd.blocks)
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------------ the work
+
+    /**
+     * Brings key points and tags up to date, then matches. [ask] runs the language model, which the
+     * caller loads on the first question; [releaseLanguageModel] frees it before the meaning model loads.
+     */
+    fun run(
+        ask: Ask,
+        releaseLanguageModel: () -> Unit,
+        judge: Ask,
+        releaseJudge: () -> Unit,
+        shouldStop: () -> Boolean,
+        progress: (String, Float?) -> Unit,
+    ) {
+        ensureLoaded()
+        check(modelsReady) { "Connections need their two models downloaded first." }
+        _status.value = _status.value.copy(running = true, error = null)
+        fun phase(p: String, f: Float?) {
+            _status.value = _status.value.copy(phase = p, fraction = f)
+            progress(p, f)
+        }
+        try {
+            val sources = sources()
+            val keys = sources.map { it.key }.toSet()
+            itemsDir.listFiles().orEmpty().forEach { f -> if (keyOfFile(f) !in keys) f.delete() }
+
+            // 1. Key points: recordings from their notes, keeping only real ideas that what was said backs up;
+            //    readings from the language model.
+            val readings = ArrayList<Source>()
+            val recordings = ArrayList<Source>()
+            for (s in sources) {
+                val saved = readItem(s.key)
+                if (saved != null && saved.stamp == s.stamp) continue
+                if (s.notePoints != null) recordings += s else readings += s
+            }
+            recordings.forEachIndexed { i, s ->
+                if (shouldStop()) throw Stopped()
+                phase("Checking key points", i.toFloat() / recordings.size)
+                val all = s.notePoints.orEmpty()
+                val keep = HashSet<Int>()
+                all.chunked(CHECK_BATCH).forEachIndexed { b, chunk ->
+                    if (shouldStop()) throw Stopped()
+                    val reply = ask.ask(Links.CHECK_SYSTEM, Links.checkPrompt(chunk.map { it.text to it.quote }), 12 * chunk.size + 8, 0.1f)
+                        ?: throw Stopped()
+                    Links.parseKeep(reply, chunk.size).forEach { keep += b * CHECK_BATCH + it }
+                }
+                val kept = readItem(s.key)?.points.orEmpty().associateBy { it.point.text }
+                val points = all.filterIndexed { n, _ -> n in keep }
+                writeItem(s.key, Item(s.stamp, points.map { p -> kept[p.text]?.copy(point = p) ?: Saved(p, null) }))
+            }
+            readings.forEachIndexed { i, s ->
+                if (shouldStop()) throw Stopped()
+                phase("Reading for key points", i.toFloat() / readings.size)
+                val texts = s.blocks.map { it.text }
+                val parts = Links.sections(s.blocks.map { it.text to it.heading })
+                val most = if (parts.size > 4) 2 else 3
+                val points = ArrayList<Saved>()
+                for (part in parts) {
+                    if (shouldStop()) throw Stopped()
+                    val reply = ask.ask(Links.POINTS_SYSTEM, Links.pointsPrompt(part.text, most), 320, 0.2f) ?: throw Stopped()
+                    for ((idea, quote) in Links.parsePoints(reply, part.text, most)) {
+                        points += Saved(Links.Point(s.key, idea, quote, block = Links.blockOf(quote, texts, part.firstBlock)), null)
+                    }
+                }
+                writeItem(s.key, Item(s.stamp, points))
+            }
+
+            // 2. Tags for every point that has none yet.
+            val untagged = sources.flatMap { s -> readItem(s.key)?.points.orEmpty().filter { !it.tagged }.map { s.key to it.point } }
+            val batches = untagged.chunked(Links.TAG_BATCH)
+            batches.forEachIndexed { i, batch ->
+                if (shouldStop()) throw Stopped()
+                phase("Labelling ideas", i.toFloat() / batches.size)
+                val reply = ask.ask(Links.TAGS_SYSTEM, Links.tagsPrompt(batch.map { it.second.text }), 90 * batch.size, 0.3f)
+                    ?: throw Stopped()
+                val tags = Links.parseTags(reply, batch.size)
+                batch.zip(tags).groupBy({ it.first.first }, { it.first.second to it.second }).forEach { (key, got) ->
+                    val item = readItem(key) ?: return@forEach
+                    val byText = got.associate { it.first.text to it.second }
+                    writeItem(key, item.copy(points = item.points.map { sp -> byText[sp.point.text]?.let { sp.copy(tags = it) } ?: sp }))
+                }
+            }
+            releaseLanguageModel()
+
+            // 3. A meaning vector for every tag, then matching.
+            val tagged = sources.flatMap { s -> readItem(s.key)?.points.orEmpty().mapNotNull { sp -> sp.tags?.let { Links.Tagged(sp.point, it) } } }
+            val vectors = readVectors()
+            val missing = tagged.flatMap { it.tags.all }.distinct().filter { it !in vectors }
+            if (missing.isNotEmpty()) {
+                if (shouldStop()) throw Stopped()
+                phase("Comparing ideas", 0f)
+                val model = app.models.byId(ModelCatalog.LINKS_EMBED_ID)!!
+                GemmaEmbedder(app.models.file(model).absolutePath, THREADS).use { e ->
+                    missing.chunked(64).forEachIndexed { i, chunk ->
+                        if (shouldStop()) throw Stopped()
+                        phase("Comparing ideas", i * 64f / missing.size)
+                        chunk.zip(e.similarity(chunk)).forEach { (t, v) -> vectors[t] = v }
+                    }
+                }
+                val used = tagged.flatMap { it.tags.all }.toSet()
+                writeVectors(vectors.filterKeys { it in used })
+            }
+            phase("Finding links", null)
+            val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
+            val matched = Links.match(tagged, { centred[it] }, { subjectOf(it) })
+            val candidates = Links.toJudge(matched)
+
+            // 4. The checker reads each possible link; only the ones it passes are shown. Its answers are kept,
+            //    so a pair is only read once.
+            val judged = readJudged()
+            val fresh = HashMap<String, Pair<Int, String>>()
+            var unread = 0
+            candidates.forEachIndexed { i, l ->
+                val k = pairKey(l)
+                judged[k]?.let { fresh[k] = it; return@forEachIndexed }
+                if (shouldStop()) throw Stopped()
+                phase("Checking links", i.toFloat() / candidates.size)
+                val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b), 40, 0.2f) ?: throw Stopped()
+                // An answer that can't be read isn't kept, so the pair is asked again next time.
+                val verdict = Links.parseJudge(reply)
+                if (verdict == null) unread++ else fresh[k] = verdict
+            }
+            releaseJudge()
+            writeJudged(fresh)
+            val passed = candidates.mapNotNull { l ->
+                val (score, idea) = fresh[pairKey(l)] ?: return@mapNotNull null
+                if (score < Links.JUDGE_PASS) null
+                else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)
+            }
+            val found = Links.pick(passed)
+            val close = Links.pick(candidates.mapNotNull { l ->
+                val (score, idea) = fresh[pairKey(l)] ?: return@mapNotNull null
+                if (score != Links.JUDGE_PASS - 1) null
+                else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)
+            }).take(MAX_MAYBE)
+            val funnel = Funnel(tagged.size, matched.size, candidates.size, passed.size,
+                candidates.count { fresh[pairKey(it)]?.first == Links.JUDGE_PASS - 1 }, unread)
+            CrashReporter.crumb("connections: $funnel")
+            val now = System.currentTimeMillis()
+            writeLinks(now, found, close, funnel)
+            _links.value = found
+            _maybe.value = close
+            _funnel.value = funnel
+            _status.value = _status.value.copy(madeAt = now)
+        } catch (t: Throwable) {
+            if (t !is Stopped) {
+                CrashReporter.crumb("connections failed: $t")
+                _status.value = _status.value.copy(error = t.message ?: t.toString())
+            }
+            throw t
+        } finally {
+            _status.value = _status.value.copy(running = false, phase = null, fraction = null)
+            refreshStatus()
+        }
+    }
+
+    // ------------------------------------------------------------------ files
+
+    private data class Saved(val point: Links.Point, val tags: Links.Tags?) {
+        val tagged: Boolean get() = tags != null
+    }
+
+    private data class Item(val stamp: Long, val points: List<Saved>)
+
+    private fun fileOf(key: String) = File(itemsDir, key.replace(':', '-') + ".json")
+    private fun keyOfFile(f: File) = f.name.removeSuffix(".json").replaceFirst('-', ':')
+
+    private fun readItem(key: String): Item? = runCatching {
+        val f = fileOf(key)
+        if (!f.exists()) return null
+        val o = JSONObject(f.readText())
+        val arr = o.getJSONArray("points")
+        Item(o.getLong("stamp"), (0 until arr.length()).map { i ->
+            val p = arr.getJSONObject(i)
+            Saved(
+                Links.Point(key, p.getString("t"), p.optString("q"), p.optLong("at", -1), p.optInt("b", -1)),
+                if (p.has("a")) Links.Tags(strings(p.optJSONArray("c")), strings(p.optJSONArray("a"))) else null,
+            )
+        })
+    }.getOrNull()
+
+    private fun writeItem(key: String, item: Item) {
+        val arr = JSONArray()
+        for (sp in item.points) {
+            val p = sp.point
+            arr.put(JSONObject().put("t", p.text).put("q", p.quote).put("at", p.atMs).put("b", p.block).apply {
+                sp.tags?.let { put("c", JSONArray(it.concrete)); put("a", JSONArray(it.abstract)) }
+            })
+        }
+        atomicWrite(fileOf(key), JSONObject().put("stamp", item.stamp).put("points", arr).toString())
+    }
+
+    private fun strings(a: JSONArray?): List<String> = if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) }
+
+    private fun pointJson(p: Links.Point) = JSONObject().put("s", p.source).put("t", p.text).put("q", p.quote).put("at", p.atMs).put("b", p.block)
+    private fun pointOf(o: JSONObject) = Links.Point(o.getString("s"), o.getString("t"), o.optString("q"), o.optLong("at", -1), o.optInt("b", -1))
+
+    private fun pairKey(l: Links.Link): String =
+        listOf(l.a.key + "\u0000" + l.a.quote, l.b.key + "\u0000" + l.b.quote).sorted().joinToString("\u0001")
+
+    private fun readJudged(): Map<String, Pair<Int, String>> = runCatching {
+        if (!judgedFile.exists()) return emptyMap()
+        val o = JSONObject(judgedFile.readText())
+        if (o.optInt("v") != JUDGE_VERSION) return emptyMap()
+        val arr = o.getJSONArray("pairs")
+        // A score of 0 was an answer that couldn't be read (earlier builds kept those): ask again.
+        (0 until arr.length()).map { i -> arr.getJSONObject(i) }.filter { it.getInt("s") in 1..5 }.associate { p ->
+            p.getString("k") to (p.getInt("s") to p.optString("i"))
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun writeJudged(map: Map<String, Pair<Int, String>>) {
+        val arr = JSONArray()
+        for ((k, v) in map) arr.put(JSONObject().put("k", k).put("s", v.first).put("i", v.second))
+        atomicWrite(judgedFile, JSONObject().put("v", JUDGE_VERSION).put("pairs", arr).toString())
+    }
+
+    private class SavedLinks(val madeAt: Long, val links: List<Links.Link>, val maybe: List<Links.Link>, val funnel: Funnel?)
+
+    private fun linksJson(list: List<Links.Link>) = JSONArray().also { arr ->
+        for (l in list) arr.put(JSONObject().put("a", pointJson(l.a)).put("b", pointJson(l.b))
+            .put("tag", l.shared).put("tagB", l.sharedB).put("score", l.score.toDouble()))
+    }
+
+    private fun linksOf(arr: JSONArray?): List<Links.Link> = if (arr == null) emptyList() else (0 until arr.length()).map { i ->
+        val l = arr.getJSONObject(i)
+        Links.Link(pointOf(l.getJSONObject("a")), pointOf(l.getJSONObject("b")), l.optString("tag"), l.optString("tagB"), l.optDouble("score").toFloat())
+    }
+
+    private fun writeLinks(madeAt: Long, list: List<Links.Link>, maybe: List<Links.Link>, funnel: Funnel) {
+        val f = JSONObject().put("ideas", funnel.ideas).put("pairs", funnel.pairs).put("checked", funnel.checked)
+            .put("passed", funnel.passed).put("maybe", funnel.maybe).put("unread", funnel.unread)
+        atomicWrite(linksFile, JSONObject().put("v", VERSION).put("madeAt", madeAt)
+            .put("links", linksJson(list)).put("maybe", linksJson(maybe)).put("funnel", f).toString())
+    }
+
+    private fun readLinks(): SavedLinks = runCatching {
+        if (!linksFile.exists()) return SavedLinks(0L, emptyList(), emptyList(), null)
+        val o = JSONObject(linksFile.readText())
+        // Links found the old way aren't shown; the next run finds them again.
+        if (o.optInt("v") != VERSION) return SavedLinks(0L, emptyList(), emptyList(), null)
+        val funnel = o.optJSONObject("funnel")?.let {
+            Funnel(it.optInt("ideas"), it.optInt("pairs"), it.optInt("checked"), it.optInt("passed"), it.optInt("maybe"), it.optInt("unread"))
+        }
+        SavedLinks(o.optLong("madeAt"), linksOf(o.optJSONArray("links")), linksOf(o.optJSONArray("maybe")), funnel)
+    }.getOrDefault(SavedLinks(0L, emptyList(), emptyList(), null))
+
+    private fun readVectors(): MutableMap<String, FloatArray> {
+        val out = HashMap<String, FloatArray>()
+        if (!vectorsFile.exists()) return out
+        runCatching {
+            DataInputStream(vectorsFile.inputStream().buffered()).use { inp ->
+                if (inp.readInt() != VEC_MAGIC) return out
+                val dims = inp.readInt()
+                if (dims != GemmaEmbedder.DIMS) return out
+                repeat(inp.readInt()) {
+                    val tag = inp.readUTF()
+                    out[tag] = FloatArray(dims) { inp.readFloat() }
+                }
+            }
+        }.onFailure { out.clear() }
+        return out
+    }
+
+    private fun writeVectors(map: Map<String, FloatArray>) {
+        val tmp = File(dir, "tags.vec.tmp")
+        DataOutputStream(tmp.outputStream().buffered()).use { out ->
+            out.writeInt(VEC_MAGIC)
+            out.writeInt(GemmaEmbedder.DIMS)
+            out.writeInt(map.size)
+            for ((tag, v) in map) {
+                out.writeUTF(tag)
+                for (x in v) out.writeFloat(x)
+            }
+        }
+        tmp.renameTo(vectorsFile)
+    }
+
+    private fun atomicWrite(f: File, text: String) {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+    }
+
+    companion object {
+        /** Bumped when how points or tags are made changes, so everything is looked at again. */
+        const val VERSION = 2
+        /** Bumped when the checker's question changes, so kept answers are thrown away. */
+        const val JUDGE_VERSION = 1
+        /** Close calls shown at most. */
+        const val MAX_MAYBE = 10
+
+        /** How far the last look got, in a sentence for the Links tab. */
+        fun funnelText(f: Funnel): String = buildString {
+            append("Last look: ").append(count(f.ideas, "idea"))
+            if (f.pairs == 0) {
+                append(", and none were close enough to pair up.")
+            } else {
+                append(", ").append(count(f.pairs, "possible link")).append(". ")
+                append("The checker read ").append(if (f.checked == f.pairs) "them" else "the closest ${f.checked}")
+                append(": ").append(f.passed).append(" passed")
+                append(if (f.maybe == 1) ", 1 close call." else ", ${f.maybe} close calls.")
+            }
+            if (f.unread > 0) append(" ").append(count(f.unread, "answer")).append(" couldn't be read and will be asked again.")
+        }
+
+        private fun count(n: Int, one: String) = "$n " + if (n == 1) one else one + "s"
+        /** Key points checked in one question. */
+        const val CHECK_BATCH = 8
+        /** Most key points taken from one recording's notes. */
+        const val PER_RECORDING = 8
+        const val THREADS = 4
+        /** Room the language model gets for connections: a part of a reading plus the question. */
+        const val CONTEXT = 4096
+        /** Room the checker gets: two key points with their quotes plus the question. */
+        const val JUDGE_CONTEXT = 2048
+        private const val VEC_MAGIC = 0x564D5456 // "VMTV"
+    }
+}

@@ -51,6 +51,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             Screen.Home -> HomeScreen(vm, host, actions)
             Screen.Todos -> TodosScreen(vm, host, actions)
             Screen.Recap -> RecapScreen(vm, host, actions)
+            Screen.Links -> ConnectionsScreen(vm, host, actions)
             is Screen.FolderView -> FolderScreen(vm, screen.id, host, actions)
             Screen.Storage -> StorageScreen(vm, host, actions)
             Screen.Recorder -> RecorderScreen(vm, host)

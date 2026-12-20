@@ -20,8 +20,13 @@ TESTS="${E2E_TESTS:-MainFlowsTest#t01_firstLaunch_permissions_andRecording MainF
 adb shell settings put global hide_error_dialogs 1
 sleep 45
 
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Take off any copy left on the emulator from an earlier run (it can fill the storage or be signed with
+# another key, and then the new build doesn't install and the tests run the old one).
+adb uninstall com.emilioeh.voicenotes.test >/dev/null 2>&1 || true
+adb uninstall com.emilioeh.voicenotes >/dev/null 2>&1 || true
+adb shell df -h /data | tail -1 || true
+adb install -r app/build/outputs/apk/debug/app-debug.apk || { echo "::error::The app didn't install on the emulator"; exit 1; }
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || { echo "::error::The tests didn't install on the emulator"; exit 1; }
 
 echo "| Flow | Result | Time | What broke |" > "$OUT/results.md"
 echo "|---|---|---|---|" >> "$OUT/results.md"
