@@ -42,7 +42,8 @@ object Links {
     data class Tagged(val point: Point, val tags: Tags)
 
     /** Two points that share an idea. [shared] is the abstract tag that matched best, from [a]. */
-    data class Link(val a: Point, val b: Point, val shared: String, val sharedB: String, val score: Float)
+    /** [why] is the writer's few sentences on how the two connect (empty before the writer). */
+    data class Link(val a: Point, val b: Point, val shared: String, val sharedB: String, val score: Float, val why: String = "")
 
     // ------------------------------------------------------------------ key points from a reading
 
@@ -282,8 +283,8 @@ object Links {
     /** Most pairs sent to the checker in one run, best scores first. */
     const val TO_JUDGE = 40
     /** Most pairs per point and per item among those sent to the checker (looser than what's shown). */
-    const val JUDGE_PER_POINT = 2
-    const val JUDGE_PER_ITEM = 5
+    const val JUDGE_PER_POINT = 3
+    const val JUDGE_PER_ITEM = 8
 
     /**
      * Pairs of points from different items (and different folders, when both are filed) whose abstract
@@ -368,6 +369,52 @@ object Links {
             out += l
         }
         return out
+    }
+
+    // ------------------------------------------------------------------ the writer
+
+    const val WRITER_SYSTEM =
+        "You find the idea two passages from different subjects have in common, and explain it in plain words " +
+            "to someone who knows neither. You only use what the two passages say. You don't force a link that isn't there."
+
+    fun writerPrompt(a: Point, b: Point): String = buildString {
+        append("Idea A: ").append(a.text.trim()).append('\n')
+        append("Their words: \"").append(a.quote.replace('\n', ' ').trim().take(300)).append("\"\n\n")
+        append("Idea B: ").append(b.text.trim()).append('\n')
+        append("Their words: \"").append(b.quote.replace('\n', ' ').trim().take(300)).append("\"\n\n")
+        append("If A and B share a specific idea underneath, answer in exactly two lines:\n")
+        append("Shared: the shared idea in 3 to 12 plain words\n")
+        append("Why: two or three short sentences on how A shows it and how B shows it, using their words.\n\n")
+        append("If they only share a vague theme, a word, or nothing, answer only: NONE")
+    }
+
+    /** What the writer made of a pair: the shared idea and how each side shows it, or that they don't connect. */
+    sealed class Written {
+        data class Link(val shared: String, val why: String) : Written()
+        object None : Written()
+    }
+
+    private val SHARED_LINE = Regex("""^shared\s*\**\s*[:\-]\s*\**\s*(.*)$""", RegexOption.IGNORE_CASE)
+    private val WHY_LINE = Regex("""^why\s*\**\s*[:\-]\s*\**\s*(.*)$""", RegexOption.IGNORE_CASE)
+
+    /** Reads the writer's answer; null when it can't be read (asked again next time). */
+    fun parseWriter(reply: String): Written? {
+        if (Regex("""^\s*\**\s*NONE\b""", RegexOption.IGNORE_CASE).containsMatchIn(reply.trim())) return Written.None
+        var shared = ""
+        val why = StringBuilder()
+        var inWhy = false
+        for (raw in reply.lines()) {
+            val line = raw.trim().trim('*').trim()
+            val sh = SHARED_LINE.find(line)
+            val w = WHY_LINE.find(line)
+            when {
+                sh != null -> { shared = sh.groupValues[1].trim().trim('"', '*', '“', '”', '.').trim(); inWhy = false }
+                w != null -> { why.append(w.groupValues[1].trim()); inWhy = true }
+                inWhy && line.isNotEmpty() -> why.append(' ').append(line)
+            }
+        }
+        if (shared.isBlank() || why.isBlank()) return null
+        return Written.Link(shared, why.toString().trim())
     }
 
     // ------------------------------------------------------------------ the checker

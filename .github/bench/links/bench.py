@@ -8,8 +8,9 @@ Since the checker was added it runs the whole pipeline the app runs: the recordi
 from readings, tags (vague ones dropped), centred tag vectors, matching, then the checker (Qwen3 4B
 Instruct) on the best pairs, and reports what would be shown.
 
-With the writer (part 2), Gemma 4 E4B writes how each pair connects before the checker reads it. The bench
-runs both checkers on the same pairs, the bare one and the one that reads the writing, so the two can be compared.
+With the writer (part 2), Gemma 4 E4B explains each link the checker passed and each close call. (Writing first
+and letting the checker read the writing was tried: the writer finds a link in anything and the checker believes
+it, so noise got through.)
 
 Usage: python -I bench.py items.json llm_url embed_url judge_url writer_url out.md
 """
@@ -298,28 +299,8 @@ def parse_writer(reply):
     return shared, why
 
 
-JUDGE_WRITTEN_SYSTEM = ("You check a proposed link between two ideas from different subjects. You decide whether the link is real, "
-                        "specific, backed by both sides' words, and worth someone's time. You are fair but strict.")
-
-
-def judge_written_prompt(a, aq, b, bq, shared, why):
-    return ("Idea A: " + a.strip() + "\n" + "Backed by: \"" + aq.strip()[:300] + "\"\n\n"
-            "Idea B: " + b.strip() + "\n" + "Backed by: \"" + bq.strip()[:300] + "\"\n\n"
-            "Proposed link: " + shared.strip() + "\n" + "How: " + why.strip()[:600] + "\n\n"
-            "Score the proposed link from 1 to 5:\n"
-            "5: the link is specific and surprising, and both sides' words clearly show it.\n"
-            "4: the link is specific, both sides' words show it, and seeing one sheds light on the other.\n"
-            "3: the link holds but is loose or obvious.\n"
-            "2: the link is a vague theme (like \"context matters\", \"people have feelings\", \"things change\"), "
-            "or the explanation stretches one side's words.\n"
-            "1: no real link; either side is not a real idea (a scene, small talk, play, a story's events, a passing like, "
-            "a question); the explanation says something the words don't; or they only share a word that means different things.\n\n"
-            "Answer in one line: the score, a bar, then the shared idea in plain words, 3 to 12 words. For example:\n"
-            "4 | small steady inputs beat rare big ones")
-
-
 MIN_BEST, MIN_SCORE = 0.28, 0.20
-TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM = 40, 2, 5
+TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM = 40, 3, 8
 MAX_LINKS, PER_POINT, PER_ITEM = 60, 2, 3
 
 
@@ -446,47 +427,45 @@ def main():
         return "expected" if k in exp else "decoy" if k in dec else "other"
 
     sent = limit(rows, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM)
-    md.append(f"\n## The writer (Gemma 4 E4B) and both checkers (Qwen3 4B Instruct) on {len(sent)} pairs, from {len(rows)} that passed matching\n")
-    md.append("| bare | with writing | kind | items | written link |")
-    md.append("|---|---|---|---|---|")
-    bare_passed, written_passed = [], []
+    md.append(f"\n## The checker (Qwen3 4B Instruct) on {len(sent)} pairs, from {len(rows)} that passed matching\n")
+    md.append("| verdict | score | kind | items | shared idea | match score |")
+    md.append("|---|---|---|---|---|---|")
+    passed, close = [], []
     for r in sent:
         reply = ask(JUDGE_SYSTEM, judge_prompt(r["ta"], r["qa"], r["tb"], r["qb"]), 40, 0.2, JUDGE)
-        got = parse_judge(reply) or (0, "(unreadable)")
+        got = parse_judge(reply) or (0, "(unreadable: " + reply.strip()[:40] + ")")
         r["judge"], r["idea"] = got
         if got[0] >= JUDGE_PASS:
-            bare_passed.append(dict(r, score=got[0] + r["score"]))
+            passed.append(dict(r, score=got[0] + r["score"]))
+        elif got[0] == JUDGE_PASS - 1:
+            close.append(dict(r, score=got[0] + r["score"]))
+        md.append(f"| {'pass' if got[0] >= JUDGE_PASS else 'close' if got[0] == JUDGE_PASS - 1 else 'fail'} | {got[0]} | {kind(r)} | {r['a']} ~ {r['b']} | {got[1]} | {r['score']:.3f} |")
+    shown = limit(passed, MAX_LINKS, PER_POINT, PER_ITEM)
+    maybe = limit(close, 10, PER_POINT, PER_ITEM)
+
+    md.append("\n## The writer (Gemma 4 E4B) on what's shown and the close calls\n")
+    import time
+    t0 = time.time()
+    for r in shown + maybe:
         wreply = ask(WRITER_SYSTEM, writer_prompt(r["ta"], r["qa"], r["tb"], r["qb"]), 160, 0.7, WRITER)
         w = parse_writer(wreply)
-        if w is None:
-            wgot = (1, "writer: none" if re.match(r"^\s*\**\s*NONE", wreply.strip(), re.I) else "(writer unreadable: " + wreply.strip()[:40] + ")")
-            r["why"] = ""
-        else:
-            r["why"] = w[1]
-            jr = ask(JUDGE_WRITTEN_SYSTEM, judge_written_prompt(r["ta"], r["qa"], r["tb"], r["qb"], w[0], w[1]), 40, 0.2, JUDGE)
-            wgot = parse_judge(jr) or (0, "(unreadable)")
-            wgot = (wgot[0], wgot[1] or w[0])
-        r["wjudge"], r["widea"] = wgot
-        if wgot[0] >= JUDGE_PASS:
-            written_passed.append(dict(r, score=wgot[0] + r["score"]))
-        cell = (wgot[1] + (": " + r["why"] if r["why"] else "")).replace("|", "/")[:300]
-        md.append(f"| {got[0]} | {wgot[0]} | {kind(r)} | {r['a']} ~ {r['b']} | {cell} |")
+        r["why"] = w[1] if w else ""
+        r["wshared"] = w[0] if w else ""
+    md.append(f"Writing took {time.time() - t0:.0f} s for {len(shown) + len(maybe)} links.\n")
 
-    def show(title, passed, idea_key):
-        shown = limit(passed, MAX_LINKS, PER_POINT, PER_ITEM)
-        md.append(f"\n## What the Links tab would show: {title}\n")
-        counts = {}
-        for r in shown:
-            counts[kind(r)] = counts.get(kind(r), 0) + 1
-            md.append(f"- **{kind(r)}** · Both about: {r[idea_key]}  \n  A ({r['a']}): {r['ta']}  \n  B ({r['b']}): {r['tb']}")
-        found = {tuple(sorted((r["a"], r["b"]))) for r in shown} & exp
-        maybe = sum(1 for r in sent if r["wjudge" if idea_key == "widea" else "judge"] == JUDGE_PASS - 1)
-        md.append(f"\n**{title}:** {len(shown)} shown; expected {len(found)}/{len(exp)}; "
-                  f"noise {counts.get('noise', 0)}; decoys {counts.get('decoy', 0)}; other {counts.get('other', 0)}; close calls {maybe}.")
-
-    show("bare checker", bare_passed, "idea")
-    show("checker reading the writing", written_passed, "widea")
-    md.append(f"\nSent to the checker: {len(sent)} (noise among them {sum(1 for r in sent if kind(r) == 'noise')}).")
+    md.append("\n## What the Links tab would show\n")
+    counts = {}
+    for r in shown:
+        counts[kind(r)] = counts.get(kind(r), 0) + 1
+        md.append(f"- **{kind(r)}** · Both about: {r['idea']}  \n  A ({r['a']}): {r['ta']}  \n  B ({r['b']}): {r['tb']}  \n  _{r['why'] or '(writer gave nothing readable)'}_")
+    md.append("\n**Maybe:**\n")
+    for r in maybe:
+        md.append(f"- **{kind(r)}** · Maybe both about: {r['idea']}  \n  A ({r['a']}): {r['ta']}  \n  B ({r['b']}): {r['tb']}  \n  _{r['why'] or '(writer gave nothing readable)'}_")
+    found = {tuple(sorted((r["a"], r["b"]))) for r in shown} & exp
+    md.append(f"\n**Summary:** {len(shown)} shown; expected {len(found)}/{len(exp)}; "
+              f"noise {counts.get('noise', 0)}; decoys {counts.get('decoy', 0)}; other {counts.get('other', 0)}; "
+              f"close calls {len(maybe)} (noise among them {sum(1 for r in maybe if kind(r) == 'noise')}). "
+              f"Sent to checker: {len(sent)} (noise among them {sum(1 for r in sent if kind(r) == 'noise')}).")
     open(OUT, "w").write("\n".join(md) + "\n")
     print("\n".join(md))
 
