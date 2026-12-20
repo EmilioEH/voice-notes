@@ -426,7 +426,18 @@ object Links {
     /** Lowest checker score (1 to 5) a pair needs to be shown. */
     const val JUDGE_PASS = 4
 
-    fun judgePrompt(a: Point, b: Point): String = buildString {
+    /** A link the person kept or dismissed, shown to the checker as an example of their taste. */
+    data class Example(val shared: String, val a: String, val b: String, val kept: Boolean)
+
+    fun judgePrompt(a: Point, b: Point, examples: List<Example> = emptyList()): String = buildString {
+        if (examples.isNotEmpty()) {
+            append("This person has judged links before. Let their choices guide what counts as worth their time.\n")
+            for (e in examples) {
+                append(if (e.kept) "Kept: " else "Dismissed: ")
+                append(e.shared.trim()).append(" (").append(e.a.trim().take(120)).append(" / ").append(e.b.trim().take(120)).append(")\n")
+            }
+            append('\n')
+        }
         append("Idea A: ").append(a.text.trim()).append('\n')
         append("Backed by: \"").append(a.quote.replace('\n', ' ').trim().take(300)).append("\"\n\n")
         append("Idea B: ").append(b.text.trim()).append('\n')
