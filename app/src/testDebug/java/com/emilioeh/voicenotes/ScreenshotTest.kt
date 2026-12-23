@@ -165,10 +165,17 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeBy(1_000)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
             if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isEmpty()) {
+                var seen = ""
+                it.onActivity { a ->
+                    val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                    seen = "same app ${vm.core === app}, same store ${vm.core.store === app.store}, " +
+                        "stack ${vm.stack.value}, vm loops ${com.emilioeh.voicenotes.data.NoteItems.loops(vm.core.store).size}, " +
+                        "vm recordings ${vm.core.store.recordings.value.size}; "
+                }
                 val st = app.store
                 val recs = st.recordings.value
                 throw AssertionError(
-                    "to-dos list empty: ${recs.size} recordings " + recs.map { it.id.take(6) + ":" + it.title } +
+                    seen + "to-dos list empty: ${recs.size} recordings " + recs.map { it.id.take(6) + ":" + it.title } +
                         ", to-dos file: " + recs.map { st.output(it.id, OutputType.TODOS)?.length } +
                         ", loops ${com.emilioeh.voicenotes.data.NoteItems.loops(st).size}, recorder ${com.emilioeh.voicenotes.work.RecordingService.state.value}",
                 )
