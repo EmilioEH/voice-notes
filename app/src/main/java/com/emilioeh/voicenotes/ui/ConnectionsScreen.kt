@@ -76,6 +76,10 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
     val close by links.maybe.collectAsStateWithLifecycle()
     val funnel by links.funnel.collectAsStateWithLifecycle()
     val choiceCount by links.choiceCount.collectAsStateWithLifecycle()
+    val flaggedClaims by links.facts.flagged.collectAsStateWithLifecycle()
+    val clashes by links.facts.clashes.collectAsStateWithLifecycle()
+    val factCounts by links.facts.counts.collectAsStateWithLifecycle()
+    val flaggedKeys = remember(flaggedClaims) { flaggedClaims.map { it.source }.toSet() }
     val scope = rememberCoroutineScope()
     val recordings by app.store.recordings.collectAsStateWithLifecycle()
     val version by app.store.version.collectAsStateWithLifecycle()
@@ -145,6 +149,7 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                         LinksState(
                             status = status,
                             funnel = funnel,
+                            facts = factCounts.takeIf { it.claims > 0 }?.let { c -> factsText(c, flaggedClaims.size, clashes.size) },
                             busy = busy,
                             phase = (current?.takeIf { it.job is Job.Connections })?.phase ?: status.phase,
                             fraction = (current?.takeIf { it.job is Job.Connections })?.fraction ?: status.fraction,
@@ -168,6 +173,7 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                 items(shown, key = { it.link.a.key + "~" + it.link.b.key }) { s ->
                     LinkCard(
                         s,
+                        warn = s.link.a.source in flaggedKeys || s.link.b.source in flaggedKeys,
                         onOpen = { p -> vm.navigate(openPoint(p)) },
                         onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
                         onDismiss = { scope.launch(Dispatchers.IO) { links.dismiss(s.link) } },
@@ -189,6 +195,7 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                         LinkCard(
                             s,
                             maybe = true,
+                            warn = s.link.a.source in flaggedKeys || s.link.b.source in flaggedKeys,
                             onOpen = { p -> vm.navigate(openPoint(p)) },
                             onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
                             onDismiss = { scope.launch(Dispatchers.IO) { links.dismiss(s.link) } },
@@ -196,7 +203,127 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                         )
                     }
                 }
+                if (clashes.isNotEmpty() && !busy) {
+                    item(key = "clash-head") {
+                        SectionHead("Disagree", "Two of your items say opposite things about the same fact.", "links-clashes")
+                    }
+                    items(clashes, key = { "clash:" + it.a.source + it.a.text + "~" + it.b.source + it.b.text }) { c ->
+                        ClashCard(c, links::titleFor) { p -> vm.navigate(openPoint(p)) }
+                    }
+                }
+                if (flaggedClaims.isNotEmpty() && !busy) {
+                    item(key = "facts-head") {
+                        SectionHead("Fact check", "Claims a source disagrees with, or that the notes say but the recording doesn't.", "links-facts")
+                    }
+                    items(flaggedClaims, key = { "fact:" + it.source + it.text }) { c ->
+                        FlagCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
+                    }
+                }
             }
+        }
+    }
+}
+
+/** The fact checker's line on the Links tab. */
+fun factsText(c: com.emilioeh.voicenotes.data.Facts.Counts, flagged: Int, clashes: Int): String = buildString {
+    append("Fact check: ").append(c.claims).append(if (c.claims == 1) " claim" else " claims")
+    append(", ").append(c.checked).append(" looked up online")
+    if (c.supported > 0) append(", ").append(c.supported).append(" confirmed")
+    append(when (flagged) { 0 -> ", none flagged"; 1 -> ", 1 flagged"; else -> ", $flagged flagged" })
+    if (clashes > 0) append(", ").append(clashes).append(if (clashes == 1) " pair that disagrees" else " pairs that disagree")
+    append('.')
+}
+
+@Composable
+private fun SectionHead(title: String, line: String, tag: String) {
+    Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).testTag(tag), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun claimPoint(c: com.emilioeh.voicenotes.data.Facts.Claim) = Links.Point(c.source, c.text, c.quote, c.atMs, c.block)
+
+/** A claim that doesn't hold up: where it is, what it says, and why it's flagged, with the source to open. */
+@Composable
+private fun FlagCard(c: com.emilioeh.voicenotes.data.Facts.Claim, title: String, onOpen: (Links.Point) -> Unit) {
+    val dark = LocalLook.current.dark
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    Panel(Modifier.fillMaxWidth().testTag("fact-card")) {
+        Column(Modifier.clickable { onOpen(claimPoint(c)) }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                (if (c.source.startsWith("rec:")) "Recording" else "Reading") + " · " + title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(c.text, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                if (!c.backed) "The notes say this, but the recording doesn't."
+                else (c.sourceTitle.ifBlank { "A source" }) + " says: " + c.says,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (dark) NightGlow.Peach else Confetti.Coral,
+            )
+            if (c.backed && c.sourceUrl.startsWith("https://")) {
+                TextButton(onClick = { runCatching { uri.openUri(c.sourceUrl) } }, contentPadding = PaddingValues(0.dp)) {
+                    Text("Open the source")
+                }
+            }
+        }
+    }
+}
+
+/** On a recording's or reading's own page: the claims in it that the fact checker flagged. */
+@Composable
+fun FactFlags(claims: List<com.emilioeh.voicenotes.data.Facts.Claim>) {
+    if (claims.isEmpty()) return
+    val dark = LocalLook.current.dark
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val warn = if (dark) NightGlow.Peach else Confetti.Coral
+    Panel(Modifier.fillMaxWidth().testTag("fact-flags")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                if (claims.size == 1) "Fact check: 1 claim doesn't hold up" else "Fact check: ${claims.size} claims don't hold up",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = warn,
+            )
+            for (c in claims) {
+                Text(c.text, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    if (!c.backed) "The notes say this, but the recording doesn't."
+                    else (c.sourceTitle.ifBlank { "A source" }) + " says: " + c.says,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (c.backed && c.sourceUrl.startsWith("https://")) {
+                    TextButton(onClick = { runCatching { uri.openUri(c.sourceUrl) } }, contentPadding = PaddingValues(0.dp)) {
+                        Text("Open the source")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Two claims that can't both be true, with the fact they disagree on. */
+@Composable
+private fun ClashCard(c: com.emilioeh.voicenotes.data.Facts.Clash, titleOf: (String) -> String?, onOpen: (Links.Point) -> Unit) {
+    val dark = LocalLook.current.dark
+    val chip = if (dark) NightGlow.Peach else Confetti.Coral
+    val ta = titleOf(c.a.source) ?: return
+    val tb = titleOf(c.b.source) ?: return
+    Panel(Modifier.fillMaxWidth().testTag("clash-card")) {
+        Column(Modifier.padding(vertical = 12.dp)) {
+            Row(Modifier.padding(horizontal = 16.dp)) {
+                Box(Modifier.clip(CircleShape).background(chip.copy(alpha = 0.22f)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("Disagree on: " + c.fact, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            LinkSide(claimPoint(c.a), ta, null, if (dark) NightGlow.Sky else Confetti.Sky) { onOpen(claimPoint(c.a)) }
+            LinkSide(claimPoint(c.b), tb, null, if (dark) NightGlow.Rose else Confetti.Bubblegum) { onOpen(claimPoint(c.b)) }
         }
     }
 }
@@ -266,6 +393,7 @@ private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads
 private fun LinksState(
     status: Connections.Status,
     funnel: Connections.Funnel?,
+    facts: String? = null,
     busy: Boolean,
     phase: String?,
     fraction: Float?,
@@ -313,6 +441,14 @@ private fun LinksState(
                                 modifier = Modifier.testTag("links-funnel"),
                             )
                         }
+                        facts?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("facts-counts"),
+                            )
+                        }
                     } else {
                         Text(
                             "It looks while your phone charges, or now if you like. The first look reads every note and saved piece, so it takes a while.",
@@ -350,6 +486,7 @@ private fun whenText(ms: Long): String {
 fun LinkCard(
     s: Connections.Shown,
     maybe: Boolean = false,
+    warn: Boolean = false,
     onOpen: (Links.Point) -> Unit,
     onKeep: () -> Unit = {},
     onDismiss: () -> Unit = {},
@@ -380,6 +517,14 @@ fun LinkCard(
                     s.link.why,
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).testTag("link-why"),
+                )
+            }
+            if (warn) {
+                Text(
+                    "A claim in one of these doesn't hold up. See Fact check below.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (dark) NightGlow.Peach else Confetti.Coral,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).testTag("link-warn"),
                 )
             }
             Spacer(Modifier.height(6.dp))

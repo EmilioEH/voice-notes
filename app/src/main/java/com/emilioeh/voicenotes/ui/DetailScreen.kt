@@ -516,6 +516,9 @@ private fun NotesSections(
     }
     if (makingNotes) Hint("Redoing the notes is waiting its turn…")
 
+    val flaggedClaims by vm.core.connections.facts.flagged.collectAsStateWithLifecycle()
+    FactFlags(flaggedClaims.filter { it.source == "rec:${rec.id}" })
+
     SectionHeader("Overview")
     Panel(Modifier.fillMaxWidth().then(foundSection("Overview", jump))) { Text(split.first, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge) }
 

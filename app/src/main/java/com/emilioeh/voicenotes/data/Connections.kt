@@ -63,6 +63,9 @@ class Connections(private val app: VoiceNotesApp) {
     /** The person's keep and dismiss choices, with the link each was about. */
     private val choicesFile = File(dir, "choices.json")
 
+    /** The fact checker's claims, flags and clashes, worked out in the same run (part 3). */
+    val facts = Facts(app, dir)
+
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
@@ -144,6 +147,7 @@ class Connections(private val app: VoiceNotesApp) {
             _maybe.value = saved.maybe
             _funnel.value = saved.funnel
             _status.value = _status.value.copy(madeAt = saved.madeAt)
+            facts.load()
             loaded = true
         }
         refreshStatus()
@@ -162,7 +166,7 @@ class Connections(private val app: VoiceNotesApp) {
         var points = 0
         for (s in sources) {
             val saved = readItem(s.key)
-            if (saved != null && saved.stamp == s.stamp && saved.points.all { it.tagged }) {
+            if (saved != null && saved.stamp == s.stamp && saved.points.all { it.tagged } && !facts.needsClaims(s.key, s.stamp)) {
                 ready++
                 points += saved.points.size
             }
@@ -171,7 +175,7 @@ class Connections(private val app: VoiceNotesApp) {
     }
 
     /** True when something is new or changed since the links were last found. */
-    val hasWork: Boolean get() = _status.value.waiting > 0
+    val hasWork: Boolean get() = _status.value.waiting > 0 || facts.counts.value.pending > 0
 
     /** The links to show: kept ones first, then the rest, without any the person dismissed. */
     fun shown(): List<Shown> {
@@ -196,6 +200,9 @@ class Connections(private val app: VoiceNotesApp) {
             val tb = titleOf(l.b.source) ?: return@mapNotNull null
             Shown(l, ta, folderNameOf(l.a.source), tb, folderNameOf(l.b.source), kept)
         }
+
+    /** The title of a recording or reading, by its key, or null if it's gone. */
+    fun titleFor(key: String): String? = titleOf(key)
 
     private fun titleOf(key: String): String? {
         val id = key.substringAfter(':')
@@ -248,6 +255,30 @@ class Connections(private val app: VoiceNotesApp) {
             out += Source("read:${rd.id}", h * 31 + VERSION, null, rd.blocks)
         }
         return out
+    }
+
+    /**
+     * What the fact checker reads in one item: for a reading, its parts, each checked against itself; for a
+     * recording, its notes, checked against what was said. Also the names that must never go online.
+     */
+    private fun claimParts(s: Source): Pair<List<Facts.Passage>, List<String>> {
+        val id = s.key.substringAfter(':')
+        if (s.key.startsWith("read:")) {
+            val parts = Links.sections(s.blocks.map { it.text to it.heading })
+            return parts.map { Facts.Passage(it.text, it.text, it.firstBlock) } to emptyList()
+        }
+        val summary = app.store.output(id, OutputType.SUMMARY) ?: return emptyList<Facts.Passage>() to emptyList()
+        if (NotesFormat.kind(summary) == NotesFormat.CASUAL) return emptyList<Facts.Passage>() to emptyList()
+        val split = NotesFormat.splitSummary(summary) ?: return emptyList<Facts.Passage>() to emptyList()
+        val kps = NotesFormat.keyPoints(split.second).filterNot { it.text.startsWith("Nothing stood out") }
+        if (kps.isEmpty()) return emptyList<Facts.Passage>() to emptyList()
+        val names = app.store.speakerNames(id).values.filter { it.isNotBlank() } + listOf("Me")
+        val transcript = app.store.transcript(id).orEmpty().joinToString(" ") { it.text.trim() }
+        // What was said: the whole transcript when it fits, otherwise the words each key point rests on.
+        val said = if (transcript.length <= 4000) transcript else kps.flatMap { k -> k.moments.map { it.second } }.joinToString("\n")
+        val notes = kps.joinToString("\n") { it.text }
+        val at = kps.firstNotNullOfOrNull { k -> k.moments.firstOrNull()?.first } ?: -1L
+        return listOf(Facts.Passage(notes, said, atMs = at)) to names
     }
 
     // ------------------------------------------------------------------ the work
@@ -319,6 +350,15 @@ class Connections(private val app: VoiceNotesApp) {
                 writeItem(s.key, Item(s.stamp, points))
             }
 
+            // 1b. The fact checker: claims from each new or changed item, each checked against what it came from.
+            val claimItems = sources.filter { facts.needsClaims(it.key, it.stamp) }
+            claimItems.forEachIndexed { i, s ->
+                if (shouldStop()) throw Stopped()
+                phase("Finding claims to check", i.toFloat() / claimItems.size)
+                val (parts, names) = claimParts(s)
+                facts.findClaims(s.key, s.stamp, parts, names, ask, shouldStop)
+            }
+
             // 2. Tags for every point that has none yet.
             val untagged = sources.flatMap { s -> readItem(s.key)?.points.orEmpty().filter { !it.tagged }.map { s.key to it.point } }
             val batches = untagged.chunked(Links.TAG_BATCH)
@@ -340,19 +380,35 @@ class Connections(private val app: VoiceNotesApp) {
             val tagged = sources.flatMap { s -> readItem(s.key)?.points.orEmpty().mapNotNull { sp -> sp.tags?.let { Links.Tagged(sp.point, it) } } }
             val vectors = readVectors()
             val missing = tagged.flatMap { it.tags.all }.distinct().filter { it !in vectors }
-            if (missing.isNotEmpty()) {
+            val claimTexts = facts.claimsNeedingVectors(keys)
+            if (missing.isNotEmpty() || claimTexts.isNotEmpty()) {
                 if (shouldStop()) throw Stopped()
                 phase("Comparing ideas", 0f)
                 val model = app.models.byId(ModelCatalog.LINKS_EMBED_ID)!!
+                val claimVectors = HashMap<String, FloatArray>()
                 GemmaEmbedder(app.models.file(model).absolutePath, THREADS).use { e ->
                     missing.chunked(64).forEachIndexed { i, chunk ->
                         if (shouldStop()) throw Stopped()
                         phase("Comparing ideas", i * 64f / missing.size)
                         chunk.zip(e.similarity(chunk)).forEach { (t, v) -> vectors[t] = v }
                     }
+                    claimTexts.chunked(64).forEach { chunk ->
+                        if (shouldStop()) throw Stopped()
+                        chunk.zip(e.similarity(chunk)).forEach { (t, v) -> claimVectors[t] = v }
+                    }
                 }
-                val used = tagged.flatMap { it.tags.all }.toSet()
-                writeVectors(vectors.filterKeys { it in used })
+                if (missing.isNotEmpty()) {
+                    val used = tagged.flatMap { it.tags.all }.toSet()
+                    writeVectors(vectors.filterKeys { it in used })
+                }
+                if (claimVectors.isNotEmpty()) facts.saveVectors(keys, claimVectors)
+            }
+
+            // 3b. The fact checker's online look-up: only each claim's own words go out, and nothing is loaded meanwhile.
+            val toLookUp = facts.toLookUp(keys)
+            val lookedUp = if (toLookUp.isEmpty()) emptyMap() else {
+                phase("Looking claims up online", 0f)
+                facts.lookUp(toLookUp, shouldStop) { f -> phase("Looking claims up online", f) }
             }
             phase("Finding links", null)
             val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
@@ -377,6 +433,14 @@ class Connections(private val app: VoiceNotesApp) {
                 val verdict = Links.parseJudge(reply)
                 if (verdict == null) unread++ else fresh[k] = verdict
             }
+            // 4b. While the checker model is loaded: what the sources say about each claim, and claims that clash.
+            if (lookedUp.isNotEmpty()) facts.verify(lookedUp, judge, shouldStop) { f -> phase("Reading what the sources say", f) }
+            val clashPairs = facts.clashCandidates(keys)
+            if (clashPairs.isNotEmpty()) {
+                phase("Looking for claims that disagree", null)
+                facts.findClashes(clashPairs, judge, shouldStop)
+            }
+            facts.load(keys)
             releaseJudge()
             writeJudged(fresh)
             val passed = candidates.mapNotNull { l ->
