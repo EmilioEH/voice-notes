@@ -159,6 +159,11 @@ class ScreenshotTest {
             // The list is worked out off the main thread, so step the paused clock until it shows.
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
+                if (i == 40) {
+                    println("todos wait: ${app.store.recordings.value.size} recordings, " +
+                        "${com.emilioeh.voicenotes.data.NoteItems.loops(app.store).size} to-dos; asking the list to load again")
+                    app.store.refresh()
+                }
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
