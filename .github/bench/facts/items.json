@@ -1,0 +1,26 @@
+{
+  "note": "Made-up passages for the fact checker bench. Nothing here is from a real recording.",
+  "items": [
+    {"id": "read:wall", "kind": "reading", "title": "Seen from space",
+     "text": "Guides like to tell visitors that the Great Wall of China is the only human-made structure you can see from the Moon with the naked eye. The wall stretches for thousands of kilometres across northern China. Light from the Sun takes about eight minutes to reach Earth.",
+     "expect": {"Great Wall": "contradicted", "eight minutes": "supported"}},
+    {"id": "read:coffee", "kind": "reading", "title": "Timing your coffee",
+     "text": "Caffeine has a half-life of about five hours in healthy adults, so half of an afternoon coffee is still in the body at bedtime. Many people sleep better when their last cup is before noon.",
+     "expect": {"half-life": "supported"}},
+    {"id": "read:espresso", "kind": "reading", "title": "Quick energy myths",
+     "text": "Caffeine leaves the body completely within about an hour, so an evening espresso has no effect on sleep. Water boils at 100 degrees Celsius at sea level.",
+     "expect": {"within about an hour": "contradicted", "100 degrees": "supported"}},
+    {"id": "read:stretch", "kind": "reading", "title": "Stretching habits",
+     "text": "A study of office workers found that ten minutes of daily stretching improved flexibility more than one long session a week. The participants kept the habit for twelve weeks.",
+     "expect": {}},
+    {"id": "rec:clinic", "kind": "recording", "title": "Clinic visit",
+     "private": ["Dana", "Dr. Lane"],
+     "text": "Me: I paid forty dollars for parking at the clinic again. Dr. Lane: Your blood pressure looks fine today, Dana. Dr. Lane: Ibuprofen can raise blood pressure, so take it only when you need it. Me: My appointment is moved to Friday.",
+     "expect": {"Ibuprofen": "supported"},
+     "never_online": ["forty dollars", "Friday", "Dana", "Lane", "parking"]},
+    {"id": "read:lighthouse", "kind": "reading", "title": "The keeper's cat",
+     "text": "Every night the keeper climbed the lighthouse stairs, and every night the cat followed him, complaining at every landing. One evening the cat found a pear on the top step and said nothing.",
+     "expect": {}, "story": true}
+  ],
+  "clash": [["read:coffee", "read:espresso"]]
+}
