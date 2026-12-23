@@ -65,25 +65,74 @@ class WhisperEngine {
     }
 }
 
-/** Keeps one language model loaded and generates text with it. */
-class LlamaEngine {
+/**
+ * Only one large language model may be in the phone's memory at once. The app has two engines that can hold
+ * one, the job engine (notes, recaps, folder names, links) and the listening engine (the script step and
+ * answers), and two at once can make Android close the app. Each engine takes this gate before it loads a
+ * model and gives it back when it frees it, so the second one waits until the first is done.
+ */
+object BigModel {
+    private val gate = java.util.concurrent.Semaphore(1, true)
+    @Volatile var holder: String? = null
+        private set
+
+    /** Waits for the gate; false if [giveUp] says to stop waiting first. */
+    fun acquire(who: String, giveUp: () -> Boolean, onWait: () -> Unit): Boolean {
+        if (gate.tryAcquire()) { holder = who; return true }
+        com.emilioeh.voicenotes.diag.CrashReporter.crumb("$who waits for ${holder ?: "another"} to free its model")
+        onWait()
+        while (!gate.tryAcquire(250, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+            if (giveUp()) return false
+        }
+        holder = who
+        return true
+    }
+
+    fun release(who: String) {
+        if (holder != who) return
+        holder = null
+        gate.release()
+    }
+}
+
+/** Keeps one language model loaded and generates text with it. [name] says which engine holds the gate. */
+class LlamaEngine(private val name: String) {
     private var handle = 0L
     private var loadedKey: String? = null
+    @Volatile private var holdsGate = false
+
+    /** Checked while waiting for the other engine to free its model: true stops the wait. */
+    @Volatile var giveUp: () -> Boolean = { false }
+    /** Called once when a load has to wait for the other engine. */
+    @Volatile var onWait: () -> Unit = {}
+
+    /** Thrown by [load] when [giveUp] said to stop waiting for the other engine. */
+    class GaveUp : IllegalStateException("Stopped while waiting for the other model to be freed")
 
     @Volatile var cancelled = false
         private set
 
-    @Synchronized
     fun load(path: String, contextSize: Int, threads: Int) {
         val key = "$path|$contextSize|$threads"
-        if (handle != 0L && loadedKey == key) return
-        release()
-        val h = LlamaNative.nativeLoad(path, contextSize, threads)
-        check(h != 0L) {
-            "The language model could not be loaded. It may be damaged, too large for the phone's memory, or a format this app doesn't support yet."
+        synchronized(this) {
+            if (handle != 0L && loadedKey == key) return
+            // Switching models keeps the gate: this engine still holds the only large model.
+            freeModel()
         }
-        handle = h
-        loadedKey = key
+        if (!holdsGate) {
+            if (!BigModel.acquire(name, giveUp, onWait)) throw GaveUp()
+            holdsGate = true
+        }
+        synchronized(this) {
+            val h = LlamaNative.nativeLoad(path, contextSize, threads)
+            if (h == 0L) {
+                holdsGate = false
+                BigModel.release(name)
+                error("The language model could not be loaded. It may be damaged, too large for the phone's memory, or a format this app doesn't support yet.")
+            }
+            handle = h
+            loadedKey = key
+        }
     }
 
     val contextSize: Int get() = if (handle != 0L) LlamaNative.nativeContextSize(handle) else 0
@@ -144,10 +193,19 @@ class LlamaEngine {
         if (h != 0L) LlamaNative.nativeAbort(h)
     }
 
-    @Synchronized
-    fun release() {
+    private fun freeModel() {
         if (handle != 0L) LlamaNative.nativeFree(handle)
         handle = 0L
         loadedKey = null
+    }
+
+    /** Frees the model and gives the gate back, so the other engine can load one. */
+    @Synchronized
+    fun release() {
+        freeModel()
+        if (holdsGate) {
+            holdsGate = false
+            BigModel.release(name)
+        }
     }
 }

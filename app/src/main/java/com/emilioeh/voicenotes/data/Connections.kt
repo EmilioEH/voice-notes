@@ -425,7 +425,7 @@ class Connections(private val app: VoiceNotesApp) {
             _funnel.value = funnel
             _status.value = _status.value.copy(madeAt = now)
         } catch (t: Throwable) {
-            if (t !is Stopped) {
+            if (t !is Stopped && t !is com.emilioeh.voicenotes.ai.LlamaEngine.GaveUp) {
                 CrashReporter.crumb("connections failed: $t")
                 _status.value = _status.value.copy(error = t.message ?: t.toString())
             }

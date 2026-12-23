@@ -80,7 +80,10 @@ class JobManager(private val context: Context) {
         private set
     private val whisper = WhisperEngine()
     private val sherpa = SherpaEngine()
-    private val llama = LlamaEngine()
+    private val llama = LlamaEngine("the job engine").also { e ->
+        e.giveUp = { cancelCurrent }
+        e.onWait = { _current.value?.let { p -> _current.value = p.copy(phase = "Waiting for listening to free the model") } }
+    }
     private val diarizer = SpeakerDiarizer()
 
     private val _queue = MutableStateFlow<List<Job>>(emptyList())
@@ -161,12 +164,14 @@ class JobManager(private val context: Context) {
         val job = Job.Connections(ids.getAndIncrement())
         try {
             cancelCurrent = false
+            llama.giveUp = { cancelCurrent || shouldStop() }
             runConnections(job, { _current.value = it }, shouldStop)
         } catch (t: Throwable) {
             com.emilioeh.voicenotes.diag.CrashReporter.crumb("connections while charging: $t")
         } finally {
             _current.value = null
             llama.release()
+            llama.giveUp = { cancelCurrent }
             running.set(false)
         }
         // Anything queued meanwhile still runs.
@@ -258,6 +263,8 @@ class JobManager(private val context: Context) {
             } catch (c: Summarizer.Cancelled) {
                 _messages.tryEmit("Stopped")
             } catch (c: AudioDecoder.DecodeCancelled) {
+                _messages.tryEmit("Stopped")
+            } catch (c: LlamaEngine.GaveUp) {
                 _messages.tryEmit("Stopped")
             } catch (t: Throwable) {
                 val msg = t.message ?: t.toString()

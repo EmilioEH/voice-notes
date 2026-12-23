@@ -139,7 +139,10 @@ class Listener(
     private var restJob: Job? = null
     private val restScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var scriptJob: Job? = null
-    private val director = LlamaEngine()
+    private val director = LlamaEngine("listening").also { e ->
+        // Stop waiting for the job engine once the script step was stopped and no question waits.
+        e.giveUp = { scriptJob?.isActive != true && !askHold }
+    }
     private var player: SentencePlayer? = null
     private val cacheRoot = File(context.cacheDir, "listen")
     private val prefs = context.getSharedPreferences("listen", Context.MODE_PRIVATE)
@@ -247,6 +250,7 @@ class Listener(
         if (s.needsVoice) return
         if (s.finished) seek(0)
         restJob?.cancel(); restJob = null
+        if (voiceHandle == 0L) loadVoice()
         _state.update { it.copy(playing = true, finished = false, error = null) }
         startMaking()
         val p = player ?: SentencePlayer().also { player = it; it.start(cursor) }
@@ -283,6 +287,15 @@ class Listener(
         scriptJob?.cancel(); scriptJob = null
         director.abort()
         scriptScope.launch { director.release() }
+        // The reading voice goes too, so a paused piece holds no model while the app is in the background.
+        voiceHandle.takeIf { it != 0L }?.let { TtsNative.nativeAbort(it) }
+        voiceScope.launch {
+            val h = voiceHandle
+            voiceHandle = 0L
+            if (h != 0L) TtsNative.nativeFree(h)
+            // Play pressed just as it rested: load the voice again.
+            if (_state.value.playing) loadVoice()
+        }
     }
 
     fun toggle() = if (_state.value.playing) pause() else play()
