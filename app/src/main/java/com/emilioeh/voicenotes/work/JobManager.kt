@@ -82,7 +82,10 @@ class JobManager(private val context: Context) {
     private val sherpa = SherpaEngine()
     private val llama = LlamaEngine("the job engine").also { e ->
         e.giveUp = { cancelCurrent }
-        e.onWait = { _current.value?.let { p -> _current.value = p.copy(phase = "Waiting for listening to free the model") } }
+        e.onWait = {
+            com.emilioeh.voicenotes.diag.CrashReporter.crumb("job engine waits for ${com.emilioeh.voicenotes.ai.BigModel.holder ?: "another"} to free its model")
+            _current.value?.let { p -> _current.value = p.copy(phase = "Waiting for listening to free the model") }
+        }
     }
     private val diarizer = SpeakerDiarizer()
 
@@ -752,7 +755,7 @@ class JobManager(private val context: Context) {
                     llama.load(app.models.file(model).absolutePath, com.emilioeh.voicenotes.data.Connections.CONTEXT, settings.threads)
                     loaded = true
                 }
-                llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { })
+                timed(which = "points model") { llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { }) }
                     ?.let { Summarizer.cleanOutput(it) }
             },
             releaseLanguageModel = { llama.release(); loaded = false },
@@ -762,7 +765,7 @@ class JobManager(private val context: Context) {
                     llama.load(app.models.file(checker).absolutePath, com.emilioeh.voicenotes.data.Connections.JUDGE_CONTEXT, settings.threads)
                     checkerLoaded = true
                 }
-                llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { })
+                timed(which = "checker") { llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { }) }
                     ?.let { Summarizer.cleanOutput(it) }
             },
             releaseJudge = { if (checkerLoaded) { llama.release(); checkerLoaded = false } },
@@ -772,13 +775,22 @@ class JobManager(private val context: Context) {
                     llama.load(app.models.file(writerModel).absolutePath, com.emilioeh.voicenotes.data.Connections.WRITER_CONTEXT, settings.threads)
                     writerLoaded = true
                 }
-                llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { })
+                timed(which = "writer") { llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { }) }
                     ?.let { Summarizer.cleanOutput(it) }
             },
             releaseWriter = { if (writerLoaded) { llama.release(); writerLoaded = false } },
             shouldStop = { cancelCurrent || shouldStop() },
             progress = { phase, fraction -> update(JobProgress(job, phase, fraction)) },
         )
+    }
+
+    /** Runs one model answer and notes it in the troubleshooting log when it takes over a minute. */
+    private fun <T> timed(which: String, block: () -> T): T {
+        val started = System.currentTimeMillis()
+        val out = block()
+        val took = (System.currentTimeMillis() - started) / 1000
+        if (took >= 60) com.emilioeh.voicenotes.diag.CrashReporter.crumb("connections: one $which answer took ${took}s")
+        return out
     }
 
     private fun runRecap(job: Job.Recap, update: (JobProgress) -> Unit) {

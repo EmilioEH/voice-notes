@@ -119,6 +119,10 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                         )
                     }
                 }
+                item(key = "fact-flags") {
+                    val flaggedClaims by vm.core.connections.facts.flagged.collectAsStateWithLifecycle()
+                    FactFlags(flaggedClaims.filter { it.source == "read:${read.id}" })
+                }
                 if (read.moments.isNotEmpty()) {
                     item(key = "moments-head") {
                         Text("Your moments", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))

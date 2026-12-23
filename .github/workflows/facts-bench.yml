@@ -1,0 +1,61 @@
+name: Fact checker bench
+
+# Runs the fact checker's steps on made-up passages (.github/bench/facts/items.json) with Gemma 4 E2B, EmbeddingGemma 2
+# and Qwen3 4B Instruct through llama.cpp at the app's pinned version, looking claims up on Wikipedia and Semantic
+# Scholar as the phone does, and prints the verdicts and every search that went online to the job summary.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/bench/facts/**
+      - .github/workflows/facts-bench.yml
+      - app/src/main/java/com/emilioeh/voicenotes/data/FactCheck.kt
+      - app/src/main/java/com/emilioeh/voicenotes/data/FactSources.kt
+  workflow_dispatch:
+
+concurrency:
+  group: facts-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build llama-server at the app's pinned version
+        run: |
+          rev=$(sed -n 's/^set(LLAMA_CPP_REV *"\([0-9a-f]*\)").*/\1/p' app/src/main/cpp/CMakeLists.txt)
+          echo "llama.cpp $rev"
+          curl -fsSL --retry 5 -o llama.tgz "https://github.com/ggml-org/llama.cpp/archive/$rev.tar.gz"
+          mkdir llama && tar xzf llama.tgz -C llama --strip-components=1
+          cmake -S llama -B llama/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DGGML_NATIVE=ON -DLLAMA_BUILD_TESTS=OFF
+          cmake --build llama/build --target llama-server -j"$(nproc)"
+      - name: Get the models
+        run: |
+          mkdir -p models
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o models/embed.gguf \
+            https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o models/llm.gguf \
+            https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o models/judge.gguf \
+            https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          ls -l models
+          df -h . && free -g
+      - name: Start the three models
+        run: |
+          S=llama/build/bin/llama-server
+          nohup $S -m models/llm.gguf --port 8080 -c 4096 -t 4 --jinja > llm.log 2>&1 &
+          nohup $S -m models/embed.gguf --port 8081 --embeddings --pooling mean -c 2048 -b 2048 -ub 2048 -t 2 > embed.log 2>&1 &
+          nohup $S -m models/judge.gguf --port 8082 -c 2048 -t 2 --jinja > judge.log 2>&1 &
+          for p in 8080 8081 8082; do
+            for i in $(seq 1 120); do curl -sf localhost:$p/health >/dev/null && break; sleep 2; done
+            curl -sf localhost:$p/health || { tail -50 llm.log embed.log judge.log; exit 1; }
+          done
+      - name: Run the bench
+        run: python3 -I .github/bench/facts/facts.py "$PWD/.github/bench/facts/items.json" http://localhost:8080 http://localhost:8081 http://localhost:8082 "$PWD/bench.md"
+      - name: Summary
+        if: always()
+        run: |
+          [ -f bench.md ] && cat bench.md >> "$GITHUB_STEP_SUMMARY"
+          tail -n 40 llm.log embed.log judge.log || true
