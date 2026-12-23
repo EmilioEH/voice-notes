@@ -29,20 +29,22 @@ class IndexJobService : JobService() {
         job = scope.launch {
             var left = 0
             try {
-                left = app.knowledge.indexPending(shouldStop = { stopped })
-                if (!stopped) app.folderIdeas.nameIfWaiting()
+                // Never beside a recording: the phone's memory goes to the live text then.
+                val busy = { stopped || RecordingService.recording }
+                left = app.knowledge.indexPending(shouldStop = busy)
+                if (!busy()) app.folderIdeas.nameIfWaiting()
                 // Then connections, the heavier model work, while the phone is still charging.
                 val links = app.connections
                 links.ensureLoaded()
                 links.refreshStatus()
-                if (!stopped && links.modelsReady && links.hasWork) {
-                    app.jobs.findConnectionsNow { stopped }
+                if (!busy() && links.modelsReady && links.hasWork) {
+                    app.jobs.findConnectionsNow { busy() }
                     if (links.hasWork && links.status.value.error == null) left++
                 }
             } catch (t: Throwable) {
                 CrashReporter.crumb("index job: $t")
             } finally {
-                if (!stopped) jobFinished(params, left > 0)
+                if (!stopped) jobFinished(params, left > 0 || RecordingService.recording)
             }
         }
         return true

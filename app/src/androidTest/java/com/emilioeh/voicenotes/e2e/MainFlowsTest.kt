@@ -144,13 +144,13 @@ class MainFlowsTest {
         compose.onNodeWithText("Record").performClick()
         val askedMic = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         assertTrue("Android should ask for the microphone the first time", askedMic)
-        waitText("Stop and save", 15_000)
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("record-stop").fetchSemanticsNodes().isNotEmpty() }
         shot("01b-recorder")
         Thread.sleep(3_000)
-        compose.onNodeWithText("Mark this moment").performClick()
+        compose.onNodeWithTag("record-mark").performClick()
         Thread.sleep(2_500)
         shot("01c-recorder-marked")
-        compose.onNodeWithText("Stop and save").performClick()
+        compose.onNodeWithTag("record-stop").performClick()
 
         E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.any { it.durationMs > 0 } }
         val rec = app.store.recordings.value.first()

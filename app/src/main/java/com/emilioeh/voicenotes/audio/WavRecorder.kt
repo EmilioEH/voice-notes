@@ -33,6 +33,8 @@ class WavRecorder(private val file: File, context: Context? = null) {
         private set
     /** The mic being recorded from, for the recorder screen: the earbuds' name or "Phone mic". */
     @Volatile var mic: String = EarbudsMic.PHONE
+    /** Gets each stretch of audio as it's written to the file (on the recording thread; keep it quick). */
+    @Volatile var onAudio: ((ShortArray, Int) -> Unit)? = null
         private set
 
     @Volatile private var running = false
@@ -146,6 +148,7 @@ class WavRecorder(private val file: File, context: Context? = null) {
                     for (i in 0 until n) bytes.putShort(shorts[i])
                     raf.write(bytes.array(), 0, n * 2)
                     recordedSamples += n
+                    onAudio?.let { cb -> runCatching { cb(shorts, n) } }
                 }
             } catch (t: Throwable) {
                 error = t.message ?: t.toString()

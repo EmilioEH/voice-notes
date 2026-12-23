@@ -100,12 +100,17 @@ object Nemotron {
         }
 
         /** Features for frames [f0, f1) of [audio], as [(f1 - f0) x 128]. */
-        fun features(audio: FloatArray, f0: Int, f1: Int): FloatArray {
-            val n = audio.size
+        fun features(audio: FloatArray, f0: Int, f1: Int): FloatArray = features(audio, f0, f1, 0, audio.size)
+
+        /**
+         * The same, when [audio] holds only part of the recording: its first value is sample [offset],
+         * and the recording is [n] samples long so far. It must hold every sample frames [f0, f1) look at.
+         */
+        fun features(audio: FloatArray, f0: Int, f1: Int, offset: Int, n: Int): FloatArray {
             fun x(j: Int): Double = when {
                 j < 0 -> 0.0
-                j == 0 -> audio[0].toDouble()
-                j < n -> (audio[j] - PREEMPH * audio[j - 1]).toDouble()
+                j == 0 -> audio[0 - offset].toDouble()
+                j < n -> (audio[j - offset] - PREEMPH * audio[j - 1 - offset]).toDouble()
                 else -> 0.0
             }
             val out = FloatArray((f1 - f0) * N_MELS)

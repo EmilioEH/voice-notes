@@ -299,6 +299,63 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun linksUnfoldedLight() = linksScreen("links-unfolded-light", linked = true)
     @Test @Config(qualifiers = "$COVER-notnight") fun linksModelsCoverLight() = linksScreen("links-models-cover-light", linked = false)
 
+    /**
+     * The recorder with live text: made-up words and state put straight on screen (no mic, no
+     * models). Finished lines with speakers, an underlined word, to-do and decision tags, a mark
+     * with a note, the draft after them and the line being heard.
+     */
+    private fun recorderScreen(name: String, focus: Boolean = false) {
+        app.getSharedPreferences("record", Context.MODE_PRIVATE).edit().putBoolean("focus_mode", focus).commit()
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { sc ->
+            compose.mainClock.advanceTimeBy(500)
+            com.emilioeh.voicenotes.work.RecordingService.show(
+                RecorderUiState(
+                    recordingId = "live-test", elapsedMs = 95_000, level = 0.35f,
+                    bookmarks = listOf(21_000L, 64_000L), notes = mapOf(64_000L to "Budget question"),
+                    mic = com.emilioeh.voicenotes.audio.EarbudsMic.PHONE,
+                ),
+            )
+            val todo = com.emilioeh.voicenotes.data.LiveTags.Tag.TODO
+            val decision = com.emilioeh.voicenotes.data.LiveTags.Tag.DECISION
+            com.emilioeh.voicenotes.work.LiveSession.show(
+                com.emilioeh.voicenotes.work.LiveState(
+                    recordingId = "live-test", words = true, pieces = true,
+                    lines = listOf(
+                        com.emilioeh.voicenotes.work.LiveLine(0, 6_000, "Okay, let's go over the launch plan for next week.", 0),
+                        com.emilioeh.voicenotes.work.LiveLine(6_000, 14_000, "I think we should go with the Hartley venue, it's closer.", 1, decision, listOf(30..36)),
+                        com.emilioeh.voicenotes.work.LiveLine(14_000, 20_000, "Great. I'll send the contract to Dana tomorrow.", 0, todo),
+                        com.emilioeh.voicenotes.work.LiveLine(30_000, 40_000, "Can you check the budget for the catering?", 1, todo),
+                        com.emilioeh.voicenotes.work.LiveLine(70_000, 78_000, "and the screens for the stage still need a quote", draft = true),
+                    ),
+                    current = "so let's talk about the guest list",
+                    lastWordAtMs = 94_000, doneMs = 60_000, voices = 2,
+                ),
+            )
+            sc.onActivity { a ->
+                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                vm.navigate(com.emilioeh.voicenotes.ui.Screen.Recorder)
+            }
+            compose.mainClock.advanceTimeBy(6_000)
+            compose.onRoot().captureRoboImage("$OUT/$name.png")
+            compose.onNodeWithTag("record-stop").assertExists()
+            compose.onNodeWithTag("record-pause").assertExists()
+            compose.onNodeWithTag("record-mark").assertExists()
+            if (!focus) {
+                compose.onNodeWithTag("live-now").assertExists()
+                compose.onAllNodesWithTag("tag-todo").onFirst().assertExists()
+            }
+            com.emilioeh.voicenotes.work.RecordingService.show(RecorderUiState())
+            com.emilioeh.voicenotes.work.LiveSession.show(com.emilioeh.voicenotes.work.LiveState())
+        }
+        app.getSharedPreferences("record", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @Test @Config(qualifiers = "$COVER-notnight") fun recorderCoverLight() = recorderScreen("recorder-cover-light")
+    @Test @Config(qualifiers = "$COVER-night") fun recorderCoverDark() = recorderScreen("recorder-cover-dark")
+    @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recorderUnfoldedLight() = recorderScreen("recorder-unfolded-light")
+    @Test @Config(qualifiers = "$UNFOLDED-night") fun recorderUnfoldedDark() = recorderScreen("recorder-unfolded-dark")
+    @Test @Config(qualifiers = "$COVER-night") fun recorderFocusCoverDark() = recorderScreen("recorder-focus-cover-dark", focus = true)
+
     @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
         val rec = seedMeeting(app)
         screen(

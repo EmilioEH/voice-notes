@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -130,6 +131,37 @@ private fun SpeakerSection(vm: AppViewModel) {
     val downloads by mm.downloads.collectAsStateWithLifecycle()
     val s by vm.core.settings.values.collectAsStateWithLifecycle()
 
+    Text("While you record", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Live text", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Shows your words as you talk, and writes the transcript while you record, so it's ready when you stop. " +
+                    "The transcript comes from Parakeet, so pick it above.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Switch(
+            checked = s.liveText,
+            onCheckedChange = { c -> vm.core.settings.update { copy(liveText = c) } },
+            modifier = Modifier.testTag("live-text-switch"),
+        )
+    }
+    models.filter { it.kind == ModelKind.LIVE }.forEach { m ->
+        ModelCard(
+            m = m,
+            installed = m.id in installed,
+            selected = m.id in installed,
+            progress = downloads[m.id],
+            onDownload = { mm.download(m)?.let { vm.message(it) } },
+            onCancel = { mm.cancelDownload(m) },
+            onUse = {},
+            onDelete = { mm.delete(m) },
+            onDismissError = { mm.clearFailure(m) },
+        )
+    }
+    HorizontalDivider()
     Text("After you record", style = MaterialTheme.typography.titleMedium)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

@@ -2,7 +2,7 @@ package com.emilioeh.voicenotes.models
 
 import org.json.JSONObject
 
-enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice"), SEARCH("search") }
+enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice"), SEARCH("search"), LIVE("live") }
 
 /** Which engine runs a speech model. */
 enum class SpeechEngine(val label: String) {
@@ -75,6 +75,8 @@ object ModelCatalog {
     const val LINKS_JUDGE_ID = "qwen3-4b-2507"
     /** The model that writes how a link's two ideas connect. */
     const val LINKS_WRITER_ID = "gemma4-e4b"
+    /** The streaming speech model that shows words while recording (NVIDIA Nemotron Speech Streaming, 560 ms). */
+    const val LIVE_ID = "nemotron-streaming-560ms"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
@@ -120,6 +122,18 @@ object ModelCatalog {
             "whisper-tiny-q5", ModelKind.WHISPER, "Whisper Tiny",
             "Tiny test model. Download this first to check the app works.",
             WHISPER_REPO, "ggml-tiny-q5_1.bin", 32_152_673,
+        ),
+
+        // Live text: shows the words while recording. The transcript itself still comes from the
+        // speech model above, run on each stretch as it's recorded.
+        ModelInfo(
+            LIVE_ID, ModelKind.LIVE, "Live text while recording",
+            "Shows your words on screen as you talk. NVIDIA's Nemotron streaming model, English only. The finished transcript still comes from Parakeet.",
+            "csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25", "encoder.int8.onnx",
+            652_916_849L + 7_257_753L + 1_735_862L + 8_952L,
+            recommended = true,
+            extraFiles = listOf("decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
+            subdir = "nemotron-streaming-560ms",
         ),
 
         ModelInfo(

@@ -273,6 +273,28 @@ class RecordingStore(context: Context) {
     // ---- speakers ----
 
     /** Names the user gave the speakers of a recording, by speaker number. */
+    /** Words worth a second look (the live draft heard them differently), when the recording had live text. */
+    fun unsureWords(id: String): List<LiveWords.Unsure> =
+        File(dir(id), "unsure.json").takeIf { it.exists() }?.let { LiveWords.fromJson(it.readText()) } ?: emptyList()
+
+    /** Short notes typed while recording, by the moment they were typed (ms from the start). */
+    fun momentNotes(id: String): Map<Long, String> {
+        val f = File(dir(id), "moment-notes.json")
+        if (!f.exists()) return emptyMap()
+        return runCatching {
+            val o = JSONObject(f.readText())
+            o.keys().asSequence().mapNotNull { k -> k.toLongOrNull()?.let { it to o.getString(k) } }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveMomentNotes(id: String, notes: Map<Long, String>) {
+        if (notes.isEmpty()) return
+        val o = JSONObject()
+        notes.forEach { (at, text) -> o.put(at.toString(), text) }
+        File(dir(id), "moment-notes.json").writeText(o.toString())
+        _version.value = _version.value + 1
+    }
+
     fun speakerNames(id: String): Map<Int, String> {
         val f = File(dir(id), "speakers.json")
         if (!f.exists()) return emptyMap()

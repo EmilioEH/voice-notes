@@ -282,7 +282,7 @@ object NotesFormat {
      */
     fun unclaimedPromises(lines: List<Line>, found: List<Todo>, max: Int = 4): List<Line> {
         val cited = found.mapNotNull { lineFor(it, lines)?.n }.toSet()
-        return lines.filter { it.n !in cited && PROMISE.containsMatchIn(it.text) }.take(max)
+        return lines.filter { it.n !in cited && (PROMISE.containsMatchIn(it.text) || LiveTags.soundsLikePlan(it.text)) }.take(max)
     }
 
     /** The line a to-do points at, or the line whose words match it best when it points nowhere. */

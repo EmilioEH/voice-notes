@@ -1,0 +1,7 @@
+        const std::string name = std::string("voice.") + voice;
+        std::vector<float> table(mtmd_gen_audio_read_tensor(mctx, name.c_str(), nullptr, 0));
+        if (table.size() < n_voice_row || table.size() % n_voice_row != 0 ||
+            mtmd_gen_audio_read_tensor(mctx, name.c_str(), table.data(), table.size()) != table.size()) {
+            LOG_ERR("mtmd_helper_gen_audio: unknown voice \"%s\"\n", voice);
+            return 1;
+        }

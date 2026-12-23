@@ -353,7 +353,7 @@ private const val PREF_FOCUS = "focus_mode"
 
 /** A burst of color from the target button: a filled circle and rings that run out and fade. */
 @Composable
-private fun FocusWave(t: Float, from: Offset, entering: Boolean, color: Color) {
+internal fun FocusWave(t: Float, from: Offset, entering: Boolean, color: Color) {
     if (t >= 1f) return
     Canvas(Modifier.fillMaxSize()) {
         val far = listOf(Offset.Zero, Offset(size.width, 0f), Offset(0f, size.height), Offset(size.width, size.height))
@@ -411,7 +411,7 @@ private fun Header(listener: Listener, s: ListenState, f: Float, compact: Boolea
     }
 }
 
-private fun lerpDp(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
+internal fun lerpDp(a: Dp, b: Dp, t: Float): Dp = a + (b - a) * t
 
 /** Where the eye should land in a word: a little left of the middle, the way speed readers mark it. */
 internal fun focusLetter(word: String): Int = when (word.length) {
@@ -427,7 +427,7 @@ internal fun focusLetter(word: String): Int = when (word.length) {
  * and always sits at the same place, with a small tick above and below it, so the eye never moves.
  */
 @Composable
-private fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, focusColor: Color, tick: Dp, modifier: Modifier = Modifier) {
+internal fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, focusColor: Color, tick: Dp, modifier: Modifier = Modifier) {
     val i = focusLetter(word).coerceAtMost((word.length - 1).coerceAtLeast(0))
     val left = if (word.isEmpty()) "" else word.substring(0, i)
     val mid = if (word.isEmpty()) "" else word.substring(i, i + 1)
@@ -451,12 +451,19 @@ private fun PacerWord(word: String, style: androidx.compose.ui.text.TextStyle, f
 /** Dots that stretch into bars with the voice, colored along the look's speaker colors. */
 @Composable
 private fun DotsVoice(s: ListenState, modifier: Modifier) {
+    val state by rememberUpdatedState(s)
+    DotsVoice({ if (state.playing && !state.waiting) state.level else 0f }, modifier)
+}
+
+/** The same dots for any sound: [level] is read every 70 ms (0 is silence, 1 is loud). */
+@Composable
+internal fun DotsVoice(level: () -> Float, modifier: Modifier) {
     val look = LocalLook.current
     val dots = remember { mutableStateListOf<Float>().apply { repeat(DOTS) { add(0f) } } }
-    val state by rememberUpdatedState(s)
+    val read by rememberUpdatedState(level)
     LaunchedEffect(Unit) {
         while (true) {
-            val v = if (state.playing && !state.waiting) state.level else 0f
+            val v = read()
             dots.removeAt(0)
             dots.add(v)
             delay(70)
@@ -767,7 +774,7 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
 private const val READ_LINE_SCALE = 1.08f
 
 /** The box each line of [start, end) takes up in the text, for drawing a highlight behind it. */
-private fun lineRects(l: TextLayoutResult, start: Int, end: Int): List<Rect> {
+internal fun lineRects(l: TextLayoutResult, start: Int, end: Int): List<Rect> {
     val len = l.layoutInput.text.length
     if (end <= start || start >= len) return emptyList()
     val e = end.coerceAtMost(len)
@@ -885,7 +892,7 @@ private fun Controls(
 }
 
 /** 1:05:09 or 5:41. */
-private fun clock(sec: Float): String {
+internal fun clock(sec: Float): String {
     val t = sec.roundToInt().coerceAtLeast(0)
     val h = t / 3600
     val m = t % 3600 / 60
@@ -936,7 +943,7 @@ private fun ProgressBar(fraction: Float, thick: Dp, onSeek: (Float) -> Unit) {
  * and a ring breathes out from its middle.
  */
 @Composable
-private fun FocusButton(on: Boolean, f: Float, size: Dp, onClick: () -> Unit, onCenter: (Offset) -> Unit) {
+internal fun FocusButton(on: Boolean, f: Float, size: Dp, onClick: () -> Unit, onCenter: (Offset) -> Unit) {
     val look = LocalLook.current
     val source = remember { MutableInteractionSource() }
     val accent = look.speakers.first()
@@ -1010,7 +1017,7 @@ private fun SpeedButton(speed: Float, size: Dp, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RoundButton(icon: Int, label: String, size: Dp, bg: Color, fg: Color, enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun RoundButton(icon: Int, label: String, size: Dp, bg: Color, fg: Color, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
@@ -1026,7 +1033,7 @@ private fun RoundButton(icon: Int, label: String, size: Dp, bg: Color, fg: Color
 }
 
 @Composable
-private fun SmallRound(icon: Int, label: String, size: Dp, enabled: Boolean, tag: String, onClick: () -> Unit) {
+internal fun SmallRound(icon: Int, label: String, size: Dp, enabled: Boolean, tag: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box {
         Surface(
@@ -1043,7 +1050,7 @@ private fun SmallRound(icon: Int, label: String, size: Dp, enabled: Boolean, tag
 
 /** A button with a short word under it, shown in the player and hidden in focus mode. */
 @Composable
-private fun Labeled(label: String, show: Boolean, content: @Composable () -> Unit) {
+internal fun Labeled(label: String, show: Boolean, content: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         content()
         AnimatedVisibility(show, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {

@@ -73,25 +73,37 @@ class SherpaEngine {
                 val from = cuts[i]
                 val to = cuts[i + 1]
                 val samples = readFloats(raf, from, (to - from).toInt())
-                AudioLevel.even(samples)
-                val stream = rec.createStream()
-                try {
-                    stream.acceptWaveform(samples, RATE)
-                    rec.decode(stream)
-                    val result = rec.getResult(stream)
-                    val offsetMs = from * 1000 / RATE
-                    val endMs = to * 1000 / RATE
-                    for (s in toSegments(result, offsetMs, endMs)) {
-                        segments += s
-                        segmentCb(s)
-                    }
-                } finally {
-                    stream.release()
+                for (s in decodePiece(samples, from, to).segments) {
+                    segments += s
+                    segmentCb(s)
                 }
                 progressCb(((i + 1) * 100L / (cuts.size - 1)).toInt())
             }
         }
         return if (aborted) null else segments
+    }
+
+    /** What one piece of audio came to: its sentences, and each word with the time it starts. */
+    data class Piece(val segments: List<Segment>, val words: List<Pair<Long, String>>)
+
+    /**
+     * Transcribes one piece, the audio from sample [from] to [to] of the recording ([samples] holds
+     * just that stretch, untouched; it's evened out here, as the whole-file pass does).
+     */
+    fun decodePiece(samples: FloatArray, from: Long, to: Long): Piece {
+        val rec = recognizer ?: error("No speech model loaded")
+        AudioLevel.even(samples)
+        val stream = rec.createStream()
+        try {
+            stream.acceptWaveform(samples, RATE)
+            rec.decode(stream)
+            val result = rec.getResult(stream)
+            val offsetMs = from * 1000 / RATE
+            val endMs = to * 1000 / RATE
+            return Piece(toSegments(result, offsetMs, endMs), toWords(result, offsetMs))
+        } finally {
+            stream.release()
+        }
     }
 
     fun abort() {
@@ -109,7 +121,7 @@ class SherpaEngine {
 
     /** Sample positions where the audio is cut, including 0 and the end. */
     private fun chunkBounds(raf: RandomAccessFile, total: Long): List<Long> {
-        val frame = RATE / 10 // 100 ms
+        val frame = PieceCuts.FRAME
         val frames = ((total + frame - 1) / frame).toInt()
         val energy = FloatArray(frames)
         raf.seek(0)
@@ -132,18 +144,7 @@ class SherpaEngine {
         }
         if (inFrame > 0 && f < frames) energy[f] = sqrt(acc / inFrame).toFloat()
 
-        val cuts = mutableListOf(0L)
-        var pos = 0L
-        while (total - pos > MAX_CHUNK) {
-            val lo = ((pos + MIN_CHUNK) / frame).toInt()
-            val hi = ((pos + MAX_CHUNK) / frame).toInt().coerceAtMost(frames - 1)
-            var best = lo
-            for (k in lo..hi) if (energy[k] < energy[best]) best = k
-            pos = best.toLong() * frame + frame / 2
-            cuts += pos
-        }
-        cuts += total
-        return cuts
+        return PieceCuts.all(energy, total)
     }
 
     private fun readFloats(raf: RandomAccessFile, from: Long, count: Int): FloatArray {
@@ -153,6 +154,27 @@ class SherpaEngine {
         val out = FloatArray(count)
         ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(out)
         return out
+    }
+
+    /** Each word of a piece's result with the time it starts (tokens that begin with a space start a word). */
+    private fun toWords(r: OfflineRecognizerResult, offsetMs: Long): List<Pair<Long, String>> {
+        val tokens = r.tokens
+        val times = r.timestamps
+        if (tokens.isEmpty() || times.size != tokens.size) {
+            return r.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.map { offsetMs to it }
+        }
+        val out = ArrayList<Pair<Long, String>>()
+        val sb = StringBuilder()
+        var at = offsetMs
+        for (i in tokens.indices) {
+            val t = tokens[i]
+            val starts = t.startsWith("▁") || t.startsWith(" ")
+            if (starts && sb.isNotEmpty()) { out += at to sb.toString(); sb.clear() }
+            if (sb.isEmpty()) at = offsetMs + (times[i] * 1000).toLong()
+            sb.append(t.replace("▁", "").trim())
+        }
+        if (sb.isNotEmpty()) out += at to sb.toString()
+        return out.filter { it.second.isNotBlank() }
     }
 
     /** Splits a piece's result into sentences using the token times. */
@@ -187,7 +209,5 @@ class SherpaEngine {
 
     private companion object {
         const val RATE = 16000
-        const val MIN_CHUNK = 20L * RATE
-        const val MAX_CHUNK = 30L * RATE
     }
 }

@@ -38,11 +38,32 @@ class SpeakerDiarizer {
         if (raw.isEmpty()) return Output(emptyList(), emptyMap())
         val talk = HashMap<Int, Long>()
         raw.forEach { (a, b, k) -> talk[k] = (talk[k] ?: 0L) + (b - a) }
-        val voices = voicesFor(dir, samples, raw, threads)
+        val voices = voicesFor(dir, { from, count -> samples.copyOfRange(from, from + count) }, samples.size, raw, threads)
         onProgress(0.97f)
+        return tidied(raw, talk, voices, speakers).also { onProgress(1f) }
+    }
+
+    /**
+     * The end of the pass that ran while recording: the model's probabilities are already worked
+     * out, so only the voice check is left. Reads just the audio the voiceprints need from [pcmPath]
+     * (the recording as float32, before evening out), boosted by [gain] as the live pass heard it,
+     * so a long recording never has to fit in memory.
+     */
+    fun finishLive(dir: File, pcmPath: String, gain: Float, probs: FloatArray, frames: Int, speakers: Int, threads: Int): Output {
+        val raw = Nemotron.turns(probs, frames)
+        if (raw.isEmpty()) return Output(emptyList(), emptyMap())
+        val talk = HashMap<Int, Long>()
+        raw.forEach { (a, b, k) -> talk[k] = (talk[k] ?: 0L) + (b - a) }
+        val total = (File(pcmPath).length() / 4).toInt()
+        val voices = RandomAccessFile(pcmPath, "r").use { raf ->
+            voicesFor(dir, { from, count -> readFloats(raf, from, count, gain) }, total, raw, threads)
+        }
+        return tidied(raw, talk, voices, speakers)
+    }
+
+    private fun tidied(raw: List<Triple<Long, Long, Int>>, talk: Map<Int, Long>, voices: Map<Int, FloatArray>, speakers: Int): Output {
         val tidy = SpeakerTidy.tidy(talk, voices, speakers)
         val turns = raw.map { (a, b, k) -> Triple(a, b, tidy.mapping[k] ?: k) }
-        onProgress(1f)
         return Output(joinTouching(turns), tidy.voices)
     }
 
@@ -86,7 +107,7 @@ class SpeakerDiarizer {
          * One voiceprint per speaker, from up to a minute of the times only they were talking
          * (longest stretches first). Speakers with under a second of such audio get none.
          */
-        fun voicesFor(dir: File, samples: FloatArray, turns: List<Triple<Long, Long, Int>>, threads: Int): Map<Int, FloatArray> {
+        fun voicesFor(dir: File, read: (Int, Int) -> FloatArray, size: Int, turns: List<Triple<Long, Long, Int>>, threads: Int): Map<Int, FloatArray> {
             val model = File(dir, VOICE_MODEL)
             if (!model.exists()) return emptyMap()
             val ex = SpeakerEmbeddingExtractor(null, SpeakerEmbeddingExtractorConfig(model = model.absolutePath, numThreads = threads))
@@ -99,10 +120,10 @@ class SpeakerDiarizer {
                     for ((a, b) in clear) {
                         if (total >= VOICE_MS) break
                         val len = minOf(b - a, VOICE_MS - total)
-                        val from = (a * 16).toInt().coerceIn(0, samples.size)
-                        val to = ((a + len) * 16).toInt().coerceIn(from, samples.size)
+                        val from = (a * 16).toInt().coerceIn(0, size)
+                        val to = ((a + len) * 16).toInt().coerceIn(from, size)
                         if (to - from < 16 * 300) continue
-                        pieces += samples.copyOfRange(from, to)
+                        pieces += read(from, to - from)
                         total += len
                     }
                     if (total < 1_000L) continue
@@ -119,6 +140,17 @@ class SpeakerDiarizer {
             } finally {
                 ex.release()
             }
+        }
+
+        /** [count] float32 samples from sample [from] of a PCM file, times [gain]. */
+        fun readFloats(raf: RandomAccessFile, from: Int, count: Int, gain: Float = 1f): FloatArray {
+            val bytes = ByteArray(count * 4)
+            raf.seek(from.toLong() * 4)
+            raf.readFully(bytes)
+            val out = FloatArray(count)
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(out)
+            if (gain > 1.01f) for (i in out.indices) out[i] *= gain
+            return out
         }
 
         /** Stretches of [k]'s turns when no one else is talking. */
