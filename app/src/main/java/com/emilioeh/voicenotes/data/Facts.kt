@@ -41,8 +41,10 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         /** Passed the on-phone gate that it's a general fact, so it may be looked up online. */
         val general: Boolean = false,
     ) {
-        /** Shown as a flag: the notes say something the recording doesn't, or a source says otherwise. */
-        val flagged: Boolean get() = !backed || verdict == FactCheck.Verdict.CONTRADICTED
+        /** A recording's notes state a clear fact that what was said doesn't back up. */
+        val mismatch: Boolean get() = !backed && general && source.startsWith("rec:")
+        /** Shown as a flag: a source says otherwise, or the notes state a fact the recording doesn't back. */
+        val flagged: Boolean get() = mismatch || verdict == FactCheck.Verdict.CONTRADICTED
     }
 
     /** Two claims from different items that can't both be true. */
@@ -53,11 +55,17 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     private val _flagged = MutableStateFlow<List<Claim>>(emptyList())
     val flagged: StateFlow<List<Claim>> = _flagged.asStateFlow()
 
+    /** Every claim looked up online, with what its source said, newest checks first. */
+    private val _checked = MutableStateFlow<List<Claim>>(emptyList())
+    val checked: StateFlow<List<Claim>> = _checked.asStateFlow()
+
     private val _clashes = MutableStateFlow<List<Clash>>(emptyList())
     val clashes: StateFlow<List<Clash>> = _clashes.asStateFlow()
 
     /** Claims checked so far and how many held up, for the Links tab's line. */
-    data class Counts(val claims: Int, val checked: Int, val supported: Int, val pending: Int = 0)
+    data class Counts(val claims: Int, val checked: Int, val supported: Int, val pending: Int = 0, val contradicted: Int = 0) {
+        val unclear: Int get() = checked - supported - contradicted
+    }
     private val _counts = MutableStateFlow(Counts(0, 0, 0))
     val counts: StateFlow<Counts> = _counts.asStateFlow()
 
@@ -71,8 +79,11 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             if (keys != null && key !in keys) { f.delete(); null } else read(key)?.claims
         }.flatten()
         _flagged.value = all.filter { it.flagged }
-        _counts.value = Counts(all.size, all.count { it.verdict != null }, all.count { it.verdict == FactCheck.Verdict.SUPPORTED },
-            all.count { it.backed && it.verdict == null })
+        _checked.value = all.filter { it.verdict != null }.sortedByDescending { it.checkedAt }
+        _counts.value = Counts(
+            all.size, all.count { it.verdict != null }, all.count { it.verdict == FactCheck.Verdict.SUPPORTED },
+            all.count { it.general && it.verdict == null }, all.count { it.verdict == FactCheck.Verdict.CONTRADICTED },
+        )
         _clashes.value = readClashes().filter { c -> keys == null || (c.a.source in keys && c.b.source in keys) }
     }
 
@@ -139,7 +150,8 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     /** Claims that still need their online look-up, at most [most], oldest items first. */
     fun toLookUp(keys: Collection<String>, most: Int = MAX_LOOKUPS): List<Claim> =
         keys.flatMap { k -> read(k)?.claims.orEmpty() }
-            .filter { it.backed && it.general && it.verdict == null }
+            // A general fact goes online even when the recording doesn't say it word for word.
+            .filter { it.general && it.verdict == null }
             .take(most)
 
     /** Looks each claim up; what came back waits in memory for [verify]. Offline, it finds nothing and tries next time. */

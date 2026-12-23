@@ -51,4 +51,18 @@ class FactCheckTest {
         assertEquals("how long caffeine stays in the body", FactCheck.parseClash("clash | how long caffeine stays in the body"))
         assertNull(FactCheck.parseClash("agree | caffeine"))
     }
+
+    @Test fun countsAndFlags() {
+        val c = Facts.Counts(claims = 34, checked = 14, supported = 2, pending = 0, contradicted = 1)
+        assertEquals(11, c.unclear)
+        assertEquals(
+            "Fact check: 34 claims. 14 looked up online: 2 confirmed, 1 disagrees, 11 couldn't confirm.",
+            com.emilioeh.voicenotes.ui.factsText(c, 0),
+        )
+        val fact = Facts.Claim("rec:x", "Sound travels faster in water than in air.", "q", FactCheck.Kind.GENERAL, backed = false, general = true)
+        assertTrue(fact.mismatch && fact.flagged)
+        val loose = fact.copy(general = false)
+        assertFalse(loose.mismatch || loose.flagged)
+        assertFalse(fact.copy(source = "read:y").mismatch)
+    }
 }

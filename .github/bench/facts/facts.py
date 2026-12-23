@@ -385,7 +385,9 @@ def main():
         for i, (t, q, kind, topic) in enumerate(claims):
             if i not in backed:
                 md.append(f"- ⚠️ not backed by the passage: {t}")
-                continue
+                # A reading's unbacked claim is a misreading; a recording's general fact still goes online.
+                if not it["id"].startswith("rec:"):
+                    continue
             if i not in general or not shareable(t):
                 md.append(f"- 🏠 kept on the phone (not a general fact): {t}")
                 continue
