@@ -65,7 +65,10 @@ object FactSources {
         if (topic.isNotBlank()) search(topic).take(1).forEach { titles += it.first }
         search(keywords(claim)).forEach { titles += it.first }
         search(keywords(claim, 3)).forEach { titles += it.first }
-        return titles.take(2).mapNotNull { title ->
+        // The claim's first word alone often is the article's name (a drug, a food, a place).
+        if (topic.isBlank()) search(keywords(claim, 1)).take(1).forEach { titles += it.first }
+        val picked = (titles.take(2) + titles.filter { t -> Links.squash(t) == keywords(claim, 1) }).distinct().take(3)
+        return picked.mapNotNull { title ->
             val text = runCatching { article(title) }.getOrNull() ?: return@mapNotNull null
             val best = bestSentences(text, "$claim $topic")
             if (best.isBlank()) null

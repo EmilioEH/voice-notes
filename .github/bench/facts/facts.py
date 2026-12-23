@@ -222,8 +222,13 @@ def wikipedia(claim, topic=""):
         for t, _ in wiki_search(q):
             if t not in titles:
                 titles.append(t)
+    if not topic:
+        for t, _ in wiki_search(keywords(claim, 1))[:1]:
+            if t not in titles:
+                titles.append(t)
+    picked = list(dict.fromkeys(titles[:2] + [t for t in titles if squash(t) == keywords(claim, 1)]))[:3]
     out = []
-    for t in titles[:2]:
+    for t in picked:
         try:
             best = best_sentences(article(t), claim + " " + topic)
         except Exception as e:
