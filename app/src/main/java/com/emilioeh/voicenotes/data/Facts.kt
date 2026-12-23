@@ -275,7 +275,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         /** Online look-ups in one run, so a first run doesn't send hundreds of searches at once. */
         const val MAX_LOOKUPS = 40
         /** How alike two claims must be (on the meaning model's scale) to be checked for a clash. */
-        const val CLASH_MIN = 0.55f
+        const val CLASH_MIN = 0.82f
         const val MAX_CLASH_CHECKS = 20
     }
 }

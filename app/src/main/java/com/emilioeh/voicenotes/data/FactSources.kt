@@ -8,7 +8,8 @@ import java.net.URLEncoder
 /**
  * Looks a claim up online for the fact checker. Only the claim's own words are sent, as a search: never a
  * recording, a transcript, a title or anything about the person. General claims go to Wikipedia, claims about
- * studies to Semantic Scholar (with Wikipedia as a second look).
+ * studies to Semantic Scholar, or PubMed when Semantic Scholar is busy (with Wikipedia as a second look). From each
+ * article only the few sentences that share the most words with the claim are kept.
  */
 object FactSources {
     private const val AGENT = "VoxMotif/0.1 (Android app; fact check)"
@@ -30,7 +31,10 @@ object FactSources {
     /** What the sources say about [claim]; empty when nothing was found or the phone is offline. */
     fun lookUp(claim: String, kind: FactCheck.Kind): List<FactCheck.Evidence> {
         val out = ArrayList<FactCheck.Evidence>()
-        if (kind == FactCheck.Kind.STUDY) out += runCatching { scholar(claim) }.getOrDefault(emptyList())
+        if (kind == FactCheck.Kind.STUDY) {
+            out += runCatching { scholar(claim) }.getOrDefault(emptyList())
+            if (out.isEmpty()) out += runCatching { pubmed(claim) }.getOrDefault(emptyList())
+        }
         out += runCatching { wikipedia(claim) }.getOrDefault(emptyList())
         return out.take(4)
     }
@@ -55,22 +59,37 @@ object FactSources {
         .replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">").replace(Regex("\\s+"), " ").trim()
 
     fun wikipedia(claim: String): List<FactCheck.Evidence> {
-        var q = keywords(claim)
-        var hits = search(q)
-        if (hits.isEmpty()) { q = keywords(claim, 4); hits = search(q) }
-        if (hits.isEmpty()) return emptyList()
-        val top = hits.take(2)
-        val intros = HashMap<String, String>()
-        runCatching {
-            val o = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exintro=1&exchars=900&format=json&utf8=1&titles=" +
-                enc(top.joinToString("|") { it.first })))
-            val pages = o.getJSONObject("query").getJSONObject("pages")
-            for (k in pages.keys()) pages.getJSONObject(k).let { p -> intros[p.optString("title")] = p.optString("extract") }
+        // A full search, then a shorter one, so a claim worded unlike the article still finds it.
+        val titles = LinkedHashSet<String>()
+        search(keywords(claim)).forEach { titles += it.first }
+        search(keywords(claim, 3)).forEach { titles += it.first }
+        return titles.take(2).mapNotNull { title ->
+            val text = runCatching { article(title) }.getOrNull() ?: return@mapNotNull null
+            val best = bestSentences(text, claim)
+            if (best.isBlank()) null
+            else FactCheck.Evidence("Wikipedia: $title", "https://en.wikipedia.org/wiki/" + enc(title.replace(' ', '_')).replace("+", "%20"), best)
         }
-        return top.map { (title, snippet) ->
-            val text = (plain(snippet) + " … " + (intros[title] ?: "")).trim()
-            FactCheck.Evidence("Wikipedia: $title", "https://en.wikipedia.org/wiki/" + enc(title.replace(' ', '_')).replace("+", "%20"), text)
-        }
+    }
+
+    /** An article's plain text (its first part when it's very long). */
+    private fun article(title: String): String {
+        val o = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&utf8=1&titles=" + enc(title)))
+        val pages = o.getJSONObject("query").getJSONObject("pages")
+        val k = pages.keys().asSequence().firstOrNull() ?: return ""
+        return pages.getJSONObject(k).optString("extract").take(120_000)
+    }
+
+    /** The [most] sentences of [text] that share the most words with [claim], in their order in the text. */
+    fun bestSentences(text: String, claim: String, most: Int = 4): String {
+        val words = keywords(claim, 12).split(' ').filter { it.isNotBlank() }.toSet()
+        if (words.isEmpty()) return ""
+        val sentences = text.replace(Regex("\\s+"), " ").split(Regex("(?<=[.!?])\\s+(?=[A-Z0-9])"))
+        val scored = sentences.mapIndexed { i, s ->
+            val got = Links.squash(s).split(' ').toSet()
+            Triple(i, s, words.count { it in got })
+        }.filter { it.third > 0 && it.second.length in 20..600 }
+        val top = scored.sortedByDescending { it.third }.take(most).sortedBy { it.first }
+        return top.joinToString(" … ") { it.second.trim() }
     }
 
     private fun search(q: String): List<Pair<String, String>> {
@@ -78,6 +97,21 @@ object FactSources {
         val o = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&srprop=snippet&format=json&utf8=1&srsearch=" + enc(q)))
         val arr = o.getJSONObject("query").getJSONArray("search")
         return (0 until arr.length()).map { i -> arr.getJSONObject(i).let { it.optString("title") to it.optString("snippet") } }
+    }
+
+    fun pubmed(claim: String): List<FactCheck.Evidence> {
+        val ids = JSONObject(get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=3&term=" + enc(keywords(claim, 6))))
+            .getJSONObject("esearchresult").getJSONArray("idlist")
+        if (ids.length() == 0) return emptyList()
+        val idList = (0 until ids.length()).joinToString(",") { ids.getString(it) }
+        val xml = get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&retmode=xml&id=$idList")
+        return Regex("<PubmedArticle>(.*?)</PubmedArticle>", RegexOption.DOT_MATCHES_ALL).findAll(xml).mapNotNull { m ->
+            val a = m.groupValues[1]
+            val title = Regex("<ArticleTitle[^>]*>(.*?)</ArticleTitle>", RegexOption.DOT_MATCHES_ALL).find(a)?.groupValues?.get(1)?.let(::plain) ?: return@mapNotNull null
+            val abs = Regex("<AbstractText[^>]*>(.*?)</AbstractText>", RegexOption.DOT_MATCHES_ALL).findAll(a).joinToString(" ") { plain(it.groupValues[1]) }
+            val pmid = Regex("<PMID[^>]*>(\\d+)</PMID>").find(a)?.groupValues?.get(1)
+            if (abs.isBlank()) null else FactCheck.Evidence("Study: $title", pmid?.let { "https://pubmed.ncbi.nlm.nih.gov/$it/" }.orEmpty(), abs)
+        }.toList()
     }
 
     fun scholar(claim: String): List<FactCheck.Evidence> {

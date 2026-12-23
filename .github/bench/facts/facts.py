@@ -52,6 +52,8 @@ def claims_prompt(passage, most=3):
             "science, health, history, numbers, how things work, what a study found.\n"
             "Leave out: anything about the speaker, the writer or people they know; opinions, plans, feelings, "
             "advice, and events in someone's life; anything that happens in a story.\n"
+            "A claim must be true or false about the world in general, not about one character, one person, one "
+            "place or one event in the passage.\n"
             "Write each claim so it stands alone in plain words, with no names of private people and no "
             '"I", "we", "you", "my" or "our".\n'
             'After it, give the exact words from the passage that state it, then "study" if the claim is about '
@@ -163,22 +165,62 @@ def wiki_search(q):
     return [(h["title"], h.get("snippet", "")) for h in o["query"]["search"]]
 
 
+def best_sentences(text, claim, most=4):
+    words = set(keywords(claim, 12).split())
+    if not words:
+        return ""
+    sents = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", re.sub(r"\s+", " ", text))
+    scored = [(i, x, sum(1 for w in words if w in set(squash(x).split()))) for i, x in enumerate(sents)]
+    scored = [t for t in scored if t[2] > 0 and 20 <= len(t[1]) <= 600]
+    top = sorted(sorted(scored, key=lambda t: -t[2])[:most], key=lambda t: t[0])
+    return " … ".join(t[1].strip() for t in top)
+
+
+def article(title):
+    o = get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&utf8=1&titles=" + urllib.parse.quote(title))
+    for p in o["query"]["pages"].values():
+        return p.get("extract", "")[:120000]
+    return ""
+
+
 def wikipedia(claim):
-    hits = wiki_search(keywords(claim))
-    if not hits:
-        hits = wiki_search(keywords(claim, 4))
-    if not hits:
-        return []
-    top = hits[:2]
-    intros = {}
+    titles = []
+    for q in (keywords(claim), keywords(claim, 3)):
+        for t, _ in wiki_search(q):
+            if t not in titles:
+                titles.append(t)
+    out = []
+    for t in titles[:2]:
+        try:
+            best = best_sentences(article(t), claim)
+        except Exception as e:
+            print("article failed", e, file=sys.stderr)
+            continue
+        if best:
+            out.append(("Wikipedia: " + t, best))
+    return out
+
+
+def pubmed(claim):
+    q = keywords(claim, 6)
+    SENT.append("PubMed search: " + q)
     try:
-        o = get("https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exintro=1&exchars=900&format=json&utf8=1&titles="
-                + urllib.parse.quote("|".join(t for t, _ in top)))
-        for p in o["query"]["pages"].values():
-            intros[p.get("title")] = p.get("extract", "")
+        ids = get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=3&term=" + urllib.parse.quote(q))["esearchresult"]["idlist"]
+        if not ids:
+            return []
+        req = urllib.request.Request("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&retmode=xml&id=" + ",".join(ids), headers={"User-Agent": AGENT})
+        with urllib.request.urlopen(req, timeout=12) as r:
+            xml = r.read().decode("utf-8", "replace")
     except Exception as e:
-        print("extracts failed", e, file=sys.stderr)
-    return [("Wikipedia: " + t, (plain(s) + " … " + intros.get(t, "")).strip()) for t, s in top]
+        print("pubmed failed", e, file=sys.stderr)
+        return []
+    out = []
+    for a in re.findall(r"<PubmedArticle>(.*?)</PubmedArticle>", xml, re.S):
+        t = re.search(r"<ArticleTitle[^>]*>(.*?)</ArticleTitle>", a, re.S)
+        ab = " ".join(plain(x) for x in re.findall(r"<AbstractText[^>]*>(.*?)</AbstractText>", a, re.S))
+        if t and ab:
+            out.append(("Study: " + plain(t.group(1)), ab))
+    return out
 
 
 def scholar(claim):
@@ -196,6 +238,8 @@ def look_up(claim, kind):
     out = []
     if kind == "study":
         out += scholar(claim)
+        if not out:
+            out += pubmed(claim)
     try:
         out += wikipedia(claim)
     except Exception as e:
@@ -214,7 +258,8 @@ def verify_prompt(claim, ev):
     s += ("\nDo the sources support the claim, contradict it, or not settle it?\n"
           "supported: a source clearly says the same thing.\n"
           "contradicted: a source clearly says something that can't be true at the same time as the claim.\n"
-          "unclear: the sources are about something else, or don't say enough.\n\n"
+          "unclear: the sources are about something else, or don't say enough.\n"
+          "Only use a source that is about the same thing as the claim, not just one that shares some words.\n\n"
           "Answer in one line: the verdict, a bar, the number of the source you used (0 if none), a bar, and "
           "what that source says, in plain words, at most 25 words. For example:\n"
           "contradicted | 2 | The wall is too narrow to see from the Moon without a telescope.")
@@ -254,7 +299,7 @@ def parse_clash(reply):
     return None
 
 
-CLASH_MIN = 0.55
+CLASH_MIN = 0.82
 
 
 def main():
