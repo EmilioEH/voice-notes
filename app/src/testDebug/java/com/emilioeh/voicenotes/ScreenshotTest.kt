@@ -78,6 +78,20 @@ private fun seedMeeting(app: VoiceNotesApp): Recording {
 }
 
 /**
+ * The view-model factory keeps the first test's app forever (a static field), so later tests read
+ * that app's empty store. Forget it before each test so every screen reads the app the test seeded.
+ */
+internal fun forgetOldApp() {
+    val cls = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java
+    for (f in cls.declaredFields) {
+        if (java.lang.reflect.Modifier.isStatic(f.modifiers) && f.type == cls) {
+            f.isAccessible = true
+            f.set(null, null)
+        }
+    }
+}
+
+/**
  * Fast checks that run on the build server in a few minutes, without an emulator: they draw the
  * main screens so a broken layout shows up on every push. The clock is held still, so endless
  * animations can't keep the test busy. The full emulator run (androidTest/e2e) still runs once
@@ -95,6 +109,7 @@ class ScreenshotTest {
     @Before fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
         compose.mainClock.autoAdvance = false
+        forgetOldApp()
     }
 
     private fun screen(name: String, intent: Intent? = null) {
@@ -164,22 +179,7 @@ class ScreenshotTest {
             }
             compose.mainClock.advanceTimeBy(1_000)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
-            if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isEmpty()) {
-                var seen = ""
-                it.onActivity { a ->
-                    val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
-                    seen = "same app ${vm.core === app}, same store ${vm.core.store === app.store}, " +
-                        "stack ${vm.stack.value}, vm loops ${com.emilioeh.voicenotes.data.NoteItems.loops(vm.core.store).size}, " +
-                        "vm recordings ${vm.core.store.recordings.value.size}; "
-                }
-                val st = app.store
-                val recs = st.recordings.value
-                throw AssertionError(
-                    seen + "to-dos list empty: ${recs.size} recordings " + recs.map { it.id.take(6) + ":" + it.title } +
-                        ", to-dos file: " + recs.map { st.output(it.id, OutputType.TODOS)?.length } +
-                        ", loops ${com.emilioeh.voicenotes.data.NoteItems.loops(st).size}, recorder ${com.emilioeh.voicenotes.work.RecordingService.state.value}",
-                )
-            }
+            compose.onNodeWithText("Next 7 days").assertExists()
             compose.onNodeWithTag("schedule").assertExists()
             compose.onNodeWithText("Send the beta build to the testers").assertExists()
         }
@@ -340,6 +340,7 @@ class RecorderScreenshotTest {
     @Before fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
         compose.mainClock.autoAdvance = false
+        forgetOldApp()
     }
 
     /**
