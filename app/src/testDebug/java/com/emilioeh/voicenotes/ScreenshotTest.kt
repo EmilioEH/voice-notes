@@ -159,15 +159,6 @@ class ScreenshotTest {
             // The list is worked out off the main thread, so step the paused clock until it shows.
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
-                if (i == 40) {
-                    // After the recorder pictures the first page can stay stale here (test setup only):
-                    // open the app again and the to-dos page with it.
-                    it.recreate()
-                    compose.mainClock.advanceTimeBy(1_000)
-                    if (compose.onAllNodesWithTag("switch-todos").fetchSemanticsNodes().isNotEmpty()) {
-                        compose.onNodeWithTag("switch-todos").performClick()
-                    }
-                }
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
@@ -316,6 +307,34 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun linksUnfoldedLight() = linksScreen("links-unfolded-light", linked = true)
     @Test @Config(qualifiers = "$COVER-notnight") fun linksModelsCoverLight() = linksScreen("links-models-cover-light", linked = false)
 
+    @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
+        val rec = seedMeeting(app)
+        screen(
+            "note-cover-light",
+            Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_RECORDING)
+                .putExtra(MainActivity.EXTRA_RECORDING_ID, rec.id),
+        )
+    }
+}
+
+/**
+ * The recorder pictures, in a class of their own: the recorder's endless animations left the next
+ * picture in the same class (the to-dos page) stale on the build server.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+@OptIn(ExperimentalRoborazziApi::class)
+class RecorderScreenshotTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val app get() = ApplicationProvider.getApplicationContext<VoiceNotesApp>()
+
+    @Before fun setUp() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
+        compose.mainClock.autoAdvance = false
+    }
+
     /**
      * The recorder with live text: made-up words and state put straight on screen (no mic, no
      * models). Finished lines with speakers, an underlined word, to-do and decision tags, a mark
@@ -377,15 +396,6 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recorderUnfoldedLight() = recorderScreen("recorder-unfolded-light")
     @Test @Config(qualifiers = "$UNFOLDED-night") fun recorderUnfoldedDark() = recorderScreen("recorder-unfolded-dark")
     @Test @Config(qualifiers = "$COVER-night") fun recorderFocusCoverDark() = recorderScreen("recorder-focus-cover-dark", focus = true)
-
-    @Test @Config(qualifiers = "$COVER-notnight") fun noteCoverLight() {
-        val rec = seedMeeting(app)
-        screen(
-            "note-cover-light",
-            Intent(app, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_RECORDING)
-                .putExtra(MainActivity.EXTRA_RECORDING_ID, rec.id),
-        )
-    }
 }
 
 /** The Record widget at 1x1 and 2x1, idle and recording, drawn the way the launcher would. */
