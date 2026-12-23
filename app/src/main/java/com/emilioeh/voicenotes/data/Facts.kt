@@ -38,6 +38,8 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         val atMs: Long = -1,
         /** The article name to look it up under, as the model gave it. */
         val topic: String = "",
+        /** Passed the on-phone gate that it's a general fact, so it may be looked up online. */
+        val general: Boolean = false,
     ) {
         /** Shown as a flag: the notes say something the recording doesn't, or a source says otherwise. */
         val flagged: Boolean get() = !backed || verdict == FactCheck.Verdict.CONTRADICTED
@@ -100,15 +102,22 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             val backedReply = ask.ask(FactCheck.BACKED_SYSTEM, FactCheck.backedPrompt(found, p.against), 10 * found.size + 8, 0.1f)
                 ?: throw Connections.Stopped()
             val backed = FactCheck.parseBacked(backedReply, found.size)
+            // The second gate: only what reads as a general fact may go online. Anything else stays on the phone.
+            val generalReply = ask.ask(FactCheck.GENERAL_SYSTEM, FactCheck.generalPrompt(found), 10 * found.size + 8, 0.1f)
+                ?: throw Connections.Stopped()
+            val general = FactCheck.parseBacked(generalReply, found.size)
             found.forEachIndexed { i, c ->
                 val was = old[Links.squash(c.text)]
                 // In a reading the words are the source's own, so a claim the passage doesn't back is our misreading:
                 // it's dropped. In a recording the claim comes from the notes, so an unbacked one is a real flag.
                 if (i !in backed && p.atMs < 0 && key.startsWith("read:")) return@forEachIndexed
+                // A reading's claim that isn't a general fact (a story's event, one person's life) isn't worth keeping.
+                // A recording's stays for check one, which never leaves the phone.
+                if (i !in general && key.startsWith("read:")) return@forEachIndexed
                 out += Claim(
                     key, c.text, c.quote, c.kind, backed = i in backed,
                     verdict = was?.verdict, sourceTitle = was?.sourceTitle.orEmpty(), sourceUrl = was?.sourceUrl.orEmpty(),
-                    says = was?.says.orEmpty(), checkedAt = was?.checkedAt ?: 0, block = p.firstBlock, atMs = p.atMs, topic = c.topic,
+                    says = was?.says.orEmpty(), checkedAt = was?.checkedAt ?: 0, block = p.firstBlock, atMs = p.atMs, topic = c.topic, general = i in general,
                 )
             }
         }
@@ -120,7 +129,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     /** Claims that still need their online look-up, at most [most], oldest items first. */
     fun toLookUp(keys: Collection<String>, most: Int = MAX_LOOKUPS): List<Claim> =
         keys.flatMap { k -> read(k)?.claims.orEmpty() }
-            .filter { it.backed && it.verdict == null }
+            .filter { it.backed && it.general && it.verdict == null }
             .take(most)
 
     /** Looks each claim up; what came back waits in memory for [verify]. Offline, it finds nothing and tries next time. */
@@ -130,7 +139,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             if (stop()) throw Connections.Stopped()
             progress(i.toFloat() / claims.size)
             // Never send anything but the claim's own words, and only if they still read as general.
-            if (!FactCheck.shareable(c.text)) return@forEachIndexed
+            if (!c.general || !FactCheck.shareable(c.text)) return@forEachIndexed
             out[c] = FactSources.lookUp(c.text, c.kind, c.topic.takeIf { FactCheck.shareableTopic(it) }.orEmpty())
         }
         return out
@@ -176,7 +185,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
 
     /** Pairs of backed claims from different items that mean nearly the same, best first: those may clash. */
     fun clashCandidates(keys: Collection<String>): List<Pair<Claim, Claim>> {
-        val all = keys.flatMap { k -> read(k)?.let { s -> s.claims.mapIndexedNotNull { i, c -> s.vectors.getOrNull(i)?.takeIf { c.backed }?.let { c to it } } }.orEmpty() }
+        val all = keys.flatMap { k -> read(k)?.let { s -> s.claims.mapIndexedNotNull { i, c -> s.vectors.getOrNull(i)?.takeIf { c.backed && c.general }?.let { c to it } } }.orEmpty() }
         val out = ArrayList<Triple<Claim, Claim, Float>>()
         for (i in all.indices) for (j in i + 1 until all.size) {
             if (all[i].first.source == all[j].first.source) continue
@@ -211,14 +220,14 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
 
     private fun claimJson(c: Claim) = JSONObject().put("s", c.source).put("t", c.text).put("q", c.quote).put("k", c.kind.name)
         .put("b", c.backed).put("v", c.verdict?.name ?: "").put("st", c.sourceTitle).put("su", c.sourceUrl).put("says", c.says)
-        .put("at", c.checkedAt).put("bl", c.block).put("ms", c.atMs).put("tp", c.topic)
+        .put("at", c.checkedAt).put("bl", c.block).put("ms", c.atMs).put("tp", c.topic).put("g", c.general)
 
     private fun claimOf(o: JSONObject) = Claim(
         o.getString("s"), o.getString("t"), o.optString("q"),
         runCatching { FactCheck.Kind.valueOf(o.optString("k")) }.getOrDefault(FactCheck.Kind.GENERAL),
         o.optBoolean("b", true), o.optString("v").takeIf { it.isNotBlank() }?.let { runCatching { FactCheck.Verdict.valueOf(it) }.getOrNull() },
         o.optString("st"), o.optString("su"), o.optString("says"), o.optLong("at"), o.optInt("bl", -1), o.optLong("ms", -1),
-        o.optString("tp"),
+        o.optString("tp"), o.optBoolean("g", false),
     )
 
     private fun read(key: String): Saved? = runCatching {
@@ -273,7 +282,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     }
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val MAX_PER_ITEM = 6
         /** Online look-ups in one run, so a first run doesn't send hundreds of searches at once. */
         const val MAX_LOOKUPS = 40

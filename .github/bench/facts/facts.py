@@ -65,6 +65,7 @@ def claims_prompt(passage, most=3):
 
 
 PERSONAL = re.compile(r"\b(i|i'm|i've|i'd|me|my|mine|myself|we|we're|we've|our|ours|you|you're|your|yours|he|she|him|her|his|hers|mom|dad|wife|husband|son|daughter|boss)\b", re.I)
+ONE_TIME = re.compile(r"\$|\b(dollars?|bucks|euros?|pounds|paid|cost me|today|tonight|yesterday|tomorrow|this morning|last night|appointment|visit|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", re.I)
 CONTACT = re.compile(r"@|https?://|www\.|\b\d{3}[-. )]\d{3}[-. ]\d{4}\b")
 
 
@@ -72,7 +73,7 @@ def shareable(claim, private=()):
     words = claim.split()
     if len(words) < 4 or len(words) > 30:
         return False
-    if PERSONAL.search(claim) or CONTACT.search(claim):
+    if PERSONAL.search(claim) or CONTACT.search(claim) or ONE_TIME.search(claim):
         return False
     s = " " + squash(claim) + " "
     return not any(n and (" " + squash(n) + " ") in s for n in private)
@@ -82,7 +83,7 @@ def shareable_topic(topic, private=()):
     words = topic.split()
     if not words or len(words) > 5 or len(topic) > 50:
         return False
-    if PERSONAL.search(topic) or CONTACT.search(topic):
+    if PERSONAL.search(topic) or CONTACT.search(topic) or ONE_TIME.search(topic):
         return False
     s = " " + squash(topic) + " "
     return not any(n and (" " + squash(n) + " ") in s for n in private)
@@ -130,6 +131,19 @@ def backed_prompt(claims, passage):
         s += f"{i + 1}. {c[0]}\n"
     s += "\nAnswer one line per claim, in order, in this exact form:\n1 | yes\n2 | no\n"
     return s
+
+
+GENERAL_SYSTEM = "You decide which statements are general facts about the world. You are strict: when unsure, answer no."
+
+
+def general_prompt(claims):
+    s = ("For each numbered statement, answer yes only if it is a general fact about the world that an "
+         "encyclopedia or a study could confirm, true for anyone, such as how the body, nature or a medicine works. "
+         "Answer no if it is about one particular person, family, visit, purchase, day, place, story or event, "
+         "or if it is an opinion or advice.\n\n")
+    for i, c in enumerate(claims):
+        s += f"{i + 1}. {c[0]}\n"
+    return s + "\nAnswer one line per statement, in order, in this exact form:\n1 | yes\n2 | no\n"
 
 
 def parse_backed(reply, count):
@@ -358,9 +372,16 @@ def main():
             continue
         breply = ask(BACKED_SYSTEM, backed_prompt(claims, it["text"]), 10 * len(claims) + 8, 0.1, LLM)
         backed = parse_backed(breply, len(claims))
+        greply = ask(GENERAL_SYSTEM, general_prompt(claims), 10 * len(claims) + 8, 0.1, LLM)
+        general = parse_backed(greply, len(claims))
+        if it.get("story"):
+            md.append(f"Story claims that pass the general gate: {sum(1 for i in range(len(claims)) if i in general)}\n")
         for i, (t, q, kind, topic) in enumerate(claims):
             if i not in backed:
                 md.append(f"- ⚠️ not backed by the passage: {t}")
+                continue
+            if i not in general or not shareable(t):
+                md.append(f"- 🏠 kept on the phone (not a general fact): {t}")
                 continue
             ev = look_up(t, kind, topic)
             time.sleep(1)

@@ -50,6 +50,11 @@ object FactCheck {
         """\b(i|i'm|i've|i'd|me|my|mine|myself|we|we're|we've|our|ours|you|you're|your|yours|he|she|him|her|his|hers|mom|dad|wife|husband|son|daughter|boss)\b""",
         RegexOption.IGNORE_CASE,
     )
+    /** Words that tie a claim to one day, one visit or one person's money, so it's not a general fact. */
+    private val ONE_TIME = Regex(
+        """\$|\b(dollars?|bucks|euros?|pounds|paid|cost me|today|tonight|yesterday|tomorrow|this morning|last night|appointment|visit|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val CONTACT = Regex("""@|https?://|www\.|\b\d{3}[-. )]\d{3}[-. ]\d{4}\b""")
 
     /**
@@ -59,7 +64,7 @@ object FactCheck {
     fun shareable(claim: String, privateNames: Collection<String> = emptyList()): Boolean {
         val words = claim.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
         if (words.size < 4 || words.size > 30) return false
-        if (PERSONAL.containsMatchIn(claim) || CONTACT.containsMatchIn(claim)) return false
+        if (PERSONAL.containsMatchIn(claim) || CONTACT.containsMatchIn(claim) || ONE_TIME.containsMatchIn(claim)) return false
         val squashed = " " + Links.squash(claim) + " "
         if (privateNames.any { n -> n.isNotBlank() && squashed.contains(" " + Links.squash(n) + " ") }) return false
         return true
@@ -69,7 +74,7 @@ object FactCheck {
     fun shareableTopic(topic: String, privateNames: Collection<String> = emptyList()): Boolean {
         val words = topic.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
         if (words.isEmpty() || words.size > 5 || topic.length > 50) return false
-        if (PERSONAL.containsMatchIn(topic) || CONTACT.containsMatchIn(topic)) return false
+        if (PERSONAL.containsMatchIn(topic) || CONTACT.containsMatchIn(topic) || ONE_TIME.containsMatchIn(topic)) return false
         val squashed = " " + Links.squash(topic) + " "
         return privateNames.none { n -> n.isNotBlank() && squashed.contains(" " + Links.squash(n) + " ") }
     }
@@ -123,6 +128,19 @@ object FactCheck {
             if (n in 1..count && m.groupValues[2].equals("yes", true)) out += n - 1
         }
         return out
+    }
+
+    // ------------------------------------------------------------------ the gate before anything goes online
+
+    const val GENERAL_SYSTEM = "You decide which statements are general facts about the world. You are strict: when unsure, answer no."
+
+    fun generalPrompt(claims: List<Claim>): String = buildString {
+        append("For each numbered statement, answer yes only if it is a general fact about the world that an ")
+        append("encyclopedia or a study could confirm, true for anyone, such as how the body, nature or a medicine works. ")
+        append("Answer no if it is about one particular person, family, visit, purchase, day, place, story or event, ")
+        append("or if it is an opinion or advice.\n\n")
+        claims.forEachIndexed { i, c -> append(i + 1).append(". ").append(c.text).append('\n') }
+        append("\nAnswer one line per statement, in order, in this exact form:\n1 | yes\n2 | no\n")
     }
 
     // ------------------------------------------------------------------ 3. check two: online
