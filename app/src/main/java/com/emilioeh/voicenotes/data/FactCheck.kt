@@ -132,15 +132,15 @@ object FactCheck {
 
     // ------------------------------------------------------------------ the gate before anything goes online
 
-    const val GENERAL_SYSTEM = "You decide which statements are general facts about the world."
+    const val GENERAL_SYSTEM = "You decide which statements are general claims about the world that could be checked."
 
     fun generalPrompt(claims: List<Claim>): String = buildString {
-        append("For each numbered statement, answer yes if it is a general fact about the world that an ")
-        append("encyclopedia or a study could confirm: how the body, food, medicines, nature or things work, or ")
+        append("For each numbered statement, answer yes if it is a general claim about the world, true or false, that an ")
+        append("encyclopedia or a study could check: how the body, food, medicines, nature or things work, or ")
         append("what a study found about people in general. ")
         append("Answer no if it is about one particular person, family, visit, purchase, day, place, story or event, ")
         append("or if it is an opinion or advice.\n")
-        append("Examples of yes: Vitamin C is needed to make collagen. Aspirin can thin the blood. Sound travels ")
+        append("Examples of yes: Vitamin C is needed to make collagen. Some medicines can raise heart rate. Cracking your knuckles causes arthritis. Sound travels ")
         append("faster in water than in air. A study found that walking after meals lowers blood sugar.\n")
         append("Examples of no: The rent went up by fifty dollars. The knee feels better now. The girl found a key ")
         append("under the mat. Most of the group finished the course.\n\n")

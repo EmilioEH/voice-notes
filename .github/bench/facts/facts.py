@@ -133,16 +133,16 @@ def backed_prompt(claims, passage):
     return s
 
 
-GENERAL_SYSTEM = "You decide which statements are general facts about the world."
+GENERAL_SYSTEM = "You decide which statements are general claims about the world that could be checked."
 
 
 def general_prompt(claims):
-    s = ("For each numbered statement, answer yes if it is a general fact about the world that an "
-         "encyclopedia or a study could confirm: how the body, food, medicines, nature or things work, or "
+    s = ("For each numbered statement, answer yes if it is a general claim about the world, true or false, that an "
+         "encyclopedia or a study could check: how the body, food, medicines, nature or things work, or "
          "what a study found about people in general. "
          "Answer no if it is about one particular person, family, visit, purchase, day, place, story or event, "
          "or if it is an opinion or advice.\n"
-         "Examples of yes: Vitamin C is needed to make collagen. Aspirin can thin the blood. Sound travels "
+         "Examples of yes: Vitamin C is needed to make collagen. Some medicines can raise heart rate. Cracking your knuckles causes arthritis. Sound travels "
          "faster in water than in air. A study found that walking after meals lowers blood sugar.\n"
          "Examples of no: The rent went up by fifty dollars. The knee feels better now. The girl found a key "
          "under the mat. Most of the group finished the course.\n\n")
@@ -379,6 +379,7 @@ def main():
         backed = parse_backed(breply, len(claims))
         greply = ask(GENERAL_SYSTEM, general_prompt(claims), 10 * len(claims) + 8, 0.1, LLM)
         general = parse_backed(greply, len(claims))
+        print("GATE", it["id"], greply.replace("\n", " / ")[:200], file=sys.stderr)
         if it.get("story"):
             md.append(f"Story claims that pass the general gate: {sum(1 for i in range(len(claims)) if i in general)}\n")
         for i, (t, q, kind, topic) in enumerate(claims):
