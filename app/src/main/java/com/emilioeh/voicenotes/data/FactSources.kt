@@ -79,24 +79,28 @@ object FactSources {
         return pages.getJSONObject(k).optString("extract").take(120_000)
     }
 
-    /** The [most] sentences of [text] that share the most words with [claim], in their order in the text. */
-    fun bestSentences(text: String, claim: String, most: Int = 4): String {
-        val words = keywords(claim, 12).split(' ').filter { it.isNotBlank() }.toSet()
-        if (words.isEmpty()) return ""
-        val sentences = text.replace(Regex("\\s+"), " ").split(Regex("(?<=[.!?])\\s+(?=[A-Z0-9])"))
-        val scored = sentences.mapIndexed { i, s ->
-            val got = Links.squash(s).split(' ').toSet()
-            Triple(i, s, words.count { it in got })
-        }.filter { it.third > 0 && it.second.length in 20..600 }
-        val top = scored.sortedByDescending { it.third }.take(most).sortedBy { it.first }
-        return top.joinToString(" … ") { it.second.trim() }
+    private fun stem(w: String): String {
+        var x = w
+        for (suf in listOf("ing", "es", "ed", "s")) if (x.length > suf.length + 3 && x.endsWith(suf)) { x = x.dropLast(suf.length); break }
+        return x.take(6)
     }
 
-    private fun search(q: String): List<Pair<String, String>> {
-        if (q.isBlank()) return emptyList()
-        val o = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&srprop=snippet&format=json&utf8=1&srsearch=" + enc(q)))
-        val arr = o.getJSONObject("query").getJSONArray("search")
-        return (0 until arr.length()).map { i -> arr.getJSONObject(i).let { it.optString("title") to it.optString("snippet") } }
+    /**
+     * The article's first sentence, then the [most] sentences of [text] that share the most words with [claim], in
+     * their order in the text. A word that's in most sentences (like the article's own subject) tells nothing apart, so
+     * it doesn't count.
+     */
+    fun bestSentences(text: String, claim: String, most: Int = 6): String {
+        val words = keywords(claim, 12).split(' ').filter { it.isNotBlank() }.map(::stem).toSet()
+        if (words.isEmpty()) return ""
+        val sentences = text.replace(Regex("\\s+"), " ").split(Regex("(?<=[.!?])\\s+(?=[A-Z0-9])")).filter { it.length in 20..600 }
+        if (sentences.isEmpty()) return ""
+        val stems = sentences.map { s -> Links.squash(s).split(' ').map(::stem).toSet() }
+        val common = words.filter { w -> stems.count { w in it } > sentences.size * 0.3 }.toSet()
+        val useful = (words - common).ifEmpty { words }
+        val top = sentences.indices.map { i -> i to useful.count { it in stems[i] } }
+            .filter { it.second > 0 }.sortedByDescending { it.second }.take(most).map { it.first }.sorted()
+        return (listOf(sentences[0].trim()) + top.filter { it != 0 }.map { sentences[it].trim() }).joinToString(" … ")
     }
 
     fun pubmed(claim: String): List<FactCheck.Evidence> {

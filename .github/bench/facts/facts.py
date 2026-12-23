@@ -165,15 +165,31 @@ def wiki_search(q):
     return [(h["title"], h.get("snippet", "")) for h in o["query"]["search"]]
 
 
-def best_sentences(text, claim, most=4):
-    words = set(keywords(claim, 12).split())
+def stem(w):
+    for suf in ("ing", "es", "ed", "s"):
+        if len(w) > len(suf) + 3 and w.endswith(suf):
+            w = w[: -len(suf)]
+            break
+    return w[:6]
+
+
+def best_sentences(text, claim, most=6):
+    words = {stem(w) for w in keywords(claim, 12).split()}
     if not words:
         return ""
-    sents = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", re.sub(r"\s+", " ", text))
-    scored = [(i, x, sum(1 for w in words if w in set(squash(x).split()))) for i, x in enumerate(sents)]
-    scored = [t for t in scored if t[2] > 0 and 20 <= len(t[1]) <= 600]
+    sents = [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", re.sub(r"\s+", " ", text)) if 20 <= len(x) <= 600]
+    if not sents:
+        return ""
+    stems = [{stem(w) for w in squash(x).split()} for x in sents]
+    # A word in most sentences (like the article's own subject) tells nothing apart.
+    common = {w for w in words if sum(1 for st in stems if w in st) > len(sents) * 0.3}
+    useful = (words - common) or words
+    scored = [(i, x, sum(1 for w in useful if w in stems[i])) for i, x in enumerate(sents)]
+    scored = [t for t in scored if t[2] > 0]
     top = sorted(sorted(scored, key=lambda t: -t[2])[:most], key=lambda t: t[0])
-    return " … ".join(t[1].strip() for t in top)
+    lead = sents[0].strip()
+    picked = [t[1].strip() for t in top if t[0] != 0]
+    return " … ".join([lead] + picked)
 
 
 def article(title):
@@ -331,6 +347,9 @@ def main():
             else:
                 vr = ask(VERIFY_SYSTEM, verify_prompt(t, ev), 70, 0.1, JUDGE)
                 verdict = parse_verify(vr, len(ev)) or ("unreadable: " + vr.strip()[:50], 0, "")
+                if verdict[0] != "supported":
+                    for name, text in ev:
+                        print("EVIDENCE", t[:50], "|", name, "|", text[:700], file=sys.stderr)
             want = next((v for k, v in it.get("expect", {}).items() if k.lower() in t.lower() or k.lower() in q.lower()), None)
             mark = ""
             if want:
