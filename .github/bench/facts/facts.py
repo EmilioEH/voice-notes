@@ -133,14 +133,19 @@ def backed_prompt(claims, passage):
     return s
 
 
-GENERAL_SYSTEM = "You decide which statements are general facts about the world. You are strict: when unsure, answer no."
+GENERAL_SYSTEM = "You decide which statements are general facts about the world."
 
 
 def general_prompt(claims):
-    s = ("For each numbered statement, answer yes only if it is a general fact about the world that an "
-         "encyclopedia or a study could confirm, true for anyone, such as how the body, nature or a medicine works. "
+    s = ("For each numbered statement, answer yes if it is a general fact about the world that an "
+         "encyclopedia or a study could confirm: how the body, food, medicines, nature or things work, or "
+         "what a study found about people in general. "
          "Answer no if it is about one particular person, family, visit, purchase, day, place, story or event, "
-         "or if it is an opinion or advice.\n\n")
+         "or if it is an opinion or advice.\n"
+         "Examples of yes: Vitamin C is needed to make collagen. Aspirin can thin the blood. Sound travels "
+         "faster in water than in air. A study found that walking after meals lowers blood sugar.\n"
+         "Examples of no: The rent went up by fifty dollars. The knee feels better now. The girl found a key "
+         "under the mat. Most of the group finished the course.\n\n")
     for i, c in enumerate(claims):
         s += f"{i + 1}. {c[0]}\n"
     return s + "\nAnswer one line per statement, in order, in this exact form:\n1 | yes\n2 | no\n"

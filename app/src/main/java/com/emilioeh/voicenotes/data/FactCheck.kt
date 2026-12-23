@@ -132,13 +132,18 @@ object FactCheck {
 
     // ------------------------------------------------------------------ the gate before anything goes online
 
-    const val GENERAL_SYSTEM = "You decide which statements are general facts about the world. You are strict: when unsure, answer no."
+    const val GENERAL_SYSTEM = "You decide which statements are general facts about the world."
 
     fun generalPrompt(claims: List<Claim>): String = buildString {
-        append("For each numbered statement, answer yes only if it is a general fact about the world that an ")
-        append("encyclopedia or a study could confirm, true for anyone, such as how the body, nature or a medicine works. ")
+        append("For each numbered statement, answer yes if it is a general fact about the world that an ")
+        append("encyclopedia or a study could confirm: how the body, food, medicines, nature or things work, or ")
+        append("what a study found about people in general. ")
         append("Answer no if it is about one particular person, family, visit, purchase, day, place, story or event, ")
-        append("or if it is an opinion or advice.\n\n")
+        append("or if it is an opinion or advice.\n")
+        append("Examples of yes: Vitamin C is needed to make collagen. Aspirin can thin the blood. Sound travels ")
+        append("faster in water than in air. A study found that walking after meals lowers blood sugar.\n")
+        append("Examples of no: The rent went up by fifty dollars. The knee feels better now. The girl found a key ")
+        append("under the mat. Most of the group finished the course.\n\n")
         claims.forEachIndexed { i, c -> append(i + 1).append(". ").append(c.text).append('\n') }
         append("\nAnswer one line per statement, in order, in this exact form:\n1 | yes\n2 | no\n")
     }
