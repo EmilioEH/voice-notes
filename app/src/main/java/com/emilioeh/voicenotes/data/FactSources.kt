@@ -13,7 +13,10 @@ import java.net.URLEncoder
  */
 object FactSources {
     private const val AGENT = "VoxMotif/0.1 (Android app; fact check)"
-    private const val TIMEOUT_MS = 12_000
+    private const val TIMEOUT_MS = 8_000
+
+    /** When the current claim's time is up; requests after it are skipped. */
+    @Volatile private var deadline = Long.MAX_VALUE
 
     private val STOP = setOf(
         "a", "an", "the", "and", "or", "but", "of", "in", "on", "at", "to", "for", "from", "by", "with", "as", "is", "are",
@@ -29,7 +32,12 @@ object FactSources {
         Links.squash(claim).split(' ').filter { it.length > 1 && it !in STOP }.distinct().take(most).joinToString(" ")
 
     /** What the sources say about [claim]; empty when nothing was found or the phone is offline. */
-    fun lookUp(claim: String, kind: FactCheck.Kind, topic: String = ""): List<FactCheck.Evidence> {
+    fun lookUp(claim: String, kind: FactCheck.Kind, topic: String = "", until: Long = Long.MAX_VALUE): List<FactCheck.Evidence> {
+        deadline = until
+        try { return lookUpNow(claim, kind, topic) } finally { deadline = Long.MAX_VALUE }
+    }
+
+    private fun lookUpNow(claim: String, kind: FactCheck.Kind, topic: String): List<FactCheck.Evidence> {
         val out = ArrayList<FactCheck.Evidence>()
         if (kind == FactCheck.Kind.STUDY) {
             out += runCatching { scholar(claim) }.getOrDefault(emptyList())
@@ -40,6 +48,7 @@ object FactSources {
     }
 
     private fun get(url: String): String {
+        if (System.currentTimeMillis() >= deadline) error("out of time for this claim")
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = TIMEOUT_MS
         c.readTimeout = TIMEOUT_MS

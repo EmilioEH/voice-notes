@@ -90,13 +90,23 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
      * Finds claims in [parts] and checks each against what it came from. [privateNames] never go online.
      * Kept verdicts carry over for claims seen before.
      */
-    fun findClaims(key: String, stamp: Long, parts: List<Passage>, privateNames: Collection<String>, ask: Connections.Ask, stop: () -> Boolean) {
+    fun findClaims(
+        key: String, stamp: Long, parts: List<Passage>, privateNames: Collection<String>, ask: Connections.Ask, stop: () -> Boolean,
+        onPart: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ) {
         val old = read(key)?.claims.orEmpty().associateBy { Links.squash(it.text) }
         val out = ArrayList<Claim>()
-        for (p in parts) {
+        val started = System.currentTimeMillis()
+        for ((n, p) in parts.withIndex()) {
             if (out.size >= MAX_PER_ITEM) break
             if (stop()) throw Connections.Stopped()
-            val reply = ask.ask(FactCheck.CLAIMS_SYSTEM, FactCheck.claimsPrompt(p.text), 360, 0.2f) ?: throw Connections.Stopped()
+            // One long item can't hold the whole run: past its time, it keeps the claims found so far.
+            if (n > 0 && System.currentTimeMillis() - started > ITEM_LIMIT_MS) {
+                CrashReporter.crumb("fact check: an item ran out of time after ${n} of ${parts.size} parts")
+                break
+            }
+            onPart(n, parts.size)
+            val reply = ask.ask(FactCheck.CLAIMS_SYSTEM, FactCheck.claimsPrompt(p.text), CLAIMS_TOKENS, 0.2f) ?: throw Connections.Stopped()
             val found = FactCheck.parseClaims(reply, p.text, privateNames).filter { c -> out.none { Links.squash(it.text) == Links.squash(c.text) } }
             if (found.isEmpty()) continue
             val backedReply = ask.ask(FactCheck.BACKED_SYSTEM, FactCheck.backedPrompt(found, p.against), 10 * found.size + 8, 0.1f)
@@ -133,26 +143,30 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             .take(most)
 
     /** Looks each claim up; what came back waits in memory for [verify]. Offline, it finds nothing and tries next time. */
-    fun lookUp(claims: List<Claim>, stop: () -> Boolean, progress: (Float) -> Unit): Map<Claim, List<FactCheck.Evidence>> {
+    fun lookUp(claims: List<Claim>, stop: () -> Boolean, progress: (Int, Int) -> Unit): Map<Claim, List<FactCheck.Evidence>> {
         val out = LinkedHashMap<Claim, List<FactCheck.Evidence>>()
         claims.forEachIndexed { i, c ->
             if (stop()) throw Connections.Stopped()
-            progress(i.toFloat() / claims.size)
+            progress(i, claims.size)
             // Never send anything but the claim's own words, and only if they still read as general.
             if (!c.general || !FactCheck.shareable(c.text)) return@forEachIndexed
-            out[c] = FactSources.lookUp(c.text, c.kind, c.topic.takeIf { FactCheck.shareableTopic(it) }.orEmpty())
+            val started = System.currentTimeMillis()
+            // Each claim gets a time limit, so one slow site can't hold the whole run.
+            out[c] = FactSources.lookUp(c.text, c.kind, c.topic.takeIf { FactCheck.shareableTopic(it) }.orEmpty(), started + LOOKUP_LIMIT_MS)
+            val took = (System.currentTimeMillis() - started) / 1000
+            if (took >= 10) CrashReporter.crumb("fact check: look-up ${i + 1} of ${claims.size} took ${took}s")
         }
         return out
     }
 
     /** The checker reads what came back for each claim; the verdicts are saved with the claims. */
-    fun verify(found: Map<Claim, List<FactCheck.Evidence>>, judge: Connections.Ask, stop: () -> Boolean, progress: (Float) -> Unit) {
+    fun verify(found: Map<Claim, List<FactCheck.Evidence>>, judge: Connections.Ask, stop: () -> Boolean, progress: (Int, Int) -> Unit) {
         val now = System.currentTimeMillis()
         val verdicts = HashMap<Pair<String, String>, Claim>()
         var i = 0
         for ((c, ev) in found) {
             if (stop()) throw Connections.Stopped()
-            progress(i++.toFloat() / found.size)
+            progress(i++, found.size)
             val done = if (ev.isEmpty()) {
                 c.copy(verdict = FactCheck.Verdict.UNCLEAR, says = "Nothing found online.", checkedAt = now)
             } else {
@@ -195,10 +209,12 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         return out.sortedByDescending { it.third }.take(MAX_CLASH_CHECKS).map { it.first to it.second }
     }
 
-    fun findClashes(pairs: List<Pair<Claim, Claim>>, judge: Connections.Ask, stop: () -> Boolean) {
+    fun findClashes(pairs: List<Pair<Claim, Claim>>, judge: Connections.Ask, stop: () -> Boolean, progress: (Int, Int) -> Unit = { _, _ -> }) {
         val kept = readClashAnswers()
         val fresh = HashMap<String, String>()
-        for ((a, b) in pairs) {
+        for ((n, pair) in pairs.withIndex()) {
+            val (a, b) = pair
+            progress(n, pairs.size)
             val k = clashKey(a, b)
             kept[k]?.let { fresh[k] = it; continue }
             if (stop()) throw Connections.Stopped()
@@ -283,7 +299,15 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
 
     companion object {
         const val VERSION = 2
+        /** Most time one claim's online look-up may take, all sources together. */
+        const val LOOKUP_LIMIT_MS = 25_000L
         const val MAX_PER_ITEM = 6
+        /** Most time finding claims in one item may take. */
+        const val ITEM_LIMIT_MS = 8 * 60_000L
+        /** Room for the claims answer: three claims with their words, kind and topic. */
+        const val CLAIMS_TOKENS = 240
+        /** Most parts of one reading the fact checker reads, spread through it. */
+        const val READING_PARTS = 4
         /** Online look-ups in one run, so a first run doesn't send hundreds of searches at once. */
         const val MAX_LOOKUPS = 40
         /** How alike two claims must be (on the meaning model's scale) to be checked for a clash. */

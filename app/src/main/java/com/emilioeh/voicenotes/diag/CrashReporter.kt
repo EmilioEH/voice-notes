@@ -21,6 +21,7 @@ object CrashReporter {
 
     private lateinit var dir: File
     private val crumbFile get() = File(dir, "breadcrumb.txt")
+    private val stepsFile get() = File(dir, "steps.txt")
     private val crashFile get() = File(dir, "crash.txt")
 
     fun install(context: Context) {
@@ -42,14 +43,25 @@ object CrashReporter {
 
     /** A report the person can send even when nothing crashed: what the app did last and the engine log. */
     fun diagnostics(context: Context): String =
-        header(context) + "Last activity: " + breadcrumb() + nativeTail()
+        header(context) + "Last activity: " + breadcrumb() + recentSteps() + nativeTail()
 
     /** Notes what the app is doing right now. Cheap; call on every phase change. */
     fun crumb(text: String) {
         runCatching {
-            crumbFile.writeText(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()) + " " + text)
+            val line = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()) + " " + text
+            crumbFile.writeText(line)
+            // The last few steps too, so a report shows how long each one took, not only the last.
+            val old = if (stepsFile.exists()) stepsFile.readLines().takeLast(STEPS_KEPT - 1) else emptyList()
+            stepsFile.writeText((old + line).joinToString("\n"))
         }
     }
+
+    private fun recentSteps(): String = runCatching {
+        val lines = stepsFile.readLines().takeLast(STEPS_KEPT)
+        if (lines.size < 2) "" else "\n\nRecent steps:\n" + lines.joinToString("\n")
+    }.getOrDefault("")
+
+    private const val STEPS_KEPT = 40
 
     private fun nativeTail(): String = runCatching {
         val lines = File(dir, "native.log").readLines().takeLast(40)

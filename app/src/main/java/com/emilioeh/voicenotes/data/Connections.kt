@@ -264,8 +264,10 @@ class Connections(private val app: VoiceNotesApp) {
     private fun claimParts(s: Source): Pair<List<Facts.Passage>, List<String>> {
         val id = s.key.substringAfter(':')
         if (s.key.startsWith("read:")) {
-            val parts = Links.sections(s.blocks.map { it.text to it.heading })
-            return parts.map { Facts.Passage(it.text, it.text, it.firstBlock) } to emptyList()
+            val all = Links.sections(s.blocks.map { it.text to it.heading })
+            // A long reading gives a few parts spread through it, not all of them.
+            val parts = if (all.size <= Facts.READING_PARTS) all else (0 until Facts.READING_PARTS).map { k -> all[(k * all.size) / Facts.READING_PARTS] }
+            return parts.map { it.text.take(FactCheck.PASSAGE_CHARS).let { t -> Facts.Passage(t, t, it.firstBlock) } } to emptyList()
         }
         val summary = app.store.output(id, OutputType.SUMMARY) ?: return emptyList<Facts.Passage>() to emptyList()
         if (NotesFormat.kind(summary) == NotesFormat.CASUAL) return emptyList<Facts.Passage>() to emptyList()
@@ -300,10 +302,15 @@ class Connections(private val app: VoiceNotesApp) {
         ensureLoaded()
         check(modelsReady) { "Connections need their models downloaded first." }
         _status.value = _status.value.copy(running = true, error = null)
+        var lastStep = ""
         fun phase(p: String, f: Float?) {
             _status.value = _status.value.copy(phase = p, fraction = f)
             progress(p, f)
+            // Each step goes in the troubleshooting log, so a run that stops shows where.
+            if (p != lastStep) { lastStep = p; CrashReporter.crumb("connections: $p") }
         }
+        /** A step over [n] things, at thing [i] (from 0), [within] of the way through it. */
+        fun step(name: String, i: Int, n: Int, within: Float = 0f) = phase("$name, ${i + 1} of $n", (i + within.coerceIn(0f, 1f)) / n)
         try {
             val sources = sources()
             val keys = sources.map { it.key }.toSet()
@@ -320,7 +327,7 @@ class Connections(private val app: VoiceNotesApp) {
             }
             recordings.forEachIndexed { i, s ->
                 if (shouldStop()) throw Stopped()
-                phase("Checking key points", i.toFloat() / recordings.size)
+                step("Checking key points", i, recordings.size)
                 val all = s.notePoints.orEmpty()
                 val keep = HashSet<Int>()
                 all.chunked(CHECK_BATCH).forEachIndexed { b, chunk ->
@@ -335,7 +342,7 @@ class Connections(private val app: VoiceNotesApp) {
             }
             readings.forEachIndexed { i, s ->
                 if (shouldStop()) throw Stopped()
-                phase("Reading for key points", i.toFloat() / readings.size)
+                step("Reading for key points", i, readings.size)
                 val texts = s.blocks.map { it.text }
                 val parts = Links.sections(s.blocks.map { it.text to it.heading })
                 val most = if (parts.size > 4) 2 else 3
@@ -354,9 +361,11 @@ class Connections(private val app: VoiceNotesApp) {
             val claimItems = sources.filter { facts.needsClaims(it.key, it.stamp) }
             claimItems.forEachIndexed { i, s ->
                 if (shouldStop()) throw Stopped()
-                phase("Finding claims to check", i.toFloat() / claimItems.size)
+                step("Finding claims to check", i, claimItems.size)
                 val (parts, names) = claimParts(s)
-                facts.findClaims(s.key, s.stamp, parts, names, ask, shouldStop)
+                facts.findClaims(s.key, s.stamp, parts, names, ask, shouldStop) { done, total ->
+                    step("Finding claims to check", i, claimItems.size, done.toFloat() / total)
+                }
             }
 
             // 2. Tags for every point that has none yet.
@@ -364,7 +373,7 @@ class Connections(private val app: VoiceNotesApp) {
             val batches = untagged.chunked(Links.TAG_BATCH)
             batches.forEachIndexed { i, batch ->
                 if (shouldStop()) throw Stopped()
-                phase("Labelling ideas", i.toFloat() / batches.size)
+                step("Labelling ideas", i, batches.size)
                 val reply = ask.ask(Links.TAGS_SYSTEM, Links.tagsPrompt(batch.map { it.second.text }), 90 * batch.size, 0.3f)
                     ?: throw Stopped()
                 val tags = Links.parseTags(reply, batch.size)
@@ -408,7 +417,7 @@ class Connections(private val app: VoiceNotesApp) {
             val toLookUp = facts.toLookUp(keys)
             val lookedUp = if (toLookUp.isEmpty()) emptyMap() else {
                 phase("Looking claims up online", 0f)
-                facts.lookUp(toLookUp, shouldStop) { f -> phase("Looking claims up online", f) }
+                facts.lookUp(toLookUp, shouldStop) { k, n -> step("Looking claims up online", k, n) }
             }
             phase("Finding links", null)
             val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
@@ -427,18 +436,18 @@ class Connections(private val app: VoiceNotesApp) {
                 val k = pairKey(l)
                 judged[k]?.let { fresh[k] = it; return@forEachIndexed }
                 if (shouldStop()) throw Stopped()
-                phase("Checking links", i.toFloat() / candidates.size)
+                step("Checking links", i, candidates.size)
                 val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b, examples), 40, 0.2f) ?: throw Stopped()
                 // An answer that can't be read isn't kept, so the pair is asked again next time.
                 val verdict = Links.parseJudge(reply)
                 if (verdict == null) unread++ else fresh[k] = verdict
             }
             // 4b. While the checker model is loaded: what the sources say about each claim, and claims that clash.
-            if (lookedUp.isNotEmpty()) facts.verify(lookedUp, judge, shouldStop) { f -> phase("Reading what the sources say", f) }
+            if (lookedUp.isNotEmpty()) facts.verify(lookedUp, judge, shouldStop) { k, n -> step("Reading what the sources say", k, n) }
             val clashPairs = facts.clashCandidates(keys)
             if (clashPairs.isNotEmpty()) {
-                phase("Looking for claims that disagree", null)
-                facts.findClashes(clashPairs, judge, shouldStop)
+                phase("Looking for claims that disagree", 0f)
+                facts.findClashes(clashPairs, judge, shouldStop) { k, n -> step("Looking for claims that disagree", k, n) }
             }
             facts.load(keys)
             releaseJudge()
@@ -466,7 +475,7 @@ class Connections(private val app: VoiceNotesApp) {
                 val k = pairKey(l)
                 written[k]?.let { writtenNow[k] = it; return@forEachIndexed }
                 if (shouldStop()) throw Stopped()
-                phase("Writing how they connect", i.toFloat() / toWrite.size)
+                step("Writing how they connect", i, toWrite.size)
                 val reply = writer.ask(Links.WRITER_SYSTEM, Links.writerPrompt(l.a, l.b), 160, 0.7f) ?: throw Stopped()
                 when (val w = Links.parseWriter(reply)) {
                     is Links.Written.Link -> writtenNow[k] = w.shared to w.why

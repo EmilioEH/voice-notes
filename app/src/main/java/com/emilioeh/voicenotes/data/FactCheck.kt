@@ -28,8 +28,11 @@ object FactCheck {
     /** Most claims taken from one part. */
     const val PER_PART = 3
 
+    /** Most of a passage the claims question reads, so it always fits the model's room. */
+    const val PASSAGE_CHARS = 6000
+
     fun claimsPrompt(passage: String, most: Int = PER_PART): String = buildString {
-        append("Passage:\n\"\"\"\n").append(passage.trim()).append("\n\"\"\"\n\n")
+        append("Passage:\n\"\"\"\n").append(passage.trim().take(PASSAGE_CHARS)).append("\n\"\"\"\n\n")
         append("List up to ").append(most).append(" factual claims the passage makes about the world: ")
         append("science, health, history, numbers, how things work, what a study found.\n")
         append("A claim must be true or false about the world in general, not about one character, one person, one ")
@@ -110,7 +113,7 @@ object FactCheck {
     const val BACKED_SYSTEM = "You check whether a passage really says each claim made from it. You are strict about meaning."
 
     fun backedPrompt(claims: List<Claim>, passage: String): String = buildString {
-        append("Passage:\n\"\"\"\n").append(passage.trim().take(4000)).append("\n\"\"\"\n\n")
+        append("Passage:\n\"\"\"\n").append(passage.trim().take(PASSAGE_CHARS)).append("\n\"\"\"\n\n")
         append("Each numbered claim below was made from the passage. For each, answer yes if the passage says it ")
         append("with the same meaning, and no if the passage doesn't say it, says less, or says something else.\n\n")
         claims.forEachIndexed { i, c -> append(i + 1).append(". ").append(c.text).append('\n') }
