@@ -33,9 +33,9 @@ class WavRecorder(private val file: File, context: Context? = null) {
         private set
     /** The mic being recorded from, for the recorder screen: the earbuds' name or "Phone mic". */
     @Volatile var mic: String = EarbudsMic.PHONE
+        private set
     /** Gets each stretch of audio as it's written to the file (on the recording thread; keep it quick). */
     @Volatile var onAudio: ((ShortArray, Int) -> Unit)? = null
-        private set
 
     @Volatile private var running = false
     private var worker: Thread? = null
