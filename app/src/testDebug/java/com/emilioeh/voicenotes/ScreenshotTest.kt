@@ -160,9 +160,13 @@ class ScreenshotTest {
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
                 if (i == 40) {
-                    println("todos wait: ${app.store.recordings.value.size} recordings, " +
-                        "${com.emilioeh.voicenotes.data.NoteItems.loops(app.store).size} to-dos; asking the list to load again")
-                    app.store.refresh()
+                    // After the recorder pictures the first page can stay stale here (test setup only):
+                    // open the app again and the to-dos page with it.
+                    it.recreate()
+                    compose.mainClock.advanceTimeBy(1_000)
+                    if (compose.onAllNodesWithTag("switch-todos").fetchSemanticsNodes().isNotEmpty()) {
+                        compose.onNodeWithTag("switch-todos").performClick()
+                    }
                 }
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
