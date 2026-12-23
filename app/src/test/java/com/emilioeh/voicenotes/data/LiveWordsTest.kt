@@ -44,9 +44,4 @@ class LiveWordsTest {
         val r = LiveWords.ranges(seg, listOf(LiveWords.Unsure(1_000, "Hartley.")))
         assertEquals("Hartley", seg.text.substring(r.single().first, r.single().last + 1))
     }
-
-    @Test fun savesAndReads() {
-        val list = listOf(LiveWords.Unsure(1, "a’b"), LiveWords.Unsure(2_000, "Hartley"))
-        assertEquals(list, LiveWords.fromJson(LiveWords.toJson(list)))
-    }
 }

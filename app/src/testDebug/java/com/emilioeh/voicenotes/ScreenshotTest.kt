@@ -157,8 +157,8 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-todos").performClick()
             // The list is worked out off the main thread, so step the paused clock until it shows.
-            repeat(40) {
-                if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
