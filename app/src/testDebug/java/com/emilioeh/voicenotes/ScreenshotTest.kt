@@ -357,8 +357,13 @@ class ScreenshotTest {
                 compose.onNodeWithTag("live-now").assertExists()
                 compose.onAllNodesWithTag("tag-todo").onFirst().assertExists()
             }
+            // Leave the recorder (its animations run forever) before the next picture starts.
+            sc.onActivity { a ->
+                androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].back()
+            }
             com.emilioeh.voicenotes.work.RecordingService.show(RecorderUiState())
             com.emilioeh.voicenotes.work.LiveSession.show(com.emilioeh.voicenotes.work.LiveState())
+            compose.mainClock.advanceTimeBy(1_000)
         }
         app.getSharedPreferences("record", Context.MODE_PRIVATE).edit().clear().commit()
     }
