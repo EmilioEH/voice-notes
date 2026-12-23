@@ -29,13 +29,13 @@ object FactSources {
         Links.squash(claim).split(' ').filter { it.length > 1 && it !in STOP }.distinct().take(most).joinToString(" ")
 
     /** What the sources say about [claim]; empty when nothing was found or the phone is offline. */
-    fun lookUp(claim: String, kind: FactCheck.Kind): List<FactCheck.Evidence> {
+    fun lookUp(claim: String, kind: FactCheck.Kind, topic: String = ""): List<FactCheck.Evidence> {
         val out = ArrayList<FactCheck.Evidence>()
         if (kind == FactCheck.Kind.STUDY) {
             out += runCatching { scholar(claim) }.getOrDefault(emptyList())
             if (out.isEmpty()) out += runCatching { pubmed(claim) }.getOrDefault(emptyList())
         }
-        out += runCatching { wikipedia(claim) }.getOrDefault(emptyList())
+        out += runCatching { wikipedia(claim, topic) }.getOrDefault(emptyList())
         return out.take(4)
     }
 
@@ -58,14 +58,16 @@ object FactSources {
     private fun plain(html: String) = html.replace(Regex("<[^>]+>"), "").replace("&quot;", "\"").replace("&amp;", "&")
         .replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">").replace(Regex("\\s+"), " ").trim()
 
-    fun wikipedia(claim: String): List<FactCheck.Evidence> {
-        // A full search, then a shorter one, so a claim worded unlike the article still finds it.
+    fun wikipedia(claim: String, topic: String = ""): List<FactCheck.Evidence> {
+        // The article the model named first, then a full search and a shorter one, so a claim worded unlike the
+        // article still finds it.
         val titles = LinkedHashSet<String>()
+        if (topic.isNotBlank()) search(topic).take(1).forEach { titles += it.first }
         search(keywords(claim)).forEach { titles += it.first }
         search(keywords(claim, 3)).forEach { titles += it.first }
         return titles.take(2).mapNotNull { title ->
             val text = runCatching { article(title) }.getOrNull() ?: return@mapNotNull null
-            val best = bestSentences(text, claim)
+            val best = bestSentences(text, "$claim $topic")
             if (best.isBlank()) null
             else FactCheck.Evidence("Wikipedia: $title", "https://en.wikipedia.org/wiki/" + enc(title.replace(' ', '_')).replace("+", "%20"), best)
         }

@@ -57,9 +57,10 @@ def claims_prompt(passage, most=3):
             "Write each claim so it stands alone in plain words, with no names of private people and no "
             '"I", "we", "you", "my" or "our".\n'
             'After it, give the exact words from the passage that state it, then "study" if the claim is about '
-            'what a study or research found, otherwise "general".\n\n'
+            'what a study or research found, otherwise "general". Last, give the topic: the name of the '
+            "encyclopedia article that would answer it, in one to four words.\n\n"
             "Answer one claim per line, in this exact form:\n"
-            '1. claim | "exact words" | general\n\n'
+            '1. claim | "exact words" | general | topic\n\n'
             "If there are no such claims, answer only: NONE")
 
 
@@ -77,6 +78,16 @@ def shareable(claim, private=()):
     return not any(n and (" " + squash(n) + " ") in s for n in private)
 
 
+def shareable_topic(topic, private=()):
+    words = topic.split()
+    if not words or len(words) > 5 or len(topic) > 50:
+        return False
+    if PERSONAL.search(topic) or CONTACT.search(topic):
+        return False
+    s = " " + squash(topic) + " "
+    return not any(n and (" " + squash(n) + " ") in s for n in private)
+
+
 def parse_claims(reply, passage, private=(), most=3):
     if re.match(r"^\s*\**\s*NONE\b", reply.strip(), re.I):
         return [], []
@@ -90,6 +101,9 @@ def parse_claims(reply, passage, private=(), most=3):
         text = parts[0].strip('"*\u201c\u201d').strip()
         quote = parts[1].strip('"*\u201c\u201d').strip()
         kind = "study" if len(parts) > 2 and "study" in parts[2].lower() else "general"
+        topic = parts[3].strip('"*.\u201c\u201d').strip() if len(parts) > 3 else ""
+        if not shareable_topic(topic, private):
+            topic = ""
         q = squash(quote)
         if len(text) < 15 or len(q) < 8 or q not in hay:
             dropped.append((text, "words not in the passage"))
@@ -99,7 +113,7 @@ def parse_claims(reply, passage, private=(), most=3):
             continue
         if any(squash(c[0]) == squash(text) for c in out):
             continue
-        out.append((text.rstrip(".") + ".", quote, kind))
+        out.append((text.rstrip(".") + ".", quote, kind, topic))
         if len(out) >= most:
             break
     return out, dropped
@@ -199,8 +213,11 @@ def article(title):
     return ""
 
 
-def wikipedia(claim):
+def wikipedia(claim, topic=""):
     titles = []
+    if topic:
+        for t, _ in wiki_search(topic)[:1]:
+            titles.append(t)
     for q in (keywords(claim), keywords(claim, 3)):
         for t, _ in wiki_search(q):
             if t not in titles:
@@ -208,7 +225,7 @@ def wikipedia(claim):
     out = []
     for t in titles[:2]:
         try:
-            best = best_sentences(article(t), claim)
+            best = best_sentences(article(t), claim + " " + topic)
         except Exception as e:
             print("article failed", e, file=sys.stderr)
             continue
@@ -250,14 +267,14 @@ def scholar(claim):
     return [("Study: " + p["title"], p["abstract"]) for p in o.get("data", []) if p.get("abstract")]
 
 
-def look_up(claim, kind):
+def look_up(claim, kind, topic=""):
     out = []
     if kind == "study":
         out += scholar(claim)
         if not out:
             out += pubmed(claim)
     try:
-        out += wikipedia(claim)
+        out += wikipedia(claim, topic)
     except Exception as e:
         print("wikipedia failed", e, file=sys.stderr)
     return out[:4]
@@ -336,11 +353,11 @@ def main():
             continue
         breply = ask(BACKED_SYSTEM, backed_prompt(claims, it["text"]), 10 * len(claims) + 8, 0.1, LLM)
         backed = parse_backed(breply, len(claims))
-        for i, (t, q, kind) in enumerate(claims):
+        for i, (t, q, kind, topic) in enumerate(claims):
             if i not in backed:
                 md.append(f"- ⚠️ not backed by the passage: {t}")
                 continue
-            ev = look_up(t, kind)
+            ev = look_up(t, kind, topic)
             time.sleep(1)
             if not ev:
                 verdict = ("unclear", 0, "nothing found online")

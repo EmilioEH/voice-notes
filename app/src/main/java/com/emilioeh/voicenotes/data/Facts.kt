@@ -36,6 +36,8 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         /** Where it is: a reading's paragraph or a recording's moment. */
         val block: Int = -1,
         val atMs: Long = -1,
+        /** The article name to look it up under, as the model gave it. */
+        val topic: String = "",
     ) {
         /** Shown as a flag: the notes say something the recording doesn't, or a source says otherwise. */
         val flagged: Boolean get() = !backed || verdict == FactCheck.Verdict.CONTRADICTED
@@ -106,7 +108,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
                 out += Claim(
                     key, c.text, c.quote, c.kind, backed = i in backed,
                     verdict = was?.verdict, sourceTitle = was?.sourceTitle.orEmpty(), sourceUrl = was?.sourceUrl.orEmpty(),
-                    says = was?.says.orEmpty(), checkedAt = was?.checkedAt ?: 0, block = p.firstBlock, atMs = p.atMs,
+                    says = was?.says.orEmpty(), checkedAt = was?.checkedAt ?: 0, block = p.firstBlock, atMs = p.atMs, topic = c.topic,
                 )
             }
         }
@@ -129,7 +131,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             progress(i.toFloat() / claims.size)
             // Never send anything but the claim's own words, and only if they still read as general.
             if (!FactCheck.shareable(c.text)) return@forEachIndexed
-            out[c] = FactSources.lookUp(c.text, c.kind)
+            out[c] = FactSources.lookUp(c.text, c.kind, c.topic.takeIf { FactCheck.shareableTopic(it) }.orEmpty())
         }
         return out
     }
@@ -209,13 +211,14 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
 
     private fun claimJson(c: Claim) = JSONObject().put("s", c.source).put("t", c.text).put("q", c.quote).put("k", c.kind.name)
         .put("b", c.backed).put("v", c.verdict?.name ?: "").put("st", c.sourceTitle).put("su", c.sourceUrl).put("says", c.says)
-        .put("at", c.checkedAt).put("bl", c.block).put("ms", c.atMs)
+        .put("at", c.checkedAt).put("bl", c.block).put("ms", c.atMs).put("tp", c.topic)
 
     private fun claimOf(o: JSONObject) = Claim(
         o.getString("s"), o.getString("t"), o.optString("q"),
         runCatching { FactCheck.Kind.valueOf(o.optString("k")) }.getOrDefault(FactCheck.Kind.GENERAL),
         o.optBoolean("b", true), o.optString("v").takeIf { it.isNotBlank() }?.let { runCatching { FactCheck.Verdict.valueOf(it) }.getOrNull() },
         o.optString("st"), o.optString("su"), o.optString("says"), o.optLong("at"), o.optInt("bl", -1), o.optLong("ms", -1),
+        o.optString("tp"),
     )
 
     private fun read(key: String): Saved? = runCatching {

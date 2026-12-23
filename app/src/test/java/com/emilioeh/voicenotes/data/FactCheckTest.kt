@@ -12,15 +12,17 @@ class FactCheckTest {
 
     @Test fun keepsOnlyGeneralClaimsWhoseWordsAreInThePassage() {
         val reply = """
-            1. Caffeine has a half-life of about five hours in healthy adults. | "half-life of about five hours" | general
+            1. Caffeine has a half-life of about five hours in healthy adults. | "half-life of about five hours" | general | Caffeine
             2. I paid forty dollars for parking. | "I paid forty dollars for parking" | general
-            3. Daily stretching improves flexibility more than weekly sessions. | "ten minutes of daily stretching improved flexibility" | study
+            3. Daily stretching improves flexibility more than weekly sessions. | "ten minutes of daily stretching improved flexibility" | study | my stretching
             4. Coffee cures headaches in everyone. | "coffee cures headaches" | general
         """.trimIndent()
         val got = FactCheck.parseClaims(reply, passage)
         assertEquals(2, got.size)
         assertEquals(FactCheck.Kind.GENERAL, got[0].kind)
         assertEquals(FactCheck.Kind.STUDY, got[1].kind)
+        assertEquals("Caffeine", got[0].topic)
+        assertEquals("", got[1].topic)
         assertTrue(FactCheck.parseClaims("NONE", passage).isEmpty())
     }
 
@@ -30,6 +32,9 @@ class FactCheckTest {
         assertFalse(FactCheck.shareable("Dana should take ibuprofen only when needed.", listOf("Dana")))
         assertFalse(FactCheck.shareable("Call the clinic at 555-123-4567 to move it."))
         assertFalse(FactCheck.shareable("Too short."))
+        assertTrue(FactCheck.shareableTopic("Ibuprofen"))
+        assertFalse(FactCheck.shareableTopic("our family doctor"))
+        assertFalse(FactCheck.shareableTopic("Dana", listOf("Dana")))
         assertEquals("caffeine half life five hours healthy adults", FactSources.keywords("Caffeine has a half-life of about five hours in healthy adults."))
     }
 

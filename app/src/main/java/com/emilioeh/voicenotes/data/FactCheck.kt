@@ -15,7 +15,7 @@ object FactCheck {
 
     enum class Kind { GENERAL, STUDY }
 
-    data class Claim(val text: String, val quote: String, val kind: Kind)
+    data class Claim(val text: String, val quote: String, val kind: Kind, val topic: String = "")
 
     enum class Verdict { SUPPORTED, CONTRADICTED, UNCLEAR }
 
@@ -39,9 +39,10 @@ object FactCheck {
         append("Write each claim so it stands alone in plain words, with no names of private people and no ")
         append("\"I\", \"we\", \"you\", \"my\" or \"our\".\n")
         append("After it, give the exact words from the passage that state it, then \"study\" if the claim is about ")
-        append("what a study or research found, otherwise \"general\".\n\n")
+        append("what a study or research found, otherwise \"general\". Last, give the topic: the name of the ")
+        append("encyclopedia article that would answer it, in one to four words.\n\n")
         append("Answer one claim per line, in this exact form:\n")
-        append("1. claim | \"exact words\" | general\n\n")
+        append("1. claim | \"exact words\" | general | topic\n\n")
         append("If there are no such claims, answer only: NONE")
     }
 
@@ -64,6 +65,15 @@ object FactCheck {
         return true
     }
 
+    /** Whether a claim's topic may go online: a few general words with nothing personal in them. */
+    fun shareableTopic(topic: String, privateNames: Collection<String> = emptyList()): Boolean {
+        val words = topic.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 5 || topic.length > 50) return false
+        if (PERSONAL.containsMatchIn(topic) || CONTACT.containsMatchIn(topic)) return false
+        val squashed = " " + Links.squash(topic) + " "
+        return privateNames.none { n -> n.isNotBlank() && squashed.contains(" " + Links.squash(n) + " ") }
+    }
+
     private val CLAIM_NUMBER = Regex("""^\d+[.)]\s*""")
 
     /** The claims in the model's answer whose words really are in [passage] and that may go online. */
@@ -78,11 +88,13 @@ object FactCheck {
             val text = parts[0].trim('"', '*', '“', '”').trim()
             val quote = parts[1].trim('"', '*', '“', '”').trim()
             val kind = if (parts.getOrNull(2)?.contains("study", true) == true) Kind.STUDY else Kind.GENERAL
+            val topic = parts.getOrNull(3)?.trim('"', '*', '“', '”', '.')?.trim().orEmpty()
+                .takeIf { shareableTopic(it, privateNames) }.orEmpty()
             val q = Links.squash(quote)
             if (text.length < 15 || q.length < 8 || !hay.contains(q)) continue
             if (!shareable(text, privateNames)) continue
             if (out.any { Links.squash(it.text) == Links.squash(text) }) continue
-            out += Claim(text.trimEnd('.') + ".", quote, kind)
+            out += Claim(text.trimEnd('.') + ".", quote, kind, topic)
             if (out.size >= most) break
         }
         return out
