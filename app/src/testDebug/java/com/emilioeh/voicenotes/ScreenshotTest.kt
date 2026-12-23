@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onRoot
@@ -243,10 +244,10 @@ class ScreenshotTest {
                 // Files stay between tests here, so set the models up (or take two away) each time. The checker
                 // model is also the notes model other tests use, so it's only ever added.
                 val cat = com.emilioeh.voicenotes.models.ModelCatalog
-                for (id in listOf(cat.LINKS_LLM_ID, cat.LINKS_EMBED_ID, cat.LINKS_JUDGE_ID)) {
+                for (id in listOf(cat.LINKS_LLM_ID, cat.LINKS_EMBED_ID, cat.LINKS_JUDGE_ID, cat.LINKS_WRITER_ID)) {
                     val f = c.models.file(c.models.byId(id)!!)
                     if (linked) { if (!f.exists()) f.apply { parentFile?.mkdirs(); writeText("test") } }
-                    else if (id != cat.LINKS_JUDGE_ID) f.delete()
+                    else if (id != cat.LINKS_JUDGE_ID && id != cat.LINKS_WRITER_ID) f.delete()
                 }
                 c.models.rescan()
                 if (!linked) java.io.File(c.filesDir, "connections/links.json").delete()
@@ -259,6 +260,7 @@ class ScreenshotTest {
                         .put("a", point("rec:${rec.id}", "Ship a small beta first and learn from the testers.", "I think we can ship the beta on Friday.", 4_000L, -1))
                         .put("b", point("read:${read.id}", "Towns that grow in small steps adapt better than planned ones.", "Each small change shows what people actually use.", -1L, 0))
                         .put("tag", "small steps beat big plans").put("tagB", "learning by small changes").put("score", 0.61)
+                        .put("why", "The team learns from a small beta each week, and a town learns from each new street what people use.")
                     java.io.File(dir, "links.json").writeText(
                         org.json.JSONObject().put("v", com.emilioeh.voicenotes.data.Connections.VERSION).put("madeAt", System.currentTimeMillis())
                             .put("links", org.json.JSONArray().put(link))
@@ -282,6 +284,8 @@ class ScreenshotTest {
             compose.onNodeWithTag(want).assertExists()
             if (linked) {
                 compose.onNodeWithText("Both about: small steps beat big plans").assertExists()
+                compose.onAllNodesWithTag("link-why").onFirst().assertExists()
+                compose.onAllNodesWithTag("link-keep").onFirst().assertExists()
                 compose.onNodeWithText("Last look: 12 ideas, 6 possible links. The checker read them: 1 passed, 1 close call.").assertExists()
                 compose.onNodeWithTag("links-find").assertExists()
             } else {

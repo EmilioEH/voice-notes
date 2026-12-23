@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +53,7 @@ import com.emilioeh.voicenotes.models.ModelManager
 import com.emilioeh.voicenotes.work.Job
 import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -73,6 +75,8 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
     val found by links.links.collectAsStateWithLifecycle()
     val close by links.maybe.collectAsStateWithLifecycle()
     val funnel by links.funnel.collectAsStateWithLifecycle()
+    val choiceCount by links.choiceCount.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     val recordings by app.store.recordings.collectAsStateWithLifecycle()
     val version by app.store.version.collectAsStateWithLifecycle()
     val reads by app.reads.reads.collectAsStateWithLifecycle()
@@ -90,14 +94,14 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
             links.refreshStatus()
         }
     }
-    val shown by produceState(emptyList<Connections.Shown>(), found, recordings, reads, folders) {
+    val shown by produceState(emptyList<Connections.Shown>(), found, recordings, reads, folders, choiceCount) {
         value = withContext(Dispatchers.Default) { links.shown() }
     }
-    val shownMaybe by produceState(emptyList<Connections.Shown>(), close, recordings, reads, folders) {
+    val shownMaybe by produceState(emptyList<Connections.Shown>(), close, recordings, reads, folders, choiceCount) {
         value = withContext(Dispatchers.Default) { links.shownMaybe() }
     }
     val needed = remember(installed) { links.models }
-    val ready = needed.size == 3 && needed.all { it.id in installed }
+    val ready = needed.size == Connections.MODEL_COUNT && needed.all { it.id in installed }
     val busy = status.running || current?.job is Job.Connections
     val waiting = queue.any { it is Job.Connections }
 
@@ -162,7 +166,13 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                     }
                 }
                 items(shown, key = { it.link.a.key + "~" + it.link.b.key }) { s ->
-                    LinkCard(s, onOpen = { p -> vm.navigate(openPoint(p)) })
+                    LinkCard(
+                        s,
+                        onOpen = { p -> vm.navigate(openPoint(p)) },
+                        onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
+                        onDismiss = { scope.launch(Dispatchers.IO) { links.dismiss(s.link) } },
+                        onUndo = { scope.launch(Dispatchers.IO) { links.undo(s.link) } },
+                    )
                 }
                 if (shownMaybe.isNotEmpty() && !busy) {
                     item(key = "maybe-head") {
@@ -176,7 +186,14 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                         }
                     }
                     items(shownMaybe, key = { "maybe:" + it.link.a.key + "~" + it.link.b.key }) { s ->
-                        LinkCard(s, maybe = true, onOpen = { p -> vm.navigate(openPoint(p)) })
+                        LinkCard(
+                            s,
+                            maybe = true,
+                            onOpen = { p -> vm.navigate(openPoint(p)) },
+                            onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
+                            onDismiss = { scope.launch(Dispatchers.IO) { links.dismiss(s.link) } },
+                            onUndo = { scope.launch(Dispatchers.IO) { links.undo(s.link) } },
+                        )
                     }
                 }
             }
@@ -205,9 +222,9 @@ private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Get connections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
             Text(
-                "Three models do this on your phone: Gemma 4 E2B reads for the key ideas and labels them, " +
-                    "EmbeddingGemma compares them, and Qwen3 4B checks each link and throws out weak ones. " +
-                    "Nothing leaves your phone.",
+                "Four models do this on your phone: Gemma 4 E2B reads for the key ideas and labels them, " +
+                    "EmbeddingGemma compares them, Qwen3 4B checks each link and throws out weak ones, and " +
+                    "Gemma 4 E4B writes how the two sides connect. Nothing leaves your phone.",
                 style = MaterialTheme.typography.bodyLarge,
             )
             for (m in needed) {
@@ -237,7 +254,7 @@ private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads
             val idle = missing.filter { downloads[it.id] == null || downloads[it.id]?.failed != null }
             if (idle.isNotEmpty()) {
                 Button(onClick = { idle.forEach(onGet) }, modifier = Modifier.testTag("links-get")) {
-                    Text(if (idle.size == missing.size) "Download both (${ModelManager.formatBytes(total)})" else "Download the rest")
+                    Text(if (idle.size == missing.size) "Download all (${ModelManager.formatBytes(total)})" else "Download the rest")
                 }
             }
         }
@@ -330,7 +347,14 @@ private fun whenText(ms: Long): String {
 
 /** One link: the shared idea on top, then each side with the words that back it. */
 @Composable
-fun LinkCard(s: Connections.Shown, maybe: Boolean = false, onOpen: (Links.Point) -> Unit) {
+fun LinkCard(
+    s: Connections.Shown,
+    maybe: Boolean = false,
+    onOpen: (Links.Point) -> Unit,
+    onKeep: () -> Unit = {},
+    onDismiss: () -> Unit = {},
+    onUndo: () -> Unit = {},
+) {
     val dark = LocalLook.current.dark
     val chip = if (maybe) (if (dark) NightGlow.Peach else Confetti.Sunshine) else if (dark) NightGlow.Mint else Confetti.Mint
     val sideA = if (dark) NightGlow.Sky else Confetti.Sky
@@ -351,12 +375,32 @@ fun LinkCard(s: Connections.Shown, maybe: Boolean = false, onOpen: (Links.Point)
                     )
                 }
             }
+            if (s.link.why.isNotBlank()) {
+                Text(
+                    s.link.why,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).testTag("link-why"),
+                )
+            }
             Spacer(Modifier.height(6.dp))
             LinkSide(s.link.a, s.titleA, s.folderA, sideA) { onOpen(s.link.a) }
             Row(Modifier.padding(start = 26.dp)) {
                 Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant))
             }
             LinkSide(s.link.b, s.titleB, s.folderB, sideB) { onOpen(s.link.b) }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (s.kept) {
+                    Text("Kept", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = onUndo, modifier = Modifier.testTag("link-undo")) { Text("Undo") }
+                } else {
+                    TextButton(onClick = onDismiss, modifier = Modifier.testTag("link-dismiss")) { Text("Dismiss") }
+                    TextButton(onClick = onKeep, modifier = Modifier.testTag("link-keep")) { Text("Keep") }
+                }
+            }
         }
     }
 }

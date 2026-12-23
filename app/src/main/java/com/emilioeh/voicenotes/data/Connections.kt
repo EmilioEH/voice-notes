@@ -51,14 +51,17 @@ class Connections(private val app: VoiceNotesApp) {
      */
     data class Funnel(val ideas: Int, val pairs: Int, val checked: Int, val passed: Int, val maybe: Int, val unread: Int = 0)
 
-    /** A link ready to show, with each side's title and folder. */
-    data class Shown(val link: Links.Link, val titleA: String, val folderA: String?, val titleB: String, val folderB: String?)
+    /** A link ready to show, with each side's title and folder, and whether the person kept it. */
+    data class Shown(val link: Links.Link, val titleA: String, val folderA: String?, val titleB: String, val folderB: String?, val kept: Boolean = false)
 
     private val dir = File(app.filesDir, "connections").apply { mkdirs() }
     private val itemsDir = File(dir, "items").apply { mkdirs() }
     private val linksFile = File(dir, "links.json")
     private val vectorsFile = File(dir, "tags.vec")
     private val judgedFile = File(dir, "judged.json")
+    private val writtenFile = File(dir, "written.json")
+    /** The person's keep and dismiss choices, with the link each was about. */
+    private val choicesFile = File(dir, "choices.json")
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -75,14 +78,62 @@ class Connections(private val app: VoiceNotesApp) {
 
     @Volatile private var loaded = false
 
-    /** The three models connections need. */
+    /** The four models connections need. */
     val models: List<ModelInfo> get() = listOfNotNull(
         app.models.byId(ModelCatalog.LINKS_LLM_ID),
         app.models.byId(ModelCatalog.LINKS_EMBED_ID),
         app.models.byId(ModelCatalog.LINKS_JUDGE_ID),
+        app.models.byId(ModelCatalog.LINKS_WRITER_ID),
     )
 
-    val modelsReady: Boolean get() = models.size == 3 && models.all { it.id in app.models.installed.value }
+    val modelsReady: Boolean get() = models.size == MODEL_COUNT && models.all { it.id in app.models.installed.value }
+
+    // ------------------------------------------------------------------ keep and dismiss
+
+    private class Choice(val keep: Boolean, val link: Links.Link, val at: Long)
+
+    @Volatile private var choices: Map<String, Choice>? = null
+
+    private fun choices(): Map<String, Choice> = choices ?: readChoices().also { choices = it }
+
+    /** Keeps a link: it stays on the tab, and the checker learns this kind is worth the person's time. */
+    fun keep(link: Links.Link) = choose(link, keep = true)
+
+    /** Dismisses a link: it leaves the tab for good, and the checker learns this kind isn't worth it. */
+    fun dismiss(link: Links.Link) = choose(link, keep = false)
+
+    /** Takes back a keep or a dismiss. */
+    fun undo(link: Links.Link) {
+        synchronized(this) {
+            val next = choices().toMutableMap().apply { remove(pairKey(link)) }
+            writeChoices(next)
+            choices = next
+        }
+        refreshShown()
+    }
+
+    private fun choose(link: Links.Link, keep: Boolean) {
+        synchronized(this) {
+            val next = choices().toMutableMap().apply { put(pairKey(link), Choice(keep, link, System.currentTimeMillis())) }
+            writeChoices(next)
+            choices = next
+        }
+        refreshShown()
+    }
+
+    /** Bumped so the tab redraws after a keep or dismiss. */
+    private val _choiceCount = MutableStateFlow(0)
+    val choiceCount: StateFlow<Int> = _choiceCount.asStateFlow()
+
+    private fun refreshShown() { _choiceCount.value = _choiceCount.value + 1 }
+
+    fun isKept(link: Links.Link) = choices()[pairKey(link)]?.keep == true
+
+    /** The person's latest keeps and dismissals, as examples for the checker. */
+    private fun examples(): List<Links.Example> = choices().values.sortedByDescending { it.at }.let { all ->
+        (all.filter { it.keep }.take(EXAMPLES_EACH) + all.filter { !it.keep }.take(EXAMPLES_EACH))
+            .map { Links.Example(it.link.shared, it.link.a.text, it.link.b.text, it.keep) }
+    }
 
     fun ensureLoaded() {
         if (loaded) return
@@ -122,22 +173,28 @@ class Connections(private val app: VoiceNotesApp) {
     /** True when something is new or changed since the links were last found. */
     val hasWork: Boolean get() = _status.value.waiting > 0
 
+    /** The links to show: kept ones first, then the rest, without any the person dismissed. */
     fun shown(): List<Shown> {
         ensureLoaded()
-        return toShown(_links.value)
+        val c = choices()
+        val kept = c.values.filter { it.keep }.sortedByDescending { it.at }.map { it.link }
+        val keptKeys = kept.map { pairKey(it) }.toSet()
+        val rest = _links.value.filter { c[pairKey(it)] == null && pairKey(it) !in keptKeys }
+        return toShown(kept, kept = true) + toShown(rest)
     }
 
-    /** The close calls, ready to show. */
+    /** The close calls, ready to show, without any the person kept or dismissed. */
     fun shownMaybe(): List<Shown> {
         ensureLoaded()
-        return toShown(_maybe.value)
+        val c = choices()
+        return toShown(_maybe.value.filter { c[pairKey(it)] == null })
     }
 
-    private fun toShown(list: List<Links.Link>): List<Shown> =
+    private fun toShown(list: List<Links.Link>, kept: Boolean = false): List<Shown> =
         list.mapNotNull { l ->
             val ta = titleOf(l.a.source) ?: return@mapNotNull null
             val tb = titleOf(l.b.source) ?: return@mapNotNull null
-            Shown(l, ta, folderNameOf(l.a.source), tb, folderNameOf(l.b.source))
+            Shown(l, ta, folderNameOf(l.a.source), tb, folderNameOf(l.b.source), kept)
         }
 
     private fun titleOf(key: String): String? {
@@ -204,11 +261,13 @@ class Connections(private val app: VoiceNotesApp) {
         releaseLanguageModel: () -> Unit,
         judge: Ask,
         releaseJudge: () -> Unit,
+        writer: Ask,
+        releaseWriter: () -> Unit,
         shouldStop: () -> Boolean,
         progress: (String, Float?) -> Unit,
     ) {
         ensureLoaded()
-        check(modelsReady) { "Connections need their two models downloaded first." }
+        check(modelsReady) { "Connections need their models downloaded first." }
         _status.value = _status.value.copy(running = true, error = null)
         fun phase(p: String, f: Float?) {
             _status.value = _status.value.copy(phase = p, fraction = f)
@@ -298,7 +357,10 @@ class Connections(private val app: VoiceNotesApp) {
             phase("Finding links", null)
             val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
             val matched = Links.match(tagged, { centred[it] }, { subjectOf(it) })
-            val candidates = Links.toJudge(matched)
+            // Pairs the person kept or dismissed aren't read again.
+            val chosen = choices()
+            val candidates = Links.toJudge(matched.filter { chosen[pairKey(it)] == null })
+            val examples = examples()
 
             // 4. The checker reads each possible link; only the ones it passes are shown. Its answers are kept,
             //    so a pair is only read once.
@@ -310,7 +372,7 @@ class Connections(private val app: VoiceNotesApp) {
                 judged[k]?.let { fresh[k] = it; return@forEachIndexed }
                 if (shouldStop()) throw Stopped()
                 phase("Checking links", i.toFloat() / candidates.size)
-                val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b), 40, 0.2f) ?: throw Stopped()
+                val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b, examples), 40, 0.2f) ?: throw Stopped()
                 // An answer that can't be read isn't kept, so the pair is asked again next time.
                 val verdict = Links.parseJudge(reply)
                 if (verdict == null) unread++ else fresh[k] = verdict
@@ -330,15 +392,40 @@ class Connections(private val app: VoiceNotesApp) {
             }).take(MAX_MAYBE)
             val funnel = Funnel(tagged.size, matched.size, candidates.size, passed.size,
                 candidates.count { fresh[pairKey(it)]?.first == Links.JUDGE_PASS - 1 }, unread)
+
+            // 5. The writer explains each link shown and each close call: what they share and how each side
+            //    shows it. It only explains; the checker already decided. Its writing is kept too.
+            val written = readWritten()
+            val writtenNow = HashMap<String, Pair<String, String>>()
+            val toWrite = found + close
+            toWrite.forEachIndexed { i, l ->
+                val k = pairKey(l)
+                written[k]?.let { writtenNow[k] = it; return@forEachIndexed }
+                if (shouldStop()) throw Stopped()
+                phase("Writing how they connect", i.toFloat() / toWrite.size)
+                val reply = writer.ask(Links.WRITER_SYSTEM, Links.writerPrompt(l.a, l.b), 160, 0.7f) ?: throw Stopped()
+                when (val w = Links.parseWriter(reply)) {
+                    is Links.Written.Link -> writtenNow[k] = w.shared to w.why
+                    Links.Written.None -> writtenNow[k] = "" to ""
+                    null -> Unit
+                }
+            }
+            releaseWriter()
+            // Kept links keep their writing even when they aren't among this look's links.
+            choices().forEach { (k, c) -> written[k]?.let { if (c.keep) writtenNow.putIfAbsent(k, it) } }
+            writeWritten(writtenNow)
+            fun withWhy(l: Links.Link) = writtenNow[pairKey(l)]?.second?.takeIf { it.isNotBlank() }?.let { l.copy(why = it) } ?: l
+            val foundW = found.map(::withWhy)
+            val closeW = close.map(::withWhy)
             CrashReporter.crumb("connections: $funnel")
             val now = System.currentTimeMillis()
-            writeLinks(now, found, close, funnel)
-            _links.value = found
-            _maybe.value = close
+            writeLinks(now, foundW, closeW, funnel)
+            _links.value = foundW
+            _maybe.value = closeW
             _funnel.value = funnel
             _status.value = _status.value.copy(madeAt = now)
         } catch (t: Throwable) {
-            if (t !is Stopped) {
+            if (t !is Stopped && t !is com.emilioeh.voicenotes.ai.LlamaEngine.GaveUp) {
                 CrashReporter.crumb("connections failed: $t")
                 _status.value = _status.value.copy(error = t.message ?: t.toString())
             }
@@ -414,12 +501,47 @@ class Connections(private val app: VoiceNotesApp) {
 
     private fun linksJson(list: List<Links.Link>) = JSONArray().also { arr ->
         for (l in list) arr.put(JSONObject().put("a", pointJson(l.a)).put("b", pointJson(l.b))
-            .put("tag", l.shared).put("tagB", l.sharedB).put("score", l.score.toDouble()))
+            .put("tag", l.shared).put("tagB", l.sharedB).put("score", l.score.toDouble()).put("why", l.why))
     }
 
     private fun linksOf(arr: JSONArray?): List<Links.Link> = if (arr == null) emptyList() else (0 until arr.length()).map { i ->
         val l = arr.getJSONObject(i)
-        Links.Link(pointOf(l.getJSONObject("a")), pointOf(l.getJSONObject("b")), l.optString("tag"), l.optString("tagB"), l.optDouble("score").toFloat())
+        linkOf(arr.getJSONObject(i))
+    }
+
+    private fun linkJson(l: Links.Link) = JSONObject().put("a", pointJson(l.a)).put("b", pointJson(l.b))
+        .put("tag", l.shared).put("tagB", l.sharedB).put("score", l.score.toDouble()).put("why", l.why)
+
+    private fun linkOf(l: JSONObject) = Links.Link(pointOf(l.getJSONObject("a")), pointOf(l.getJSONObject("b")),
+        l.optString("tag"), l.optString("tagB"), l.optDouble("score").toFloat(), l.optString("why"))
+
+    private fun readWritten(): Map<String, Pair<String, String>> = runCatching {
+        if (!writtenFile.exists()) return emptyMap()
+        val o = JSONObject(writtenFile.readText())
+        if (o.optInt("v") != WRITER_VERSION) return emptyMap()
+        val arr = o.getJSONArray("pairs")
+        (0 until arr.length()).associate { i -> arr.getJSONObject(i).let { it.getString("k") to (it.optString("s") to it.optString("w")) } }
+    }.getOrDefault(emptyMap())
+
+    private fun writeWritten(map: Map<String, Pair<String, String>>) {
+        val arr = JSONArray()
+        for ((k, v) in map) arr.put(JSONObject().put("k", k).put("s", v.first).put("w", v.second))
+        atomicWrite(writtenFile, JSONObject().put("v", WRITER_VERSION).put("pairs", arr).toString())
+    }
+
+    private fun readChoices(): Map<String, Choice> = runCatching {
+        if (!choicesFile.exists()) return emptyMap()
+        val arr = JSONObject(choicesFile.readText()).getJSONArray("choices")
+        (0 until arr.length()).associate { i ->
+            val o = arr.getJSONObject(i)
+            o.getString("k") to Choice(o.getBoolean("keep"), linkOf(o.getJSONObject("link")), o.optLong("at"))
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun writeChoices(map: Map<String, Choice>) {
+        val arr = JSONArray()
+        for ((k, c) in map) arr.put(JSONObject().put("k", k).put("keep", c.keep).put("link", linkJson(c.link)).put("at", c.at))
+        atomicWrite(choicesFile, JSONObject().put("choices", arr).toString())
     }
 
     private fun writeLinks(madeAt: Long, list: List<Links.Link>, maybe: List<Links.Link>, funnel: Funnel) {
@@ -484,6 +606,14 @@ class Connections(private val app: VoiceNotesApp) {
         const val JUDGE_VERSION = 1
         /** Close calls shown at most. */
         const val MAX_MAYBE = 10
+        /** Models connections need: points and tags, comparing, the checker and the writer. */
+        const val MODEL_COUNT = 4
+        /** Bumped when the writer's question changes, so kept writing is thrown away. */
+        const val WRITER_VERSION = 1
+        /** The writer's room: the two ideas, their words and the answer. */
+        const val WRITER_CONTEXT = 2048
+        /** Keeps and dismissals shown to the checker as examples, of each. */
+        const val EXAMPLES_EACH = 3
 
         /** How far the last look got, in a sentence for the Links tab. */
         fun funnelText(f: Funnel): String = buildString {

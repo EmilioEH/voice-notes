@@ -80,7 +80,10 @@ class JobManager(private val context: Context) {
         private set
     private val whisper = WhisperEngine()
     private val sherpa = SherpaEngine()
-    private val llama = LlamaEngine()
+    private val llama = LlamaEngine("the job engine").also { e ->
+        e.giveUp = { cancelCurrent }
+        e.onWait = { _current.value?.let { p -> _current.value = p.copy(phase = "Waiting for listening to free the model") } }
+    }
     private val diarizer = SpeakerDiarizer()
 
     private val _queue = MutableStateFlow<List<Job>>(emptyList())
@@ -161,12 +164,14 @@ class JobManager(private val context: Context) {
         val job = Job.Connections(ids.getAndIncrement())
         try {
             cancelCurrent = false
+            llama.giveUp = { cancelCurrent || shouldStop() }
             runConnections(job, { _current.value = it }, shouldStop)
         } catch (t: Throwable) {
             com.emilioeh.voicenotes.diag.CrashReporter.crumb("connections while charging: $t")
         } finally {
             _current.value = null
             llama.release()
+            llama.giveUp = { cancelCurrent }
             running.set(false)
         }
         // Anything queued meanwhile still runs.
@@ -259,6 +264,8 @@ class JobManager(private val context: Context) {
                 _messages.tryEmit("Stopped")
             } catch (c: AudioDecoder.DecodeCancelled) {
                 _messages.tryEmit("Stopped")
+            } catch (c: LlamaEngine.GaveUp) {
+                _messages.tryEmit("Stopped")
             } catch (t: Throwable) {
                 val msg = t.message ?: t.toString()
                 _errors.value = _errors.value + (job.recordingId to msg)
@@ -288,7 +295,7 @@ class JobManager(private val context: Context) {
             is Job.Speakers -> "Speaker labels"
             is Job.Generate -> (if (job.type.isNotes) "Notes" else job.type.label) + " with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
             is Job.NameFolders -> return "Folder names with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
-            is Job.Connections -> return "Connections with Gemma 4 E2B, EmbeddingGemma 2 and Qwen3 4B"
+            is Job.Connections -> return "Connections with Gemma 4 E2B, EmbeddingGemma 2, Qwen3 4B and Gemma 4 E4B"
             is Job.Recap -> return "Daily recap for ${java.time.LocalDate.ofEpochDay(job.day)} with " + (app.models.selected(ModelKind.LLM)?.name ?: "no model")
         }
         val audio = rec?.let { "${it.audioFileName}, ${it.durationMs / 1000}s, ${app.store.audioFile(it).length() / 1024} KB" } ?: "?"
@@ -730,12 +737,14 @@ class JobManager(private val context: Context) {
         val links = app.connections
         val model = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID) ?: return
         val checker = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_JUDGE_ID) ?: return
+        val writerModel = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_WRITER_ID) ?: return
         val settings = app.settings.current
         update(JobProgress(job, "Looking for connections"))
         whisper.release()
         sherpa.release()
         var loaded = false
         var checkerLoaded = false
+        var writerLoaded = false
         links.run(
             ask = ask@{ system, user, maxTokens, temperature ->
                 if (cancelCurrent || shouldStop()) return@ask null
@@ -757,6 +766,16 @@ class JobManager(private val context: Context) {
                     ?.let { Summarizer.cleanOutput(it) }
             },
             releaseJudge = { if (checkerLoaded) { llama.release(); checkerLoaded = false } },
+            writer = writer@{ system, user, maxTokens, temperature ->
+                if (cancelCurrent || shouldStop()) return@writer null
+                if (!writerLoaded) {
+                    llama.load(app.models.file(writerModel).absolutePath, com.emilioeh.voicenotes.data.Connections.WRITER_CONTEXT, settings.threads)
+                    writerLoaded = true
+                }
+                llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { })
+                    ?.let { Summarizer.cleanOutput(it) }
+            },
+            releaseWriter = { if (writerLoaded) { llama.release(); writerLoaded = false } },
             shouldStop = { cancelCurrent || shouldStop() },
             progress = { phase, fraction -> update(JobProgress(job, phase, fraction)) },
         )

@@ -200,4 +200,28 @@ class LinksTest {
             Connections.funnelText(Connections.Funnel(60, 70, 40, 3, 1, 2)),
         )
     }
+
+    @Test fun readsTheWritersAnswer() {
+        assertEquals(
+            Links.Written.Link("small steps beat big plans", "A ships a beta each week. B grows one street at a time."),
+            Links.parseWriter("Shared: small steps beat big plans\nWhy: A ships a beta each week.\nB grows one street at a time."),
+        )
+        assertEquals(
+            Links.Written.Link("late signs of an early cause", "Both only showed the problem later."),
+            Links.parseWriter("**Shared:** late signs of an early cause\n**Why:** Both only showed the problem later."),
+        )
+        assertEquals(Links.Written.None, Links.parseWriter("NONE"))
+        assertEquals(null, Links.parseWriter("They are both about change."))
+    }
+
+    @Test fun showsTheCheckerThePersonsChoices() {
+        val a = Links.Point("rec:x", "Idea one.", "said one", -1, -1)
+        val b = Links.Point("read:y", "Idea two.", "wrote two", -1, 0)
+        val plain = Links.judgePrompt(a, b)
+        val taught = Links.judgePrompt(a, b, listOf(Links.Example("small steps win", "one", "two", true), Links.Example("people feel things", "three", "four", false)))
+        assertTrue(plain.startsWith("Idea A: "))
+        assertTrue(taught.contains("Kept: small steps win (one / two)"))
+        assertTrue(taught.contains("Dismissed: people feel things (three / four)"))
+        assertTrue(taught.endsWith(plain))
+    }
 }
