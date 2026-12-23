@@ -169,7 +169,15 @@ class ScreenshotTest {
             }
             compose.mainClock.advanceTimeBy(1_000)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
-            compose.onNodeWithText("Next 7 days").assertExists()
+            if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isEmpty()) {
+                val st = app.store
+                val recs = st.recordings.value
+                throw AssertionError(
+                    "to-dos list empty: ${recs.size} recordings " + recs.map { it.id.take(6) + ":" + it.title } +
+                        ", to-dos file: " + recs.map { st.output(it.id, OutputType.TODOS)?.length } +
+                        ", loops ${com.emilioeh.voicenotes.data.NoteItems.loops(st).size}, recorder ${com.emilioeh.voicenotes.work.RecordingService.state.value}",
+                )
+            }
             compose.onNodeWithTag("schedule").assertExists()
             compose.onNodeWithText("Send the beta build to the testers").assertExists()
         }
