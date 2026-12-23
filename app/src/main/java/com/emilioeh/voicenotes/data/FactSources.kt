@@ -105,6 +105,13 @@ object FactSources {
         return (listOf(sentences[0].trim()) + top.filter { it != 0 }.map { sentences[it].trim() }).joinToString(" … ")
     }
 
+    private fun search(q: String): List<Pair<String, String>> {
+        if (q.isBlank()) return emptyList()
+        val o = JSONObject(get("https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=3&srprop=snippet&format=json&utf8=1&srsearch=" + enc(q)))
+        val arr = o.getJSONObject("query").getJSONArray("search")
+        return (0 until arr.length()).map { i -> arr.getJSONObject(i).let { it.optString("title") to it.optString("snippet") } }
+    }
+
     fun pubmed(claim: String): List<FactCheck.Evidence> {
         val ids = JSONObject(get("https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&retmode=json&retmax=3&term=" + enc(keywords(claim, 6))))
             .getJSONObject("esearchresult").getJSONArray("idlist")
