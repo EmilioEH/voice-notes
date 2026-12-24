@@ -54,6 +54,8 @@ data class LiveState(
     val current: String = "",
     /** The newest word, shown faded after the last line once it has settled; empty while it may still change. */
     val tail: String = "",
+    /** When the newest word was said. */
+    val tailAtMs: Long = -1,
     /** True when the phone can't keep up with the live model: the words run late, and they catch up. */
     val behind: Boolean = false,
     /** When the last word was heard, in ms from the start (to tell when sound has no words in it). */
@@ -331,6 +333,7 @@ class LiveSession(private val recordingId: String) {
             lines = LiveLines.group(bits),
             current = shown.joinToString(" ") { it.second },
             tail = tail,
+            tailAtMs = if (tail.isNotEmpty()) keep?.first ?: -1 else -1,
             lastWordAtMs = maxOf(_state.value.lastWordAtMs, lastAt),
             doneMs = doneMs,
             voices = turns.map { it.third }.distinct().size,

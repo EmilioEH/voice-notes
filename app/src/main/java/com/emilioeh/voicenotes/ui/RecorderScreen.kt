@@ -187,8 +187,6 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
 
 /** How long sound can go on with no words heard before the screen says so. */
 private const val NO_WORDS_MS = 20_000L
-/** New words that arrive together glide in over about this long. */
-private const val WORD_GLIDE_MS = 240L
 /** How long Stop is held to end the recording. */
 private const val HOLD_MS = 700
 
@@ -511,7 +509,8 @@ internal fun rowsOf(live: LiveState, s: RecorderUiState): List<LiveRow> {
             ),
         )
     }
-    if (lines.isEmpty() && live.tail.isNotBlank()) add(LiveRow("now", LiveRow.Kind.NOW, "", tail = live.tail))
+    // Same key as the line this word will start, so its sweep carries on there.
+    if (lines.isEmpty() && live.tail.isNotBlank()) add(LiveRow("l${live.tailAtMs}", LiveRow.Kind.NOW, "", tail = live.tail))
     marksBefore(Long.MAX_VALUE)
     return out
 }
@@ -536,47 +535,13 @@ private fun LiveLineRow(r: LiveRow, big: Boolean) {
             val ink = MaterialTheme.colorScheme.onSurface
             val faded = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
             val underline = look.action
-            val full = if (r.tail.isBlank()) r.text else if (r.text.isEmpty()) r.tail else r.text + " " + r.tail
-            // New words glide in one at a time, even when the model hands over a few at once. The
-            // words still to come keep their place (drawn clear), so the lines don't jump.
-            var shownLen by remember { mutableIntStateOf(full.length) }
-            var fromLen by remember { mutableIntStateOf(full.length) }
-            val fade = remember { Animatable(1f) }
-            LaunchedEffect(full) {
-                if (shownLen > full.length) shownLen = full.length
-                while (shownLen < full.length) {
-                    val next = full.indexOf(' ', shownLen + 1).let { if (it < 0) full.length else it }
-                    val left = full.substring(shownLen).count { it == ' ' } + 1
-                    delay((WORD_GLIDE_MS / left).coerceIn(30L, 90L))
-                    fromLen = shownLen
-                    shownLen = next
-                    fade.snapTo(0f)
-                    launch { fade.animateTo(1f, tween(180)) }
-                }
-                fromLen = shownLen
-            }
-            val tailAt = full.length - r.tail.length
-            val text = buildAnnotatedString {
-                append(full)
-                for (u in r.unsure) {
-                    if (u.first >= 0 && u.last < r.text.length && u.last >= u.first) {
-                        addStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = underline), u.first, u.last + 1)
-                    }
-                }
-                if (r.tail.isNotBlank()) addStyle(SpanStyle(color = faded), tailAt, full.length)
-                val upTo = shownLen.coerceIn(0, full.length)
-                val from = fromLen.coerceIn(0, upTo)
-                if (from < upTo && fade.value < 1f) {
-                    val base = if (from >= tailAt && r.tail.isNotBlank()) faded else ink
-                    addStyle(SpanStyle(color = base.copy(alpha = base.alpha * fade.value)), from, upTo)
-                }
-                if (upTo < full.length) addStyle(SpanStyle(color = Color.Transparent), upTo, full.length)
-            }
             Column(Modifier.fillMaxWidth().testTag(if (r.kind == LiveRow.Kind.NOW) "live-now" else "live-line")) {
-                Text(
-                    text,
+                // New words sweep in left to right: faded first, then the ink fills each one as it settles.
+                SweepText(
+                    text = r.text, tail = r.tail, unsure = r.unsure,
                     style = MaterialTheme.typography.bodyLarge.copy(fontSize = if (big) 20.sp else 19.sp, lineHeight = if (big) 30.sp else 28.sp),
-                    color = ink,
+                    ink = ink, faded = faded, underline = underline,
+                    animateFirst = r.kind == LiveRow.Kind.NOW,
                 )
                 r.tag?.let { TagChip(it, Modifier.padding(top = 6.dp)) }
             }

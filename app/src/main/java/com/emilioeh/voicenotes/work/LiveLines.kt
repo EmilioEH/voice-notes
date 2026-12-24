@@ -55,13 +55,15 @@ object LiveLines {
 
     /**
      * The words of the line being heard that are safe to show: all but the last, which may still
-     * be half a word ("Capt" before "Captain"). The last one shows, faded, once it has come back the
-     * same twice in a row ([stable]).
+     * be half a word ("Capt" before "Captain"). The last one shows, faded, once it has come back at
+     * the same moment twice in a row, and then keeps showing while its letters change.
      */
     fun settled(words: List<Pair<Long, String>>, previousTail: Pair<Long, String>?): Triple<List<Pair<Long, String>>, String, Pair<Long, String>?> {
         if (words.isEmpty()) return Triple(emptyList(), "", null)
         val tail = words.last()
-        val stable = previousTail != null && previousTail.first == tail.first && previousTail.second == tail.second
+        // A new word waits one update, in case the model takes it back. Once shown, it stays shown
+        // while it changes ("finish" to "finished"), so it never vanishes and comes back.
+        val stable = previousTail != null && previousTail.first == tail.first
         return Triple(words.dropLast(1), if (stable) tail.second else "", tail)
     }
 }

@@ -55,7 +55,11 @@ class LiveLinesTest {
         assertEquals("", tail)
         val again = LiveLines.settled(words, keep)
         assertEquals("Capt", again.second)
-        val grown = LiveLines.settled(listOf(0L to "the", 300L to "Captain"), keep)
-        assertEquals("", grown.second)
+        // Once shown it stays shown while it grows, so it never vanishes and comes back.
+        val grown = LiveLines.settled(listOf(0L to "the", 300L to "Captain"), again.third)
+        assertEquals("Captain", grown.second)
+        // A brand-new word still waits one update.
+        val next = LiveLines.settled(listOf(0L to "the", 300L to "Captain", 900L to "Mar"), grown.third)
+        assertEquals("", next.second)
     }
 }
