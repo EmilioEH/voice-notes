@@ -50,8 +50,10 @@ data class LiveState(
     val pieces: Boolean = false,
     val loading: Boolean = false,
     val lines: List<LiveLine> = emptyList(),
-    /** The line being heard right now, not finished yet. */
+    /** The line being heard right now, not finished yet (already part of [lines]). */
     val current: String = "",
+    /** The newest word, shown faded after the last line once it has settled; empty while it may still change. */
+    val tail: String = "",
     /** When the last word was heard, in ms from the start (to tell when sound has no words in it). */
     val lastWordAtMs: Long = -1,
     /** How much of the recording already has its finished transcript. */
@@ -99,6 +101,9 @@ class LiveSession(private val recordingId: String) {
     @Volatile private var heardMs = 0L
     private val finished = ArrayList<LiveTranscriber.Utterance>()
     @Volatile private var current: LiveTranscriber.Utterance? = null
+    private val level = com.emilioeh.voicenotes.ai.LiveGain()
+    /** The newest word as last shown, to tell when it has settled. */
+    private var lastTail: Pair<Long, String>? = null
 
     // Finished transcript so far.
     private var cutAt = 0L
@@ -129,15 +134,14 @@ class LiveSession(private val recordingId: String) {
             written += n
             energy.add(f)
         }
-        // If the live model falls more than about ten seconds behind, skip ahead: the draft gets a
-        // gap, the transcript doesn't (it's read from the file).
-        if (liveModel != null) {
-            if (queue.size > 100) queue.clear()
-            queue.offer(f)
-        }
+        // The live model never skips sound: if the phone is busy it falls behind for a moment and
+        // catches up, rather than leaving a gap in the words.
+        if (liveModel != null) queue.offer(f.copyOf())
     }
 
     private fun runWords() {
+        // The words on screen come first: the transcript pieces wait for them, not the other way.
+        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND) }
         val m = liveModel ?: return
         val live = try {
             LiveTranscriber(app.models.dir(m), 2)
@@ -152,7 +156,7 @@ class LiveSession(private val recordingId: String) {
             while (true) {
                 val f = queue.poll(200, TimeUnit.MILLISECONDS)
                 if (f == null) { if (stopping) break else continue }
-                val us = live.accept(f)
+                val us = live.accept(level.apply(f))
                 fed += f.size
                 heardMs = fed * 1000 / PieceCuts.RATE
                 synchronized(finished) {
@@ -259,26 +263,29 @@ class LiveSession(private val recordingId: String) {
         val uns = synchronized(segments) { unsure.toList() }
         val doneMs = segs.lastOrNull()?.endMs?.let { maxOf(it, cutAt * 1000 / PieceCuts.RATE) } ?: (cutAt * 1000 / PieceCuts.RATE)
         val withSpeakers = if (turns.isNotEmpty()) Speakers.assignRaw(segs, turns) else segs
-        val lines = ArrayList<LiveLine>(withSpeakers.size + 8)
-        for (s in withSpeakers) {
-            lines += LiveLine(s.startMs, s.endMs, s.text.trim(), s.speaker, LiveTags.tag(s.text), LiveWords.ranges(s, uns))
-        }
+        val bits = ArrayList<LiveLines.Bit>(withSpeakers.size + 8)
+        for (s in withSpeakers) bits += LiveLines.Bit(s.startMs, s.endMs, s.text.trim(), s.speaker, LiveWords.ranges(s, uns))
         // The draft for what Parakeet hasn't reached yet.
         val (done, cur) = synchronized(finished) { finished.toList() to current }
         var lastAt = -1L
         for (u in done) {
             val words = u.words.filter { it.first >= doneMs }
             if (words.isEmpty()) continue
-            val text = words.joinToString(" ") { it.second }
-            lines += LiveLine(words.first().first, words.last().first + 400, text, tag = LiveTags.tag(text), draft = true)
+            bits += LiveLines.Bit(words.first().first, words.last().first + 400, words.joinToString(" ") { it.second }, draft = true)
             lastAt = maxOf(lastAt, words.last().first)
         }
         val curWords = cur?.words?.filter { it.first >= doneMs }.orEmpty()
+        val (shown, tail, keep) = LiveLines.settled(curWords, lastTail)
+        lastTail = keep
+        if (shown.isNotEmpty()) {
+            bits += LiveLines.Bit(shown.first().first, shown.last().first + 400, shown.joinToString(" ") { it.second }, draft = true)
+        }
         curWords.lastOrNull()?.let { lastAt = maxOf(lastAt, it.first) }
         if (lastAt < 0) lastAt = segs.lastOrNull()?.endMs ?: -1L
         _state.value = _state.value.copy(
-            lines = lines,
-            current = curWords.joinToString(" ") { it.second },
+            lines = LiveLines.group(bits),
+            current = shown.joinToString(" ") { it.second },
+            tail = tail,
             lastWordAtMs = maxOf(_state.value.lastWordAtMs, lastAt),
             doneMs = doneMs,
             voices = turns.map { it.third }.distinct().size,

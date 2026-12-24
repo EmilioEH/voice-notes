@@ -14,6 +14,8 @@ class LiveTagsTest {
         assertEquals(LiveTags.Tag.DECISION, LiveTags.tag("We decided to ship on Monday, I'll tell the team."))
         assertEquals(null, LiveTags.tag("It was raining all morning."))
         assertEquals(null, LiveTags.tag("I'll be right back."))
+        assertEquals(null, LiveTags.tag("This doesn't make sense here, and I'll show you."))
+        assertEquals(null, LiveTags.tag("And I'd also say that it's not smooth."))
     }
 
     @Test fun aRequestIsNotSomeonesOwnPlan() {

@@ -29,7 +29,8 @@ object LiveTags {
     /** Things said in the moment that aren't plans ("I'll be right back", "let me see"). */
     private val NOT_A_PLAN = Regex(
         """\b(i['’]ll be right back|let me (see|think|check that|guess)|i['’]ll tell you what|can you hear me|""" +
-            """could you repeat|can you see)\b""",
+            """could you repeat|can you see|(i['’]ll|let me|i will|i['’]m going to) (show|tell) you|""" +
+            """i['’]ll (say|admit|be honest)|i (have|need) to say|i['’]d (also )?say|i would say)\b""",
         RegexOption.IGNORE_CASE,
     )
 

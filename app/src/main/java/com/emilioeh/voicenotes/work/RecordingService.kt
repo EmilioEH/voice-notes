@@ -68,6 +68,7 @@ class RecordingService : Service() {
             ACTION_STOP -> stopRecording()
             ACTION_BOOKMARK -> bookmark()
             ACTION_NOTE -> note(intent.getStringExtra(EXTRA_TEXT).orEmpty())
+            ACTION_MIC -> recorder?.useEarbuds(intent.getStringExtra(EXTRA_TEXT) == MIC_EARBUDS)
         }
         return START_NOT_STICKY
     }
@@ -257,6 +258,10 @@ class RecordingService : Service() {
         const val ACTION_BOOKMARK = "bookmark"
         const val ACTION_NOTE = "note"
         const val EXTRA_TEXT = "text"
+        /** Switches the mic while recording; [EXTRA_TEXT] is [MIC_PHONE] or [MIC_EARBUDS]. */
+        const val ACTION_MIC = "mic"
+        const val MIC_PHONE = "phone"
+        const val MIC_EARBUDS = "earbuds"
 
         private val _state = MutableStateFlow(RecorderUiState())
         val state: StateFlow<RecorderUiState> = _state.asStateFlow()

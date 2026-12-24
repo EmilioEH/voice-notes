@@ -35,7 +35,7 @@ class LiveTranscriber(dir: File, threads: Int) : AutoCloseable {
                 // A pause of over a second ends a line; a line never runs past 20 seconds.
                 endpointConfig = EndpointConfig(
                     rule1 = EndpointRule(false, 2.4f, 0.0f),
-                    rule2 = EndpointRule(true, 1.0f, 0.0f),
+                    rule2 = EndpointRule(true, 2.0f, 0.0f),
                     rule3 = EndpointRule(false, 0.0f, 20.0f),
                 ),
                 enableEndpoint = true,

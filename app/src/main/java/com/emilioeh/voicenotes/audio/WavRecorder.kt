@@ -37,6 +37,12 @@ class WavRecorder(private val file: File, context: Context? = null) {
     /** Gets each stretch of audio as it's written to the file (on the recording thread; keep it quick). */
     @Volatile var onAudio: ((ShortArray, Int) -> Unit)? = null
 
+    /** A switch asked for from the recorder screen: true for the earbuds, false for the phone's mic. */
+    @Volatile private var wantEarbuds: Boolean? = null
+
+    /** Moves the recording to the earbuds' mic ([earbuds] true) or the phone's, without stopping it. */
+    fun useEarbuds(earbuds: Boolean) { wantEarbuds = earbuds }
+
     @Volatile private var running = false
     private var worker: Thread? = null
     private val audio: AudioManager? = context?.getSystemService(AudioManager::class.java)
@@ -105,10 +111,24 @@ class WavRecorder(private val file: File, context: Context? = null) {
                 val shorts = ShortArray(bufSize / 2)
                 val bytes = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 record.startRecording()
-                val startedAt = System.currentTimeMillis()
+                var startedAt = System.currentTimeMillis()
                 var checkedRoute = earbuds == null
                 var failures = 0
                 while (running) {
+                    wantEarbuds?.let { want ->
+                        wantEarbuds = null
+                        if (want != (earbuds != null)) {
+                            // Asked for the other mic: close this one and open that, a moment's gap at most.
+                            runCatching { record.stop() }
+                            record.release()
+                            record = (if (want) openBest() else openPhone()) ?: openPhone()
+                                ?: throw IllegalStateException("The microphone stopped working")
+                            record.startRecording()
+                            startedAt = System.currentTimeMillis()
+                            checkedRoute = earbuds == null
+                            failures = 0
+                        }
+                    }
                     val n = record.read(shorts, 0, shorts.size)
                     if (n < 0) {
                         // The mic went away (earbuds out of range or switched off): carry on with the phone's.

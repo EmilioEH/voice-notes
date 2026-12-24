@@ -342,7 +342,7 @@ class LayoutTest {
         val h = compose.onRoot().fetchSemanticsNode().size.height
         val minPx = 48f * app.resources.displayMetrics.density
         fun tagged(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-        val controls = listOf("Mark" to tagged("record-mark"), "Pause" to tagged("record-pause"), "Stop" to tagged("record-stop"), "Note" to tagged("record-note"))
+        val controls = listOf("Mark" to tagged("record-mark"), "Pause" to tagged("record-pause"), "Stop" to tagged("record-stop"), "Mic" to tagged("record-mic"))
         log("${v.name}: root=$h nav=$navBottom ${controls.joinToString { "${it.first}=${it.second}" }}")
         for ((name, b) in controls) {
             if (b.height < minPx - 1f) problems += "${v.name}: $name only ${b.height}px tall"
@@ -352,7 +352,8 @@ class LayoutTest {
             if (controls[i].second.overlaps(controls[j].second)) problems += "${v.name}: ${controls[i].first} overlaps ${controls[j].first}"
         }
         shot("10-${v.name}-d-recorder")
-        compose.onNodeWithTag("record-stop").performClick()
+        // Stop is held to end a recording; its click action stops it straight away.
+        compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.size >= 2 }
         Thread.sleep(1_500)
     }

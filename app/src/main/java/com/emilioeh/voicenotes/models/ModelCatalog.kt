@@ -76,7 +76,9 @@ object ModelCatalog {
     /** The model that writes how a link's two ideas connect. */
     const val LINKS_WRITER_ID = "gemma4-e4b"
     /** The streaming speech model that shows words while recording (NVIDIA Nemotron Speech Streaming, 560 ms). */
-    const val LIVE_ID = "nemotron-streaming-560ms"
+    const val LIVE_ID = "nemotron-streaming-1120ms"
+    /** The first live model (0.56 s steps): its folder goes once the newer one is chosen. */
+    const val OLD_LIVE_SUBDIR = "nemotron-streaming-560ms"
 
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(
@@ -128,12 +130,12 @@ object ModelCatalog {
         // speech model above, run on each stretch as it's recorded.
         ModelInfo(
             LIVE_ID, ModelKind.LIVE, "Live text while recording",
-            "Shows your words on screen as you talk. NVIDIA's Nemotron streaming model, English only. The finished transcript still comes from Parakeet.",
-            "csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25", "encoder.int8.onnx",
-            652_916_849L + 7_257_753L + 1_735_862L + 8_952L,
+            "Shows your words on screen as you talk. NVIDIA's Nemotron streaming model (the steadier 1.1 second version), English only. The finished transcript still comes from Parakeet.",
+            "csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25", "encoder.int8.onnx",
+            652_916_852L + 7_257_753L + 1_735_862L + 8_952L,
             recommended = true,
             extraFiles = listOf("decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"),
-            subdir = "nemotron-streaming-560ms",
+            subdir = "nemotron-streaming-1120ms",
         ),
 
         ModelInfo(

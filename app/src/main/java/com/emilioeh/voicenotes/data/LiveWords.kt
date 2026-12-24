@@ -25,8 +25,25 @@ object LiveWords {
         return SMALL[s] ?: s
     }
 
-    /** Short everyday words: a slip there doesn't change the meaning, so they're never flagged. */
-    private fun worthFlagging(n: String): Boolean = n.length >= 3 || n.any { it.isDigit() }
+    /** Everyday words the two passes often hear a little differently: a slip there changes nothing. */
+    private val COMMON = setOf(
+        "about", "after", "again", "always", "another", "anyway", "around", "because", "before", "being",
+        "could", "doesn't", "don't", "every", "going", "gonna", "gotta", "great", "into", "it's", "just",
+        "kinda", "know", "let's", "like", "little", "maybe", "might", "other", "people", "pretty", "really",
+        "right", "should", "something", "sort", "still", "that's", "their", "there", "these", "thing",
+        "things", "think", "those", "though", "through", "today", "wanna", "where", "which", "while",
+        "would", "yeah", "you're", "actually", "basically", "literally", "okay", "alright", "probably",
+    )
+
+    /**
+     * Words where a mishearing matters: names (a capital letter mid-sentence), numbers, and longer
+     * words that aren't everyday filler. Short words like "and" or "while" are never underlined.
+     */
+    private fun worthFlagging(original: String, n: String, midSentence: Boolean): Boolean = when {
+        n.any { it.isDigit() } -> true
+        midSentence && original.firstOrNull { it.isLetter() }?.isUpperCase() == true && n != "i" && !n.startsWith("i'") -> true
+        else -> n.length >= 5 && n !in COMMON
+    }
 
     /**
      * The finished words ([final], with their start times) that the [draft] doesn't have in the same
@@ -54,7 +71,10 @@ object LiveWords {
         // When the two hardly agree at all, the draft probably lost track (noise, crosstalk):
         // underlining everything would only be noise too.
         if (a.size >= 6 && matched.count { it } < a.size / 3) return emptyList()
-        return a.indices.filter { !matched[it] && worthFlagging(a[it]) }.map { Unsure(final[it].first, final[it].second) }
+        return a.indices.filter { k ->
+            val mid = k > 0 && final[k - 1].second.trimEnd().lastOrNull()?.let { it !in ".?!" } == true
+            !matched[k] && worthFlagging(final[k].second, a[k], mid)
+        }.map { Unsure(final[it].first, final[it].second) }
     }
 
     /**

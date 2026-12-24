@@ -150,7 +150,8 @@ class MainFlowsTest {
         compose.onNodeWithTag("record-mark").performClick()
         Thread.sleep(2_500)
         shot("01c-recorder-marked")
-        compose.onNodeWithTag("record-stop").performClick()
+        // Stop is held to end a recording; its click action stops it straight away.
+        compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
 
         E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.any { it.durationMs > 0 } }
         val rec = app.store.recordings.value.first()

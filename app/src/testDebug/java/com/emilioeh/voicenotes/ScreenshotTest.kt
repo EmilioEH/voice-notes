@@ -348,14 +348,13 @@ class RecorderScreenshotTest {
      * models). Finished lines with speakers, an underlined word, to-do and decision tags, a mark
      * with a note, the draft after them and the line being heard.
      */
-    private fun recorderScreen(name: String, focus: Boolean = false) {
-        app.getSharedPreferences("record", Context.MODE_PRIVATE).edit().putBoolean("focus_mode", focus).commit()
+    private fun recorderScreen(name: String) {
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { sc ->
             compose.mainClock.advanceTimeBy(500)
             com.emilioeh.voicenotes.work.RecordingService.show(
                 RecorderUiState(
-                    recordingId = "live-test", elapsedMs = 95_000, level = 0.35f,
-                    bookmarks = listOf(21_000L, 64_000L), notes = mapOf(64_000L to "Budget question"),
+                    recordingId = "live-test", elapsedMs = 751_000, level = 0.35f,
+                    bookmarks = listOf(724_000L),
                     mic = com.emilioeh.voicenotes.audio.EarbudsMic.PHONE,
                 ),
             )
@@ -365,14 +364,13 @@ class RecorderScreenshotTest {
                 com.emilioeh.voicenotes.work.LiveState(
                     recordingId = "live-test", words = true, pieces = true,
                     lines = listOf(
-                        com.emilioeh.voicenotes.work.LiveLine(0, 6_000, "Okay, let's go over the launch plan for next week.", 0),
-                        com.emilioeh.voicenotes.work.LiveLine(6_000, 14_000, "I think we should go with the Hartley venue, it's closer.", 1, decision, listOf(30..36)),
-                        com.emilioeh.voicenotes.work.LiveLine(14_000, 20_000, "Great. I'll send the contract to Dana tomorrow.", 0, todo),
-                        com.emilioeh.voicenotes.work.LiveLine(30_000, 40_000, "Can you check the budget for the catering?", 1, todo),
-                        com.emilioeh.voicenotes.work.LiveLine(70_000, 78_000, "and the screens for the stage still need a quote", draft = true),
+                        com.emilioeh.voicenotes.work.LiveLine(690_000, 700_000, "I think the Hartley space works best since it's closer for everyone.", 0, decision, listOf(12..18)),
+                        com.emilioeh.voicenotes.work.LiveLine(701_000, 712_000, "Sounds good. I'll send the contract to Dana tomorrow morning.", 1, todo),
+                        com.emilioeh.voicenotes.work.LiveLine(728_000, 750_000, "Can we also check whether catering fits in the budget and whether the stage screens still need", 1, draft = true),
                     ),
-                    current = "so let's talk about the guest list",
-                    lastWordAtMs = 94_000, doneMs = 60_000, voices = 2,
+                    current = "and whether the stage screens still need",
+                    tail = "a",
+                    lastWordAtMs = 750_000, doneMs = 712_000, voices = 2,
                 ),
             )
             sc.onActivity { a ->
@@ -384,10 +382,10 @@ class RecorderScreenshotTest {
             compose.onNodeWithTag("record-stop").assertExists()
             compose.onNodeWithTag("record-pause").assertExists()
             compose.onNodeWithTag("record-mark").assertExists()
-            if (!focus) {
-                compose.onNodeWithTag("live-now").assertExists()
-                compose.onAllNodesWithTag("tag-todo").onFirst().assertExists()
-            }
+            compose.onNodeWithTag("record-mic").assertExists()
+            compose.onNodeWithTag("record-time").assertExists()
+            compose.onNodeWithTag("live-now").assertExists()
+            compose.onAllNodesWithTag("tag-todo").onFirst().assertExists()
             // Leave the recorder (its animations run forever) before the next picture starts.
             sc.onActivity { a ->
                 androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].back()
@@ -396,14 +394,12 @@ class RecorderScreenshotTest {
             com.emilioeh.voicenotes.work.LiveSession.show(com.emilioeh.voicenotes.work.LiveState())
             compose.mainClock.advanceTimeBy(1_000)
         }
-        app.getSharedPreferences("record", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @Test @Config(qualifiers = "$COVER-notnight") fun recorderCoverLight() = recorderScreen("recorder-cover-light")
     @Test @Config(qualifiers = "$COVER-night") fun recorderCoverDark() = recorderScreen("recorder-cover-dark")
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recorderUnfoldedLight() = recorderScreen("recorder-unfolded-light")
     @Test @Config(qualifiers = "$UNFOLDED-night") fun recorderUnfoldedDark() = recorderScreen("recorder-unfolded-dark")
-    @Test @Config(qualifiers = "$COVER-night") fun recorderFocusCoverDark() = recorderScreen("recorder-focus-cover-dark", focus = true)
 }
 
 /** The Record widget at 1x1 and 2x1, idle and recording, drawn the way the launcher would. */

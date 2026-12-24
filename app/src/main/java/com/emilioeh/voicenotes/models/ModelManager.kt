@@ -65,6 +65,19 @@ class ModelManager(private val context: Context, private val settings: Settings)
         started = true
         if (activeDownloads().isNotEmpty()) startPolling()
         upgradeSpeakerModel()
+        upgradeLiveModel()
+    }
+
+    /**
+     * Live text moved to the steadier 1.1 second version of the same model. A phone that had the
+     * first one gets the new one on its own (same size), and the old folder goes.
+     */
+    private fun upgradeLiveModel() {
+        val m = byId(ModelCatalog.LIVE_ID) ?: return
+        val old = File(File(baseDir, ModelKind.LIVE.folder), ModelCatalog.OLD_LIVE_SUBDIR)
+        if (!old.exists()) return
+        runCatching { old.deleteRecursively() }
+        if (m.id !in _installed.value && m.id !in activeModelIds()) runCatching { download(m) }
     }
 
     /**
