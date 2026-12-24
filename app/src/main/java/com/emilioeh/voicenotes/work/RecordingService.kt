@@ -38,8 +38,12 @@ data class RecorderUiState(
     val error: String? = null,
     /** Moments marked so far, in milliseconds from the start. */
     val bookmarks: List<Long> = emptyList(),
+    /** Short notes typed while recording, by their moment (each is also a marked moment). */
+    val notes: Map<Long, String> = emptyMap(),
     /** The mic in use: the earbuds' name, or "Phone mic". Empty when not recording. */
     val mic: String = "",
+    /** The recording that has stopped while its last piece of transcript is being written. */
+    val finishingId: String? = null,
 ) {
     val active: Boolean get() = recordingId != null
 }
@@ -51,7 +55,8 @@ data class RecorderUiState(
 class RecordingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var recorder: WavRecorder? = null
+    @Volatile private var recorder: WavRecorder? = null
+    private var live: LiveSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -62,6 +67,8 @@ class RecordingService : Service() {
             ACTION_RESUME -> setPaused(false)
             ACTION_STOP -> stopRecording()
             ACTION_BOOKMARK -> bookmark()
+            ACTION_NOTE -> note(intent.getStringExtra(EXTRA_TEXT).orEmpty())
+            ACTION_MIC -> recorder?.useEarbuds(intent.getStringExtra(EXTRA_TEXT) == MIC_EARBUDS)
         }
         return START_NOT_STICKY
     }
@@ -77,15 +84,22 @@ class RecordingService : Service() {
         Foreground.start(this, NOTIFICATION_ID, notification(false), listOf(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE))
 
         val r = WavRecorder(app.store.audioFile(rec), this)
+        // The words as you talk, and the transcript a piece at a time. A problem here never stops the recording.
+        val l = runCatching { if (LiveSession.wanted(app)) LiveSession(rec.id) else null }.onFailure {
+            com.emilioeh.voicenotes.diag.CrashReporter.crumb("live session: $it")
+        }.getOrNull()
+        if (l != null) r.onAudio = l::onAudio
         try {
             r.start()
         } catch (t: Throwable) {
+            l?.cancel()
             app.store.delete(rec.id)
             _state.value = RecorderUiState(error = t.message ?: "Could not start recording")
             stopSelf()
             return
         }
         recorder = r
+        live = l
         _state.value = RecorderUiState(recordingId = rec.id, mic = r.mic)
 
         scope.launch {
@@ -115,21 +129,55 @@ class RecordingService : Service() {
         getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification(r.paused))
     }
 
-    /** Saves the length and marks, then makes notes from the recording in the background if that's turned on. */
-    private fun finish(id: String, r: WavRecorder) {
+    /** Keeps a short typed note at this moment, and marks it. */
+    private fun note(text: String) {
+        val r = recorder ?: return
+        val t = text.trim()
+        if (t.isEmpty()) return
+        val at = r.durationMs
+        val s = _state.value
+        _state.value = s.copy(bookmarks = (s.bookmarks + at).distinct().sorted(), notes = s.notes + (at to t))
+        getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, notification(r.paused))
+    }
+
+    /**
+     * Saves the length and marks, then makes notes from the recording in the background if that's
+     * turned on. With [live], the transcript was written while recording and only needs saving.
+     */
+    private fun finish(id: String, r: WavRecorder, marks: List<Long>, live: Boolean, notes: Map<Long, String> = emptyMap()) {
         val app = VoiceNotesApp.instance
-        val marks = _state.value.bookmarks
         app.store.get(id)?.let { app.store.save(it.copy(durationMs = r.durationMs, bookmarks = marks)) }
-        if (r.durationMs > 0) runCatching { app.jobs.autoProcess(id) }
+        runCatching { app.store.saveMomentNotes(id, notes) }
+        if (r.durationMs > 0) runCatching { if (live) app.jobs.afterLive(id) else app.jobs.autoProcess(id) }
     }
 
     private fun stopRecording() {
         val r = recorder
         val id = _state.value.recordingId
+        val marks = _state.value.bookmarks
+        val notes = _state.value.notes
+        val l = live
         recorder = null
+        live = null
         if (r != null && id != null) {
             r.stop()
-            finish(id, r)
+            if (l != null) {
+                // The last piece takes a few seconds; the transcript is ready right after.
+                _state.value = RecorderUiState(lastFinishedId = id, error = r.error, finishingId = id)
+                getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, finishingNotification())
+                scope.launch {
+                    val ok = r.durationMs > 0 && runCatching { l.finish() }.getOrDefault(false)
+                    finish(id, r, marks, ok, notes)
+                    _state.value = _state.value.copy(finishingId = null)
+                    // A new recording may have started meanwhile; it keeps the service.
+                    if (recorder == null) {
+                        ServiceCompat.stopForeground(this@RecordingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    }
+                }
+                return
+            }
+            finish(id, r, marks, false, notes)
             _state.value = RecorderUiState(lastFinishedId = id, error = r.error)
         } else {
             _state.value = RecorderUiState()
@@ -138,15 +186,26 @@ class RecordingService : Service() {
         stopSelf()
     }
 
+    private fun finishingNotification(): Notification =
+        NotificationCompat.Builder(this, VoiceNotesApp.CHANNEL_RECORDING)
+            .setSmallIcon(R.drawable.ic_mic)
+            .setContentTitle("Finishing the transcript")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+
     override fun onDestroy() {
         // If the system kills the service, still save what was recorded.
         recorder?.let { r ->
             r.stop()
+            live?.cancel()
             val id = _state.value.recordingId
-            if (id != null) finish(id, r)
+            if (id != null) finish(id, r, _state.value.bookmarks, false, _state.value.notes)
             _state.value = RecorderUiState(lastFinishedId = id)
         }
         recorder = null
+        live = null
         scope.cancel()
         super.onDestroy()
     }
@@ -197,19 +256,32 @@ class RecordingService : Service() {
         const val ACTION_RESUME = "resume"
         const val ACTION_STOP = "stop"
         const val ACTION_BOOKMARK = "bookmark"
+        const val ACTION_NOTE = "note"
+        const val EXTRA_TEXT = "text"
+        /** Switches the mic while recording; [EXTRA_TEXT] is [MIC_PHONE] or [MIC_EARBUDS]. */
+        const val ACTION_MIC = "mic"
+        const val MIC_PHONE = "phone"
+        const val MIC_EARBUDS = "earbuds"
 
         private val _state = MutableStateFlow(RecorderUiState())
         val state: StateFlow<RecorderUiState> = _state.asStateFlow()
 
-        fun send(context: Context, action: String, folderId: String? = null) {
+        fun send(context: Context, action: String, folderId: String? = null, text: String? = null) {
             val i = Intent(context, RecordingService::class.java).setAction(action)
             if (folderId != null) i.putExtra(EXTRA_FOLDER_ID, folderId)
+            if (text != null) i.putExtra(EXTRA_TEXT, text)
             // Started as an ordinary service from the open app, then promoted to the foreground.
             // That way a phone that refuses the promotion can't crash the app.
             runCatching { context.startService(i) }.onFailure {
                 _state.value = RecorderUiState(error = "Android didn't allow recording to start: ${it.message}")
             }
         }
+
+        /** True while the mic is recording (paused counts). */
+        val recording: Boolean get() = _state.value.active
+
+        /** For the screen checks: puts a made-up recording on screen. */
+        internal fun show(s: RecorderUiState) { _state.value = s }
 
         fun consumeFinished() {
             _state.value = _state.value.copy(lastFinishedId = null, error = null)

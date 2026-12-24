@@ -78,6 +78,20 @@ private fun seedMeeting(app: VoiceNotesApp): Recording {
 }
 
 /**
+ * The view-model factory keeps the first test's app forever (a static field), so later tests read
+ * that app's empty store. Forget it before each test so every screen reads the app the test seeded.
+ */
+internal fun forgetOldApp() {
+    val cls = androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory::class.java
+    for (f in cls.declaredFields) {
+        if (java.lang.reflect.Modifier.isStatic(f.modifiers) && f.type == cls) {
+            f.isAccessible = true
+            f.set(null, null)
+        }
+    }
+}
+
+/**
  * Fast checks that run on the build server in a few minutes, without an emulator: they draw the
  * main screens so a broken layout shows up on every push. The clock is held still, so endless
  * animations can't keep the test busy. The full emulator run (androidTest/e2e) still runs once
@@ -95,6 +109,7 @@ class ScreenshotTest {
     @Before fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
         compose.mainClock.autoAdvance = false
+        forgetOldApp()
     }
 
     private fun screen(name: String, intent: Intent? = null) {
@@ -157,8 +172,8 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-todos").performClick()
             // The list is worked out off the main thread, so step the paused clock until it shows.
-            repeat(40) {
-                if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
@@ -203,8 +218,8 @@ class ScreenshotTest {
             }
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-recap").performClick()
-            repeat(40) {
-                if (compose.onAllNodesWithTag("recap-short-text").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithTag("recap-short-text").fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
@@ -274,8 +289,8 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-links").performClick()
             val want = if (linked) "link-card" else "links-models"
-            repeat(40) {
-                if (compose.onAllNodesWithTag(want).fetchSemanticsNodes().isNotEmpty()) return@repeat
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithTag(want).fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
@@ -307,6 +322,84 @@ class ScreenshotTest {
                 .putExtra(MainActivity.EXTRA_RECORDING_ID, rec.id),
         )
     }
+}
+
+/**
+ * The recorder pictures, in a class of their own: the recorder's endless animations left the next
+ * picture in the same class (the to-dos page) stale on the build server.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+@OptIn(ExperimentalRoborazziApi::class)
+class RecorderScreenshotTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val app get() = ApplicationProvider.getApplicationContext<VoiceNotesApp>()
+
+    @Before fun setUp() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
+        compose.mainClock.autoAdvance = false
+        forgetOldApp()
+    }
+
+    /**
+     * The recorder with live text: made-up words and state put straight on screen (no mic, no
+     * models). Finished lines with speakers, an underlined word, to-do and decision tags, a mark
+     * with a note, the draft after them and the line being heard.
+     */
+    private fun recorderScreen(name: String) {
+        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { sc ->
+            compose.mainClock.advanceTimeBy(500)
+            com.emilioeh.voicenotes.work.RecordingService.show(
+                RecorderUiState(
+                    recordingId = "live-test", elapsedMs = 751_000, level = 0.35f,
+                    bookmarks = listOf(724_000L),
+                    mic = com.emilioeh.voicenotes.audio.EarbudsMic.PHONE,
+                ),
+            )
+            val todo = com.emilioeh.voicenotes.data.LiveTags.Tag.TODO
+            val decision = com.emilioeh.voicenotes.data.LiveTags.Tag.DECISION
+            com.emilioeh.voicenotes.work.LiveSession.show(
+                com.emilioeh.voicenotes.work.LiveState(
+                    recordingId = "live-test", words = true, pieces = true,
+                    lines = listOf(
+                        com.emilioeh.voicenotes.work.LiveLine(690_000, 700_000, "I think the Hartley space works best since it's closer for everyone.", 0, decision, listOf(12..18)),
+                        com.emilioeh.voicenotes.work.LiveLine(701_000, 712_000, "Sounds good. I'll send the contract to Dana tomorrow morning.", 1, todo),
+                        com.emilioeh.voicenotes.work.LiveLine(728_000, 750_000, "Can we also check whether catering fits in the budget and whether the stage screens still need", 1, draft = true),
+                    ),
+                    current = "and whether the stage screens still need",
+                    tail = "a",
+                    lastWordAtMs = 750_000, doneMs = 712_000, voices = 2,
+                ),
+            )
+            sc.onActivity { a ->
+                val vm = androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]
+                vm.navigate(com.emilioeh.voicenotes.ui.Screen.Recorder)
+            }
+            compose.mainClock.advanceTimeBy(6_000)
+            compose.onRoot().captureRoboImage("$OUT/$name.png")
+            compose.onNodeWithTag("record-stop").assertExists()
+            compose.onNodeWithTag("record-pause").assertExists()
+            compose.onNodeWithTag("record-mark").assertExists()
+            compose.onNodeWithTag("record-mic").assertExists()
+            compose.onNodeWithTag("record-time", useUnmergedTree = true).assertExists()
+            compose.onNodeWithTag("live-now").assertExists()
+            compose.onAllNodesWithTag("tag-todo").onFirst().assertExists()
+            // Leave the recorder (its animations run forever) before the next picture starts.
+            sc.onActivity { a ->
+                androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].back()
+            }
+            com.emilioeh.voicenotes.work.RecordingService.show(RecorderUiState())
+            com.emilioeh.voicenotes.work.LiveSession.show(com.emilioeh.voicenotes.work.LiveState())
+            compose.mainClock.advanceTimeBy(1_000)
+        }
+    }
+
+    @Test @Config(qualifiers = "$COVER-notnight") fun recorderCoverLight() = recorderScreen("recorder-cover-light")
+    @Test @Config(qualifiers = "$COVER-night") fun recorderCoverDark() = recorderScreen("recorder-cover-dark")
+    @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recorderUnfoldedLight() = recorderScreen("recorder-unfolded-light")
+    @Test @Config(qualifiers = "$UNFOLDED-night") fun recorderUnfoldedDark() = recorderScreen("recorder-unfolded-dark")
 }
 
 /** The Record widget at 1x1 and 2x1, idle and recording, drawn the way the launcher would. */

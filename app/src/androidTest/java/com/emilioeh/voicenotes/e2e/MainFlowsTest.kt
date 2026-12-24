@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
@@ -144,13 +145,14 @@ class MainFlowsTest {
         compose.onNodeWithText("Record").performClick()
         val askedMic = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         assertTrue("Android should ask for the microphone the first time", askedMic)
-        waitText("Stop and save", 15_000)
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("record-stop").fetchSemanticsNodes().isNotEmpty() }
         shot("01b-recorder")
         Thread.sleep(3_000)
-        compose.onNodeWithText("Mark this moment").performClick()
+        compose.onNodeWithTag("record-mark").performClick()
         Thread.sleep(2_500)
         shot("01c-recorder-marked")
-        compose.onNodeWithText("Stop and save").performClick()
+        // Stop is held to end a recording; its click action stops it straight away.
+        compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
 
         E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.any { it.durationMs > 0 } }
         val rec = app.store.recordings.value.first()

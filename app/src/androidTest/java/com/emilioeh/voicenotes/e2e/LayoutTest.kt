@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -327,7 +329,7 @@ class LayoutTest {
         // Recorder: every control whole, tappable, above the gesture bar and not overlapping.
         log("step: tap Record")
         compose.onNodeWithText("Record").performClick()
-        runCatching { waitText("Stop and save", 15_000) }.onFailure {
+        runCatching { compose.waitUntil(15_000) { compose.onAllNodesWithTag("record-stop").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             shot("zz-${v.name}-recorder-didnt-open")
             throw it
         }
@@ -340,19 +342,19 @@ class LayoutTest {
         }
         val h = compose.onRoot().fetchSemanticsNode().size.height
         val minPx = 48f * app.resources.displayMetrics.density
-        val mark = bounds("Mark this moment")
-        val pause = bounds("Pause")
-        val stop = bounds("Stop and save")
-        log("${v.name}: root=$h nav=$navBottom mark=$mark pause=$pause stop=$stop")
-        for ((name, b) in listOf("Mark this moment" to mark, "Pause" to pause, "Stop and save" to stop)) {
+        fun tagged(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val controls = listOf("Mark" to tagged("record-mark"), "Pause" to tagged("record-pause"), "Stop" to tagged("record-stop"), "Mic" to tagged("record-mic"))
+        log("${v.name}: root=$h nav=$navBottom ${controls.joinToString { "${it.first}=${it.second}" }}")
+        for ((name, b) in controls) {
             if (b.height < minPx - 1f) problems += "${v.name}: $name only ${b.height}px tall"
             if (b.bottom > h - navBottom + 1f) problems += "${v.name}: $name runs under the gesture bar (${b.bottom} > ${h - navBottom})"
         }
-        if (mark.bottom > pause.top - 1f) problems += "${v.name}: Mark this moment overlaps Pause"
-        val hint = runCatching { bounds("Keeps recording with the screen off. Marks show up in the transcript.") }.getOrNull()
-        if (hint != null && hint.overlaps(mark)) problems += "${v.name}: the hint overlaps Mark this moment"
+        for (i in controls.indices) for (j in i + 1 until controls.size) {
+            if (controls[i].second.overlaps(controls[j].second)) problems += "${v.name}: ${controls[i].first} overlaps ${controls[j].first}"
+        }
         shot("10-${v.name}-d-recorder")
-        compose.onNodeWithText("Stop and save").performClick()
+        // Stop is held to end a recording; its click action stops it straight away.
+        compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.size >= 2 }
         Thread.sleep(1_500)
     }

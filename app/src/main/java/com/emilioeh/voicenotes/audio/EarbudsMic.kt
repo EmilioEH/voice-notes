@@ -46,6 +46,19 @@ object EarbudsMic {
         }.getOrNull()
     }
 
+    /**
+     * The name of connected earbuds (or a car or headset) that could record, without switching to
+     * them, for the recorder's mic list. Null when there are none or the phone is older than Android 12.
+     */
+    fun available(am: AudioManager): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return runCatching {
+            val comms = am.availableCommunicationDevices
+            val type = pick(comms.map { it.type }) ?: return null
+            label(comms.first { it.type == type })
+        }.getOrNull()
+    }
+
     /** Gives the earbuds back to music and calls. */
     fun release(am: AudioManager) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return

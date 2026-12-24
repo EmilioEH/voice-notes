@@ -56,7 +56,9 @@ set(WHISPER_BUILD_SERVER   OFF CACHE BOOL "" FORCE)
 set(WHISPER_ALL_WARNINGS   OFF CACHE BOOL "" FORCE)
 
 FetchContent_Declare(llama
-    URL https://github.com/ggml-org/llama.cpp/archive/${LLAMA_CPP_REV}.tar.gz)
+    URL https://github.com/ggml-org/llama.cpp/archive/${LLAMA_CPP_REV}.tar.gz
+    # Kokoro voice blends (see patches/kokoro-blend.cmake).
+    PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/patches/kokoro-blend.cmake)
 FetchContent_Declare(whisper
     URL https://github.com/ggml-org/whisper.cpp/archive/${WHISPER_CPP_REV}.tar.gz)
 

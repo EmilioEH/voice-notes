@@ -164,7 +164,10 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
     val progress = current?.takeIf { it.job.recordingId == id }
     val waiting = queue.filter { it.recordingId == id }
     val jobsHere = listOfNotNull(progress?.job) + waiting
-    val transcribing = jobsHere.any { it is Job.Transcribe || it is Job.Speakers }
+    // Just recorded with live text: the last piece of the transcript is being written.
+    val recorder by com.emilioeh.voicenotes.work.RecordingService.state.collectAsStateWithLifecycle()
+    val finishingHere = recorder.finishingId == id
+    val transcribing = finishingHere || jobsHere.any { it is Job.Transcribe || it is Job.Speakers }
     fun making(t: OutputType) = jobsHere.any { it is Job.Generate && it.type == t }
     val seek: (Long) -> Unit = { seekTo.value = it }
     // Opened from a to-do's source line: play from that moment.
@@ -250,6 +253,13 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
                 if (live.isNotEmpty()) {
                     SectionHeader("Transcript")
                     SegmentList(live, emptyMap(), emptyList(), seek, {})
+                } else if (finishingHere) {
+                    SectionHeader("Transcript")
+                    Text(
+                        "Finishing the transcript…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else if (!transcribing) {
                     GetStarted(vm, rec, hasSpeech, hasLlm)
                 }
@@ -853,7 +863,18 @@ private fun TranscriptSection(
                 }
             }
             SpeakerChips(transcript, names) { renamingSpeaker = it }
-            SegmentList(transcript, names, rec.bookmarks, onSeek, { renamingSpeaker = it }, playPos, playing, follow, found)
+            // Words the live draft heard differently are underlined; a tap on the line plays it.
+            val unsure = remember(rec.id, version) { vm.core.store.unsureWords(rec.id) }
+            val notes = remember(rec.id, version) { vm.core.store.momentNotes(rec.id) }
+            if (unsure.isNotEmpty()) {
+                Text(
+                    "Underlined words may be misheard. Tap the line to hear it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("unsure-hint"),
+                )
+            }
+            SegmentList(transcript, names, rec.bookmarks, onSeek, { renamingSpeaker = it }, playPos, playing, follow, found, unsure, notes)
         }
     }
 
@@ -1055,6 +1076,8 @@ private fun SegmentList(
     playing: State<Boolean>? = null,
     follow: Boolean = false,
     found: IntRange? = null,
+    unsure: List<com.emilioeh.voicenotes.data.LiveWords.Unsure> = emptyList(),
+    notes: Map<Long, String> = emptyMap(),
 ) {
     val starts = remember(segments) { LongArray(segments.size) { segments[it].startMs } }
     val foundAt = remember { BringIntoViewRequester() }
@@ -1064,6 +1087,19 @@ private fun SegmentList(
             // Bring the passage up with room below it, so it reads near the top of the screen.
             runCatching { foundAt.bringIntoView(Rect(0f, 0f, 1f, 1200f)) }
         }
+    }
+    // Notes typed while recording, by the line they belong to.
+    val lineNotes = remember(segments, notes) {
+        notes.entries.groupBy({ (b, _) ->
+            var lo = 0
+            var hi = starts.size - 1
+            var ans = 0
+            while (lo <= hi) {
+                val m = (lo + hi) / 2
+                if (starts[m] <= b) { ans = m; lo = m + 1 } else hi = m - 1
+            }
+            ans
+        }, { it.value })
     }
     // Lines that hold a moment marked while recording.
     val marked = remember(segments, bookmarks) {
@@ -1149,11 +1185,43 @@ private fun SegmentList(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        s.text.trim(),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.Unspecified,
-                    )
+                    val underline = LocalLook.current.action
+                    val text = remember(s, unsure) {
+                        val t = s.text.trim()
+                        val lead = s.text.length - s.text.trimStart().length
+                        val ranges = com.emilioeh.voicenotes.data.LiveWords.ranges(s, unsure)
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            append(t)
+                            for (r in ranges) {
+                                val a = r.first - lead
+                                val b = r.last - lead + 1
+                                if (a >= 0 && b <= t.length && b > a) {
+                                    addStyle(
+                                        androidx.compose.ui.text.SpanStyle(
+                                            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline,
+                                            color = underline,
+                                        ),
+                                        a, b,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Column {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.Unspecified,
+                        )
+                        lineNotes[i]?.forEach { n ->
+                            Text(
+                                "Your note: $n",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp).testTag("moment-note"),
+                            )
+                        }
+                    }
                 }
             }
         }

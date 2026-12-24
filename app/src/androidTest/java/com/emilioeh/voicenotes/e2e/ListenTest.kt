@@ -657,7 +657,7 @@ class ListenTest {
         compose.waitForIdle()
         snap("24-b-recording-note")
         // The "Moment saved" note can sit over the button, so press it by its click action.
-        compose.onNodeWithText("Stop and save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitForIdle()
         E2e.waitFor(30_000, "the note to be linked") {
             app.reads.get(read.id)?.moments?.any { it.noteId != null } == true &&

@@ -119,7 +119,19 @@ class NotesMaker(
             // Nothing gets decided on a walk with a child; asking only invites made-up ones.
             val decisionsRaw = if (casual) "None" else ask(2, "Writing decisions", DECISIONS, 400, structured)
             trace.append("part ${i + 1}: decisions\n").append(decisionsRaw.trim()).append('\n')
-            val found = NotesFormat.decisions(decisionsRaw).map { it to NotesFormat.lineFor(it, part) }
+            var found = NotesFormat.decisions(decisionsRaw).map { it to NotesFormat.lineFor(it, part) }
+            // Lines that sound like a decision ("we decided", "let's go with") that none of the
+            // decisions points at get one more look; whatever comes back still goes through the check.
+            if (!casual) {
+                val cited = found.mapNotNull { it.second?.n }.toSet()
+                val maybe = part.filter { it.n !in cited && com.emilioeh.voicenotes.data.LiveTags.soundsLikeDecision(it.text) }.take(3)
+                if (maybe.isNotEmpty()) {
+                    val moreRaw = ask(2, "Writing decisions", missedDecisionAsk(maybe), 60 + maybe.size * 40, structured)
+                    trace.append("part ${i + 1}: second look at decision lines ${maybe.joinToString { it.n.toString() }}\n").append(moreRaw.trim()).append('\n')
+                    val known = found.map { NoteItems.key(it.first.what) }.toSet()
+                    found = found + NotesFormat.decisions(moreRaw).filter { NoteItems.key(it.what) !in known }.map { it to NotesFormat.lineFor(it, part) }
+                }
+            }
             val decided = confirm("decisions", found.map { (d, line) -> "${d.who ?: "Someone"}: ${d.what}" to line }, DECISION_RULE, room) { q, max ->
                 ask(3, "Checking decisions", q, max, 0f)
             }
@@ -231,6 +243,13 @@ class NotesMaker(
             "For each line where someone commits to doing something later, write a to-do as before: " +
             "'- Who | what they will do | when | line number'. When is a time only if someone said one, otherwise '-'. " +
             "Leave out lines that are only ideas, habits or things done right now. If there are none, reply exactly: None."
+
+    private fun missedDecisionAsk(lines: List<Line>): String =
+        "These lines may record a decision:\n" +
+            lines.joinToString("\n") { it.render() } + "\n\n" +
+            "For each line where something was settled or chosen that still holds after this conversation, write a decision as before: " +
+            "'- Who: what was decided | line number'. Leave out ideas, questions and things someone will do later. " +
+            "If there are none, reply exactly: None."
 
     private fun checkAsk(kind: String, items: List<Pair<String, Line?>>, rule: String): String {
         val list = items.mapIndexed { k, (text, line) ->

@@ -127,6 +127,14 @@ class JobManager(private val context: Context) {
         makeNotes(recordingId)
     }
 
+    /**
+     * A recording whose transcript was written while recording: saving it (with the speaker check)
+     * goes first in line, since it takes seconds, then the notes if that's turned on.
+     */
+    fun afterLive(recordingId: String) {
+        enqueue(Job.Transcribe(ids.getAndIncrement(), recordingId, auto = VoiceNotesApp.instance.settings.current.autoProcess), first = true)
+    }
+
     private fun queueSummaries(recordingId: String) {
         val app = VoiceNotesApp.instance
         if (app.models.selected(ModelKind.LLM) == null) return
@@ -182,11 +190,11 @@ class JobManager(private val context: Context) {
         return true
     }
 
-    private fun enqueue(job: Job) {
+    private fun enqueue(job: Job, first: Boolean = false) {
         val dup = (_queue.value + listOfNotNull(_current.value?.job)).any { it.sameWorkAs(job) }
         if (dup) return
         _errors.value = _errors.value - job.recordingId
-        _queue.value = _queue.value + job
+        _queue.value = if (first) listOf(job) + _queue.value else _queue.value + job
         // Started as an ordinary service from the open app, then promoted to the foreground inside
         // the service. If Android refuses even that, run on a plain thread so the work still happens.
         val started = runCatching { context.startService(Intent(context, ProcessingService::class.java)) }
@@ -235,6 +243,9 @@ class JobManager(private val context: Context) {
         if (!running.compareAndSet(false, true)) return false
         try {
         while (true) {
+            // Nothing new starts while the mic is on: the live text and the transcript being
+            // written while recording need the phone's memory and quiet, and the big models don't fit beside them.
+            waitWhileRecording()
             val job = synchronized(this) {
                 val next = _queue.value.firstOrNull() ?: return@synchronized null
                 _queue.value = _queue.value.drop(1)
@@ -288,6 +299,13 @@ class JobManager(private val context: Context) {
         return true
     }
 
+    private fun waitWhileRecording() {
+        if (!RecordingService.recording) return
+        _current.value = null
+        com.emilioeh.voicenotes.diag.CrashReporter.crumb("jobs wait while recording")
+        while (RecordingService.recording) Thread.sleep(1_000)
+    }
+
     private class CancelledException : Exception()
 
     private fun describe(job: Job): String {
@@ -326,6 +344,28 @@ class JobManager(private val context: Context) {
         var langOut: String? = null
         var speakerMs = 0L
         var speakersFound = 0
+
+        // Written while recording: the words are done, only the speaker check and saving are left.
+        val liveResult = LiveSession.result(app.store.dir(rec.id))?.takeIf { r ->
+            r.segments.isNotEmpty() && LiveSession.pcmFile(app, rec.id).length() == r.samples * 4 &&
+                model.engine == SpeechEngine.SHERPA_NEMO
+        }
+        if (liveResult != null) {
+            try {
+                runLiveTranscript(job, rec, liveResult, update)
+                return
+            } catch (c: CancelledException) {
+                throw c
+            } catch (t: Throwable) {
+                com.emilioeh.voicenotes.diag.CrashReporter.crumb("live transcript failed, running the whole file: $t")
+            } finally {
+                LiveSession.clear(app, rec.id)
+            }
+        } else {
+            LiveSession.clear(app, rec.id)
+            // A transcript from another run: words to check from an earlier live pass no longer line up.
+            File(app.store.dir(rec.id), LiveSession.UNSURE).delete()
+        }
 
         update(JobProgress(job, "Preparing audio", 0f))
         val pcm = File(context.cacheDir, "pcm/${rec.id}.f32")
@@ -482,6 +522,93 @@ class JobManager(private val context: Context) {
                     if (outcome == "finished") text else null,
                 )
             }
+        }
+    }
+
+    /**
+     * Saves a transcript written while recording: the speaker check runs on what the live pass
+     * found, then the notes follow as after any transcript.
+     */
+    private fun runLiveTranscript(job: Job.Transcribe, rec: com.emilioeh.voicenotes.data.Recording, live: LiveSession.Result, update: (JobProgress) -> Unit) {
+        val app = VoiceNotesApp.instance
+        val settings = app.settings.current
+        val startedAt = System.currentTimeMillis()
+        val pcm = LiveSession.pcmFile(app, rec.id)
+        var labeled = live.segments
+        var diarized: SpeakerDiarizer.Output? = null
+        var speakerNote: String? = null
+        var speakerMs = 0L
+        val speakerModel = app.models.selected(ModelKind.SPEAKER)
+        if (settings.speakerLabels && speakerModel != null && !cancelCurrent) {
+            update(JobProgress(job, "Finding speakers", 0f, liveSegments = labeled))
+            val t0 = System.currentTimeMillis()
+            try {
+                val out = if (live.probs != null && live.frames > 0) {
+                    diarizer.finishLive(app.models.dir(speakerModel), pcm.absolutePath, live.gain, live.probs, live.frames, settings.speakerCount, settings.threads)
+                } else {
+                    // Speaker labels came in after recording started: run them on the whole file.
+                    diarizer.run(app.models.dir(speakerModel), pcm.absolutePath, settings.speakerCount, settings.threads) { f ->
+                        update(JobProgress(job, "Finding speakers", f, liveSegments = labeled))
+                    }
+                }
+                if (!cancelCurrent) {
+                    diarized = out
+                    labeled = com.emilioeh.voicenotes.data.Speakers.assign(labeled, out.turns)
+                } else speakerNote = "Saved the transcript without speaker labels"
+            } catch (e: SpeakerDiarizer.TooLong) {
+                speakerNote = e.message
+            } catch (t: Throwable) {
+                speakerNote = "Couldn't tell the speakers apart: ${t.message ?: t}"
+                com.emilioeh.voicenotes.diag.CrashReporter.crumb("speakers failed: $t")
+            }
+            speakerMs = System.currentTimeMillis() - t0
+        }
+        val kept = app.store.saveTranscript(rec.id, labeled, live.model.ifBlank { "Parakeet" }, null)
+        diarized?.let { d -> rememberVoices(rec.id, d)?.let { speakerNote = speakerNote ?: it } }
+        speakerNote?.let { _messages.tryEmit(it) }
+        keptNote(kept.edits, kept.names)?.let { _messages.tryEmit(it) }
+        runCatching {
+            val text = labeled.joinToString(" ") { it.text.trim() }
+            val battery = RunSampler.battery(context)
+            app.runs.add(
+                TranscriptRun(
+                    id = app.runs.newId(),
+                    startedAt = startedAt,
+                    recordingId = rec.id,
+                    recordingTitle = rec.title,
+                    modelId = app.models.selected(ModelKind.WHISPER)?.id ?: "",
+                    modelName = (live.model.ifBlank { "Parakeet" }) + " (while recording)",
+                    engine = SpeechEngine.SHERPA_NEMO.label,
+                    audioMs = live.samples * 1000 / 16000,
+                    prepMs = 0, loadMs = 0, transcribeMs = 0,
+                    threads = settings.threads,
+                    carefulMode = false,
+                    languageSetting = "auto",
+                    languageDetected = null,
+                    words = if (text.isBlank()) 0 else text.split(Regex("\\s+")).size,
+                    segments = labeled.size,
+                    outcome = "finished",
+                    error = null,
+                    peakMemoryMb = 0,
+                    batteryStart = battery.percent,
+                    batteryEnd = battery.percent,
+                    tempStartC = battery.tempC,
+                    tempEndC = battery.tempC,
+                    worstThermal = 0,
+                    charging = battery.charging,
+                    backgroundPercent = 0,
+                    appVersion = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "",
+                    speakerMs = speakerMs,
+                    speakers = com.emilioeh.voicenotes.data.Speakers.ids(labeled).size,
+                ),
+                text,
+            )
+        }
+        if (job.auto && app.models.selected(ModelKind.LLM) != null) {
+            queueSummaries(rec.id)
+        } else {
+            _messages.tryEmit("Transcript ready: ${rec.title}")
+            runCatching { Notifier.ready(context, rec.id, Notifier.KIND_TRANSCRIPT) }
         }
     }
 

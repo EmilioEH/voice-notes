@@ -34,6 +34,14 @@ class WavRecorder(private val file: File, context: Context? = null) {
     /** The mic being recorded from, for the recorder screen: the earbuds' name or "Phone mic". */
     @Volatile var mic: String = EarbudsMic.PHONE
         private set
+    /** Gets each stretch of audio as it's written to the file (on the recording thread; keep it quick). */
+    @Volatile var onAudio: ((ShortArray, Int) -> Unit)? = null
+
+    /** A switch asked for from the recorder screen: true for the earbuds, false for the phone's mic. */
+    @Volatile private var wantEarbuds: Boolean? = null
+
+    /** Moves the recording to the earbuds' mic ([earbuds] true) or the phone's, without stopping it. */
+    fun useEarbuds(earbuds: Boolean) { wantEarbuds = earbuds }
 
     @Volatile private var running = false
     private var worker: Thread? = null
@@ -100,13 +108,29 @@ class WavRecorder(private val file: File, context: Context? = null) {
             try {
                 raf.setLength(0)
                 raf.write(wavHeader(0))
-                val shorts = ShortArray(bufSize / 2)
+                // Read a tenth of a second at a time (the mic's own buffer stays bigger), so live text
+                // hears each word sooner.
+                val shorts = ShortArray(minOf(bufSize / 2, READ_SAMPLES))
                 val bytes = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 record.startRecording()
-                val startedAt = System.currentTimeMillis()
+                var startedAt = System.currentTimeMillis()
                 var checkedRoute = earbuds == null
                 var failures = 0
                 while (running) {
+                    wantEarbuds?.let { want ->
+                        wantEarbuds = null
+                        if (want != (earbuds != null)) {
+                            // Asked for the other mic: close this one and open that, a moment's gap at most.
+                            runCatching { record.stop() }
+                            record.release()
+                            record = (if (want) openBest() else openPhone()) ?: openPhone()
+                                ?: throw IllegalStateException("The microphone stopped working")
+                            record.startRecording()
+                            startedAt = System.currentTimeMillis()
+                            checkedRoute = earbuds == null
+                            failures = 0
+                        }
+                    }
                     val n = record.read(shorts, 0, shorts.size)
                     if (n < 0) {
                         // The mic went away (earbuds out of range or switched off): carry on with the phone's.
@@ -146,6 +170,7 @@ class WavRecorder(private val file: File, context: Context? = null) {
                     for (i in 0 until n) bytes.putShort(shorts[i])
                     raf.write(bytes.array(), 0, n * 2)
                     recordedSamples += n
+                    onAudio?.let { cb -> runCatching { cb(shorts, n) } }
                 }
             } catch (t: Throwable) {
                 error = t.message ?: t.toString()
@@ -173,6 +198,8 @@ class WavRecorder(private val file: File, context: Context? = null) {
 
     companion object {
         const val SAMPLE_RATE = 16000
+        /** 100 ms: how much sound each read hands on. */
+        const val READ_SAMPLES = SAMPLE_RATE / 10
         /** How long Android gets to move the recording to the earbuds before we check. */
         private const val ROUTE_CHECK_MS = 1500L
 

@@ -65,6 +65,19 @@ class ModelManager(private val context: Context, private val settings: Settings)
         started = true
         if (activeDownloads().isNotEmpty()) startPolling()
         upgradeSpeakerModel()
+        upgradeLiveModel()
+    }
+
+    /**
+     * Live text moved to the fast 0.16 second version of the same model. A phone that had the
+     * 1.1 second one gets the new one on its own (same size), and the old folder goes.
+     */
+    private fun upgradeLiveModel() {
+        val m = byId(ModelCatalog.LIVE_ID) ?: return
+        val olds = ModelCatalog.OLD_LIVE_SUBDIRS.map { File(File(baseDir, ModelKind.LIVE.folder), it) }.filter { it.exists() }
+        if (olds.isEmpty()) return
+        olds.forEach { runCatching { it.deleteRecursively() } }
+        if (m.id !in _installed.value && m.id !in activeModelIds()) runCatching { download(m) }
     }
 
     /**
@@ -108,7 +121,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
         val id = when (kind) {
             ModelKind.WHISPER -> settings.current.whisperModelId
             ModelKind.LLM -> settings.current.llmModelId
-            ModelKind.SPEAKER, ModelKind.VOICE, ModelKind.SEARCH -> null
+            ModelKind.SPEAKER, ModelKind.VOICE, ModelKind.SEARCH, ModelKind.LIVE -> null
         }
         return byId(id)?.takeIf { it.id in _installed.value } ?: installedOf(kind).firstOrNull()
     }
@@ -118,7 +131,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
             when (m.kind) {
                 ModelKind.WHISPER -> copy(whisperModelId = m.id)
                 ModelKind.LLM -> copy(llmModelId = m.id)
-                ModelKind.SPEAKER, ModelKind.VOICE, ModelKind.SEARCH -> this
+                ModelKind.SPEAKER, ModelKind.VOICE, ModelKind.SEARCH, ModelKind.LIVE -> this
             }
         }
     }

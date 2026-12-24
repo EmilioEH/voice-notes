@@ -27,6 +27,8 @@ class Settings(context: Context) {
         val speakerCount: Int,
         /** After a recording stops: transcript, speakers, summary, to-dos and a title, without asking. */
         val autoProcess: Boolean,
+        /** While recording: show the words as you talk, and write the transcript a piece at a time. */
+        val liveText: Boolean = true,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -52,6 +54,7 @@ class Settings(context: Context) {
         speakerLabels = prefs.getBoolean("speaker_labels", true),
         speakerCount = prefs.getInt("speaker_count", 0),
         autoProcess = prefs.getBoolean("auto_process", true),
+        liveText = prefs.getBoolean("live_text", true),
     )
 
     fun update(block: Values.() -> Values) {
@@ -70,6 +73,7 @@ class Settings(context: Context) {
             .putBoolean("speaker_labels", v.speakerLabels)
             .putInt("speaker_count", v.speakerCount)
             .putBoolean("auto_process", v.autoProcess)
+            .putBoolean("live_text", v.liveText)
             .apply()
         _values.value = v
     }
