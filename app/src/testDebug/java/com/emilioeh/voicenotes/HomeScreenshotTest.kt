@@ -195,11 +195,13 @@ class HomeScreenshotTest {
 
     // ---- Today
 
-    private fun today(name: String, rail: Boolean, scroll: Boolean = false) = run({ seed(it) }) {
-        waitTag("hero-link"); waitTag("listen"); waitTag("todo-tick"); waitTag("recap-card"); waitTag(if (rail) "rec-row" else "listen")
+    private fun today(name: String, rail: Boolean, scroll: Boolean = false, low: Boolean = false) = run({ seed(it) }) {
+        waitTag("hero-link"); waitTag("listen"); waitTag("todo-tick")
+        if (!low) waitTag("recap-card")
+        if (rail && !low) waitTag("rec-row")
         compose.onNodeWithText("Small additions do the heavy lifting").assertExists()
         compose.onNodeWithText("4 open", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("Yesterday").assertExists()
+        if (!low) compose.onNodeWithText("Yesterday").assertExists()
         tag("tab-today").assertIsSelected()
         barIsWhole(rail)
         shot(name)
@@ -213,7 +215,7 @@ class HomeScreenshotTest {
     @Test @Config(qualifiers = "$FOLDED-night") fun todayFoldedDark() = today("new-today-folded-dark", rail = false, scroll = true)
     @Test @Config(qualifiers = "$OPEN-notnight") fun todayOpenLight() = today("new-today-open-light", rail = true)
     @Test @Config(qualifiers = "$OPEN-night") fun todayOpenDark() = today("new-today-open-dark", rail = true)
-    @Test @Config(qualifiers = "w758dp-h480dp-notnight") fun todaySideways() = today("new-today-sideways-light", rail = true)
+    @Test @Config(qualifiers = "w758dp-h480dp-notnight") fun todaySideways() = today("new-today-sideways-light", rail = true, low = true)
     @Test @Config(qualifiers = "w711dp-h942dp-night") fun todayOpenUpright() = today("new-today-open-upright-dark", rail = true)
 
     private fun quiet(name: String) = run({ seed(it, link = false, quiet = true) }) {

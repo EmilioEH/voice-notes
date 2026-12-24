@@ -14,6 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -178,7 +181,13 @@ class ScreenshotTest {
         seedMeeting(app)
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use {
             compose.mainClock.advanceTimeBy(1_000)
-            compose.onNodeWithTag("todos").performClick()
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithTag("todo-tick", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) break
+                Thread.sleep(50)
+                compose.mainClock.advanceTimeBy(100)
+            }
+            // By the words at the top of the tile: its rows tick to-dos off.
+            compose.onNode(hasText("To-dos") and hasAnyAncestor(hasTestTag("todos")), useUnmergedTree = true).performClick()
             // The list is worked out off the main thread, so step the paused clock until it shows.
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
@@ -235,7 +244,7 @@ class ScreenshotTest {
             compose.onRoot().captureRoboImage("$OUT/$name.png")
             compose.onNodeWithTag("page-title").assertTextEquals("Today")
             compose.onNodeWithTag("recap-short-text").assertExists()
-            compose.onNodeWithText("Launch sync with Ana").assertExists()
+            compose.onAllNodesWithText("Launch sync with Ana").onFirst().assertExists()
             compose.onNodeWithText("What you learned").assertExists()
         }
     }

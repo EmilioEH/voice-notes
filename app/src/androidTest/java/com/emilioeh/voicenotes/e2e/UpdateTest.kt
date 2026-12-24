@@ -79,6 +79,8 @@ class UpdateTest {
         val all = everything()
         assertTrue("the link is there: $all", "small steps add up" in all)
         notes.writeText(all)
+        // Settings are written a moment later, and the app is stopped as soon as this test ends.
+        Thread.sleep(3_000)
         E2e.log("filled the old app: ${all.length} characters")
     }
 
