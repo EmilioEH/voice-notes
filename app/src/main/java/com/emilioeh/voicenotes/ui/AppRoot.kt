@@ -13,9 +13,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -47,25 +49,51 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
                 .background(look.canvas),
         ) {
         GlowBackdrop(look.orbs, energy = { 0f })
-        when (val screen = stack.last()) {
-            Screen.Home -> HomeScreen(vm, host, actions)
-            Screen.Todos -> TodosScreen(vm, host, actions)
-            Screen.Recap -> RecapScreen(vm, host, actions)
-            Screen.Links -> ConnectionsScreen(vm, host, actions)
-            is Screen.FolderView -> FolderScreen(vm, screen.id, host, actions)
+        val top = stack.last()
+        // Each page keeps its place (how far it was scrolled, the day it was on) while something is
+        // open on top of it, and forgets it once it's closed.
+        val pages = rememberSaveableStateHolder()
+        fun keyAt(i: Int) = "$i ${stack[i]}"
+        val open = stack.indices.map { keyAt(it) }
+        val kept = rememberSaveable { mutableListOf<String>() }
+        LaunchedEffect(open) {
+            (kept - open.toSet()).forEach { pages.removeState(it) }
+            kept.clear(); kept.addAll(open)
+        }
+        if (top.hasBar) {
+            HomeFrame(vm, stack, actions, host) {
+                pages.SaveableStateProvider(open.last()) { HomePages(vm, top, actions) }
+            }
+        } else when (top) {
             Screen.Storage -> StorageScreen(vm, host, actions)
             Screen.Recorder -> RecorderScreen(vm, host)
-            is Screen.Detail -> DetailScreen(vm, screen.id, host, screen.jump)
-            is Screen.Models -> ModelsScreen(vm, screen.tab, host)
-            is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
+            is Screen.Detail -> DetailScreen(vm, top.id, host, top.jump)
+            is Screen.Models -> ModelsScreen(vm, top.tab, host)
+            is Screen.HfBrowser -> HfBrowserScreen(vm, top.kind, host)
             Screen.Runs -> RunsScreen(vm, host)
-            is Screen.Reading -> ReadingScreen(vm, screen.id, host, screen.jump)
-            is Screen.Focus -> FocusScreen(vm, screen.id, host)
+            is Screen.Reading -> ReadingScreen(vm, top.id, host, top.jump)
+            is Screen.Focus -> FocusScreen(vm, top.id, host)
             Screen.SearchTest -> SearchTestScreen(vm, host)
+            else -> Unit
         }
         }
         val report by vm.crashReport.collectAsStateWithLifecycle()
         report?.let { CrashReportDialog(it, onClose = { vm.dismissCrashReport() }) }
+    }
+}
+
+/** The pages that sit inside [HomeFrame], with the bar or rail around them. */
+@Composable
+private fun HomePages(vm: AppViewModel, screen: Screen, actions: AppActions) {
+    when (screen) {
+        Screen.Home -> TodayScreen(vm, actions)
+        Screen.Library -> LibraryScreen(vm, actions)
+        is Screen.FolderView -> FolderScreen(vm, screen.id, actions)
+        is Screen.Search -> SearchScreen(vm, screen.folderId)
+        Screen.Todos -> TodosScreen(vm)
+        is Screen.Recap -> RecapScreen(vm, screen.day)
+        Screen.Links -> ConnectionsScreen(vm, actions)
+        else -> Unit
     }
 }
 

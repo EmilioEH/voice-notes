@@ -5,41 +5,32 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,7 +48,6 @@ import com.emilioeh.voicenotes.data.Person
 import com.emilioeh.voicenotes.data.TodoTime
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.work.Job
-import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -84,24 +73,22 @@ private fun loopKey(l: Loop) = l.recording.id + "|" + l.item.key
 
 /**
  * The daily recap: one day at a time, with what was talked about, what was learned and decided,
- * what was listened to, and what to follow up on. The third page on the Notes | To-dos | Recap switch.
+ * what was listened to, and what to follow up on. Opened from Today, at [startDay] when it's given.
  * Arrows step to the days before and after that have something in them.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecapScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActions) {
+fun RecapScreen(vm: AppViewModel, startDay: Long?) {
     val store = vm.core.store
     val recordings by store.recordings.collectAsStateWithLifecycle()
     val version by store.version.collectAsStateWithLifecycle()
     val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
     val recapVersion by vm.core.recaps.version.collectAsStateWithLifecycle()
-    val recorder by RecordingService.state.collectAsStateWithLifecycle()
     val current by vm.core.jobs.current.collectAsStateWithLifecycle()
     val queue by vm.core.jobs.queue.collectAsStateWithLifecycle()
     val modelList by vm.core.models.models.collectAsStateWithLifecycle()
     val hasLlm = remember(modelList) { vm.core.models.selected(ModelKind.LLM) != null }
     val today = remember(version) { LocalDate.now() }
-    var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
+    var chosen by rememberSaveable { mutableStateOf(startDay) }
     val date = chosen?.let { LocalDate.ofEpochDay(it) }?.takeIf { !it.isAfter(today) } ?: today
 
     val data by produceState<RecapData?>(null, recordings, version, reads, date, today) {
@@ -146,102 +133,84 @@ fun RecapScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                colors = barColors(),
-                title = { Text("Vox Motif", style = MaterialTheme.typography.headlineMedium) },
-            )
+    val d = data
+    val days = d?.days ?: listOf(today)
+    val older = days.firstOrNull { it.isBefore(date) }
+    val newer = days.lastOrNull { it.isAfter(date) }
+    // Unfolded, what was decided and what's left go in a column of their own, when there are any.
+    val rightSide = d != null && (d.day.alsoDue.isNotEmpty() || d.day.notes.any { it.decisions.isNotEmpty() || it.todos.isNotEmpty() })
+    HomePage(
+        "recap-list",
+        top = {
+            PageTop(recapTitle(date, today), onBack = { vm.back() }) {
+                SoftButton({ Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(28.dp)) }, "Day before", "recap-older", older != null) { chosen = older?.toEpochDay() }
+                Spacer(Modifier.width(8.dp))
+                SoftButton({ Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(28.dp)) }, "Day after", "recap-newer", newer != null) { chosen = newer?.toEpochDay() }
+            }
         },
-        floatingActionButton = {
-            RecordPill(
-                recording = recorder.active,
-                elapsedMs = recorder.elapsedMs,
-                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(null) },
-            )
-        },
-        floatingActionButtonPosition = FabPosition.Center,
-        snackbarHost = host,
-    ) { pad ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
-            val side = readableSide(maxWidth)
-            val d = data
-            val openCount = remember(version, recordings) { NoteItems.loops(store).count { it.doneAt == null } }
-            LazyColumn(
-                Modifier.fillMaxSize().testTag("recap-list"),
-                contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "switch") { PageSwitch(Page.RECAP, todoCount = openCount) { vm.showPage(it) } }
-                item(key = "day") {
-                    val days = d?.days ?: listOf(today)
-                    val i = days.indexOf(date)
-                    val older = days.getOrNull(if (i < 0) days.indexOfFirst { it.isBefore(date) } else i + 1)
-                    val newer = if (i > 0) days[i - 1] else days.lastOrNull { it.isAfter(date) }
-                    DayPicker(date, today, older, newer) { chosen = it.toEpochDay() }
-                }
-                if (d == null) return@LazyColumn
-                val day = d.day
-                item(key = "intro") {
-                    Text(
-                        intro(day, date == today),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp).testTag("recap-intro"),
+        left = {
+            if (d == null) return@HomePage
+            val day = d.day
+            item(key = "intro") {
+                Text(
+                    recapIntro(day, date == today),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp).testTag("recap-intro"),
+                )
+            }
+
+            // In short: the model's few sentences about the day.
+            if (day.notes.isNotEmpty()) {
+                item(key = "short") {
+                    InShort(
+                        hasNotes = day.notes.any { it.hasNotes },
+                        text = written?.text,
+                        stale = written != null && written.stamp != d.stamp,
+                        madeAt = written?.madeAt,
+                        busy = writing || waiting,
+                        live = if (writing) current?.liveText.orEmpty() else "",
+                        hasModel = hasLlm,
+                        onWrite = { vm.core.jobs.writeRecap(date) },
                     )
                 }
+            }
 
-                // In short: the model's few sentences about the day.
-                if (day.notes.isNotEmpty()) {
-                    item(key = "short") {
-                        InShort(
-                            hasNotes = day.notes.any { it.hasNotes },
-                            text = written?.text,
-                            stale = written != null && written.stamp != d.stamp,
-                            madeAt = written?.madeAt,
-                            busy = writing || waiting,
-                            live = if (writing) current?.liveText.orEmpty() else "",
-                            hasModel = hasLlm,
-                            onWrite = { vm.core.jobs.writeRecap(date) },
-                        )
-                    }
+            if (day.notes.isNotEmpty()) {
+                item(key = "talked-head") { RecapHead("What you talked about", day.notes.size, recapColor(0)) }
+                day.notes.forEach { n ->
+                    item(key = "rec-" + n.recording.id) { TalkedRow(n, day.you) { vm.navigate(Screen.Detail(n.recording.id)) } }
                 }
+            }
 
-                if (day.notes.isNotEmpty()) {
-                    item(key = "talked-head") { RecapHead("What you talked about", day.notes.size, recapColor(0)) }
-                    day.notes.forEach { n ->
-                        item(key = "rec-" + n.recording.id) { TalkedRow(n, day.you) { vm.navigate(Screen.Detail(n.recording.id)) } }
-                    }
-                }
-
-                // Only the few things worth keeping, not every key point (see NoteDay.learned).
-                val points = day.notes.flatMap { n -> n.learned.map { n to it } }
-                if (points.isNotEmpty() || day.heard.isNotEmpty()) {
-                    item(key = "learned-head") { RecapHead("What you learned", points.size + day.heard.size, recapColor(1)) }
-                }
-                if (points.isNotEmpty()) {
-                    item(key = "points") {
-                        var all by rememberSaveable(date) { mutableStateOf(false) }
-                        Panel(Modifier.fillMaxWidth().animateContentSize().testTag("recap-points")) {
-                            Column(Modifier.padding(vertical = 6.dp)) {
-                                val shown = if (all) points else points.take(6)
-                                shown.forEach { (n, p) ->
-                                    val first = p.moments.firstOrNull()
-                                    PointRow(
-                                        text = p.text,
-                                        from = listOfNotNull(
-                                            if (n.casual) "Said to yourself" else null,
-                                            if (day.notes.size > 1) n.recording.title else null,
-                                        ).joinToString(" · ").ifEmpty { null },
-                                        onClick = {
-                                            vm.navigate(
-                                                Screen.Detail(
-                                                    n.recording.id,
-                                                    first?.let { Jump(atMs = it.first, text = it.second, play = true) }
-                                                        ?: Jump(section = if (n.casual) "Said to yourself" else "Key points"),
-                                                ),
-                                            )
-                                        },
+            // Only the few things worth keeping, not every key point (see NoteDay.learned).
+            val points = day.notes.flatMap { n -> n.learned.map { n to it } }
+            if (points.isNotEmpty() || day.heard.isNotEmpty()) {
+                item(key = "learned-head") { RecapHead("What you learned", points.size + day.heard.size, recapColor(1)) }
+            }
+            if (points.isNotEmpty()) {
+                item(key = "points") {
+                    var all by rememberSaveable(date) { mutableStateOf(false) }
+                    Panel(Modifier.fillMaxWidth().animateContentSize().testTag("recap-points")) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            val shown = if (all) points else points.take(6)
+                            shown.forEach { (n, p) ->
+                                val first = p.moments.firstOrNull()
+                                PointRow(
+                                    text = p.text,
+                                    from = listOfNotNull(
+                                        if (n.casual) "Said to yourself" else null,
+                                        if (day.notes.size > 1) n.recording.title else null,
+                                    ).joinToString(" · ").ifEmpty { null },
+                                    onClick = {
+                                        vm.navigate(
+                                            Screen.Detail(
+                                                n.recording.id,
+                                                first?.let { Jump(atMs = it.first, text = it.second, play = true) }
+                                                    ?: Jump(section = if (n.casual) "Said to yourself" else "Key points"),
+                                            ),
+                                        )
+                                    },
                                     )
                                 }
                                 if (points.size > 6) {
@@ -259,25 +228,29 @@ fun RecapScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                     }
                 }
 
-                val decisions = day.notes.flatMap { n -> n.decisions.map { n to it } }
-                if (decisions.isNotEmpty()) {
-                    item(key = "decided-head") { RecapHead("What was decided", decisions.size, recapColor(2)) }
-                    item(key = "decided") {
-                        Panel(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(vertical = 6.dp)) {
-                                decisions.forEach { (n, it) ->
-                                    val who = NoteItems.displayWho(it.who, n.people)
-                                    PointRow(
-                                        text = (who?.let { w -> "$w: " } ?: "") + it.text,
-                                        from = if (day.notes.size > 1) n.recording.title else null,
-                                        onClick = {
-                                            vm.navigate(
-                                                Screen.Detail(
-                                                    n.recording.id,
-                                                    if (it.atMs != null) Jump(atMs = it.atMs, text = it.said.orEmpty(), play = true) else Jump(section = "Decisions"),
-                                                ),
-                                            )
-                                        },
+        },
+        right = if (!rightSide) null else right@{
+            if (d == null) return@right
+            val day = d.day
+            val decisions = day.notes.flatMap { n -> n.decisions.map { n to it } }
+            if (decisions.isNotEmpty()) {
+                item(key = "decided-head") { RecapHead("What was decided", decisions.size, recapColor(2)) }
+                item(key = "decided") {
+                    Panel(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            decisions.forEach { (n, it) ->
+                                val who = NoteItems.displayWho(it.who, n.people)
+                                PointRow(
+                                    text = (who?.let { w -> "$w: " } ?: "") + it.text,
+                                    from = if (day.notes.size > 1) n.recording.title else null,
+                                    onClick = {
+                                        vm.navigate(
+                                            Screen.Detail(
+                                                n.recording.id,
+                                                if (it.atMs != null) Jump(atMs = it.atMs, text = it.said.orEmpty(), play = true) else Jump(section = "Decisions"),
+                                            ),
+                                        )
+                                    },
                                     )
                                 }
                             }
@@ -309,12 +282,12 @@ fun RecapScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
                         }
                     }
                 }
-            }
-        }
-    }
+        },
+    )
 }
 
-private fun intro(day: DayRecap.Day, isToday: Boolean): String {
+/** What the day holds, counted: "1 recording and 2 things to follow up." */
+internal fun recapIntro(day: DayRecap.Day, isToday: Boolean): String {
     if (day.isEmpty) {
         val due = day.alsoDue.size
         return when {
@@ -337,30 +310,8 @@ private fun intro(day: DayRecap.Day, isToday: Boolean): String {
     }.replaceFirstChar { it.uppercase() } + "."
 }
 
-/** "Today", "Yesterday" or "Monday, Dec 15", with arrows to the days before and after that have something. */
-@Composable
-private fun DayPicker(date: LocalDate, today: LocalDate, older: LocalDate?, newer: LocalDate?, onPick: (LocalDate) -> Unit) {
-    Row(Modifier.fillMaxWidth().testTag("recap-day"), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { older?.let(onPick) }, enabled = older != null, modifier = Modifier.testTag("recap-older")) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Day before")
-        }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(dayTitle(date, today), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-            if (date == today || date == today.minusDays(1)) {
-                Text(
-                    date.format(DateTimeFormatter.ofPattern("EEEE, MMM d", Locale.getDefault())),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        IconButton(onClick = { newer?.let(onPick) }, enabled = newer != null, modifier = Modifier.testTag("recap-newer")) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Day after")
-        }
-    }
-}
-
-private fun dayTitle(date: LocalDate, today: LocalDate): String = when (date) {
+/** "Today", "Yesterday" or "Monday, Dec 15". */
+internal fun recapTitle(date: LocalDate, today: LocalDate): String = when (date) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
     else -> date.format(

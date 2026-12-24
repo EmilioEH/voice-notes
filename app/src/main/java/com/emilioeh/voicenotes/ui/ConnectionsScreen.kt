@@ -5,30 +5,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FabPosition
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,7 +48,6 @@ import com.emilioeh.voicenotes.models.DownloadProgress
 import com.emilioeh.voicenotes.models.ModelInfo
 import com.emilioeh.voicenotes.models.ModelManager
 import com.emilioeh.voicenotes.work.Job
-import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,12 +59,11 @@ import java.time.format.FormatStyle
 
 /**
  * Connections: key points from different recordings and readings that share an idea underneath.
- * The fourth page on the Notes | To-dos | Recap | Links switch. Each link shows both sides with the
+ * The third page on the bar. Each link shows both sides with the
  * words that back them; a tap opens the recording at that moment or the reading at that paragraph.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActions) {
+fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
     val app = vm.core
     val links = app.connections
     val status by links.status.collectAsStateWithLifecycle()
@@ -91,10 +84,8 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
     val folders by app.folders.folders.collectAsStateWithLifecycle()
     val installed by app.models.installed.collectAsStateWithLifecycle()
     val downloads by app.models.downloads.collectAsStateWithLifecycle()
-    val recorder by RecordingService.state.collectAsStateWithLifecycle()
     val current by app.jobs.current.collectAsStateWithLifecycle()
     val queue by app.jobs.queue.collectAsStateWithLifecycle()
-    val openCount = remember(version, recordings) { com.emilioeh.voicenotes.data.NoteItems.loops(app.store).count { it.doneAt == null } }
 
     LaunchedEffect(version, reads, installed) {
         withContext(Dispatchers.Default) {
@@ -113,70 +104,135 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
     val busy = status.running || current?.job is Job.Connections
     val waiting = queue.any { it is Job.Connections }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                colors = barColors(),
-                title = { Text("Vox Motif", style = MaterialTheme.typography.headlineMedium) },
-            )
-        },
-        floatingActionButton = {
-            RecordPill(
-                recording = recorder.active,
-                elapsedMs = recorder.elapsedMs,
-                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(null) },
-            )
-        },
-        floatingActionButtonPosition = FabPosition.Center,
-        snackbarHost = host,
-    ) { pad ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
-            val side = readableSide(maxWidth)
-            LazyColumn(
-                Modifier.fillMaxSize().testTag("links-list"),
-                contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "switch") { PageSwitch(Page.LINKS, todoCount = openCount) { vm.showPage(it) } }
-                item(key = "intro") {
-                    Text(
-                        "Ideas from different recordings and readings that share something underneath.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+    val list = rememberLazyListState()
+    // Opened from the link on Today: go to that link once the list has it.
+    val target by vm.linkToShow.collectAsStateWithLifecycle()
+    LaunchedEffect(target, shown, shownMaybe) {
+        val key = target ?: return@LaunchedEffect
+        val strong = shown.indexOfFirst { links.keyOf(it.link) == key }
+        val maybe = shownMaybe.indexOfFirst { links.keyOf(it.link) == key }
+        // Above the links are the intro and the state card; the close calls have a heading above them.
+        val none = ready && shown.isEmpty() && status.madeAt > 0 && !busy
+        val row = when {
+            strong >= 0 -> strong
+            maybe >= 0 -> shown.size + (if (none) 1 else 0) + 1 + maybe
+            else -> return@LaunchedEffect
+        }
+        list.scrollToItem(2 + row)
+        vm.linkToShow.value = null
+    }
+    // Once they've been on this page they're not news on Today any more.
+    LaunchedEffect(shown, shownMaybe) { withContext(Dispatchers.IO) { links.markSeen((shown + shownMaybe).map { it.link }) } }
+
+    val checks: LazyListScope.() -> Unit = {
+        if (clashes.isNotEmpty() && !busy) {
+            item(key = "clash-head") {
+                SectionHead("Disagree", "Two of your items say opposite things about the same fact.", "links-clashes")
+            }
+            items(clashes, key = { "clash:" + it.a.source + it.a.text + "~" + it.b.source + it.b.text }) { c ->
+                ClashCard(c, links::titleFor) { p -> vm.navigate(openPoint(p)) }
+            }
+        }
+        if (checkedClaims.isNotEmpty() && !busy) {
+            val wrong = checkedClaims.filter { it.verdict == com.emilioeh.voicenotes.data.FactCheck.Verdict.CONTRADICTED }
+            val right = checkedClaims.filter { it.verdict == com.emilioeh.voicenotes.data.FactCheck.Verdict.SUPPORTED }
+            val open = checkedClaims.filter { it.verdict == com.emilioeh.voicenotes.data.FactCheck.Verdict.UNCLEAR }
+            item(key = "facts-head") {
+                SectionHead("Fact check", "Claims from your recordings and readings, looked up on Wikipedia and in study databases.", "links-facts")
+            }
+            if (wrong.isNotEmpty()) {
+                item(key = "facts-wrong") { GroupHead("Doesn't hold up", wrong.size) }
+                items(wrong, key = { "fact:" + it.source + it.text }) { c ->
+                    FactCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
+                }
+            }
+            if (right.isNotEmpty()) {
+                item(key = "facts-right") { GroupHead("Confirmed", right.size) }
+                items(right, key = { "fact:" + it.source + it.text }) { c ->
+                    FactCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
+                }
+            }
+            if (open.isNotEmpty()) {
+                item(key = "facts-open") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { GroupHead("Couldn't confirm", open.size) }
+                        TextButton(onClick = { showUnclear = !showUnclear }, modifier = Modifier.testTag("facts-open-toggle")) {
+                            Text(if (showUnclear) "Hide" else "Show")
+                        }
+                    }
+                }
+                if (showUnclear) items(open, key = { "fact:" + it.source + it.text }) { c ->
+                    FactCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
+                }
+            }
+        }
+    }
+    HomePage(
+        "links-list",
+        top = { PageTop("Links") { HomeTools(vm, actions) } },
+        state = list,
+        left = {
+            item(key = "intro") {
+                Text(
+                    "Ideas from different recordings and readings that share something underneath.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            item(key = "state") {
+                if (!ready) {
+                    GetModels(needed, installed, downloads) { m -> app.models.download(m)?.let { vm.message(it) } }
+                } else {
+                    LinksState(
+                        status = status,
+                        funnel = funnel,
+                        facts = factCounts.takeIf { it.claims > 0 }?.let { c -> factsText(c, clashes.size) },
+                        busy = busy,
+                        phase = (current?.takeIf { it.job is Job.Connections })?.phase ?: status.phase,
+                        fraction = (current?.takeIf { it.job is Job.Connections })?.fraction ?: status.fraction,
+                        waiting = waiting,
+                        onFind = { app.jobs.findConnections() },
+                        onStop = { current?.job?.takeIf { it is Job.Connections }?.let { app.jobs.cancel(it) } },
                     )
                 }
-                item(key = "state") {
-                    if (!ready) {
-                        GetModels(needed, installed, downloads) { m -> app.models.download(m)?.let { vm.message(it) } }
-                    } else {
-                        LinksState(
-                            status = status,
-                            funnel = funnel,
-                            facts = factCounts.takeIf { it.claims > 0 }?.let { c -> factsText(c, clashes.size) },
-                            busy = busy,
-                            phase = (current?.takeIf { it.job is Job.Connections })?.phase ?: status.phase,
-                            fraction = (current?.takeIf { it.job is Job.Connections })?.fraction ?: status.fraction,
-                            waiting = waiting,
-                            onFind = { app.jobs.findConnections() },
-                            onStop = { current?.job?.takeIf { it is Job.Connections }?.let { app.jobs.cancel(it) } },
-                        )
-                    }
+            }
+            if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
+                item(key = "none") {
+                    Text(
+                        if (shownMaybe.isNotEmpty()) "No strong links yet. The close calls below are the nearest it found."
+                        else "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp).testTag("links-none"),
+                    )
                 }
-                if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
-                    item(key = "none") {
+            }
+            items(shown, key = { it.link.a.key + "~" + it.link.b.key }) { s ->
+                LinkCard(
+                    s,
+                    warn = s.link.a.source in flaggedKeys || s.link.b.source in flaggedKeys,
+                    onOpen = { p -> vm.navigate(openPoint(p)) },
+                    onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
+                    onDismiss = { scope.launch(Dispatchers.IO) { links.dismiss(s.link) } },
+                    onUndo = { scope.launch(Dispatchers.IO) { links.undo(s.link) } },
+                )
+            }
+            if (shownMaybe.isNotEmpty() && !busy) {
+                item(key = "maybe-head") {
+                    Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).testTag("links-maybe"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Maybe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (shownMaybe.isNotEmpty()) "No strong links yet. The close calls below are the nearest it found."
-                            else "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
-                            style = MaterialTheme.typography.bodyLarge,
+                            "Close calls: the checker gave these 3 out of 5, one short of showing as a link.",
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp).testTag("links-none"),
                         )
                     }
                 }
-                items(shown, key = { it.link.a.key + "~" + it.link.b.key }) { s ->
+                items(shownMaybe, key = { "maybe:" + it.link.a.key + "~" + it.link.b.key }) { s ->
                     LinkCard(
                         s,
+                        maybe = true,
                         warn = s.link.a.source in flaggedKeys || s.link.b.source in flaggedKeys,
                         onOpen = { p -> vm.navigate(openPoint(p)) },
                         onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
@@ -184,73 +240,10 @@ fun ConnectionsScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: A
                         onUndo = { scope.launch(Dispatchers.IO) { links.undo(s.link) } },
                     )
                 }
-                if (shownMaybe.isNotEmpty() && !busy) {
-                    item(key = "maybe-head") {
-                        Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).testTag("links-maybe"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Maybe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Close calls: the checker gave these 3 out of 5, one short of showing as a link.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    items(shownMaybe, key = { "maybe:" + it.link.a.key + "~" + it.link.b.key }) { s ->
-                        LinkCard(
-                            s,
-                            maybe = true,
-                            warn = s.link.a.source in flaggedKeys || s.link.b.source in flaggedKeys,
-                            onOpen = { p -> vm.navigate(openPoint(p)) },
-                            onKeep = { scope.launch(Dispatchers.IO) { links.keep(s.link) } },
-                            onDismiss = { scope.launch(Dispatchers.IO) { links.dismiss(s.link) } },
-                            onUndo = { scope.launch(Dispatchers.IO) { links.undo(s.link) } },
-                        )
-                    }
-                }
-                if (clashes.isNotEmpty() && !busy) {
-                    item(key = "clash-head") {
-                        SectionHead("Disagree", "Two of your items say opposite things about the same fact.", "links-clashes")
-                    }
-                    items(clashes, key = { "clash:" + it.a.source + it.a.text + "~" + it.b.source + it.b.text }) { c ->
-                        ClashCard(c, links::titleFor) { p -> vm.navigate(openPoint(p)) }
-                    }
-                }
-                if (checkedClaims.isNotEmpty() && !busy) {
-                    val wrong = checkedClaims.filter { it.verdict == com.emilioeh.voicenotes.data.FactCheck.Verdict.CONTRADICTED }
-                    val right = checkedClaims.filter { it.verdict == com.emilioeh.voicenotes.data.FactCheck.Verdict.SUPPORTED }
-                    val open = checkedClaims.filter { it.verdict == com.emilioeh.voicenotes.data.FactCheck.Verdict.UNCLEAR }
-                    item(key = "facts-head") {
-                        SectionHead("Fact check", "Claims from your recordings and readings, looked up on Wikipedia and in study databases.", "links-facts")
-                    }
-                    if (wrong.isNotEmpty()) {
-                        item(key = "facts-wrong") { GroupHead("Doesn't hold up", wrong.size) }
-                        items(wrong, key = { "fact:" + it.source + it.text }) { c ->
-                            FactCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
-                        }
-                    }
-                    if (right.isNotEmpty()) {
-                        item(key = "facts-right") { GroupHead("Confirmed", right.size) }
-                        items(right, key = { "fact:" + it.source + it.text }) { c ->
-                            FactCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
-                        }
-                    }
-                    if (open.isNotEmpty()) {
-                        item(key = "facts-open") {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { GroupHead("Couldn't confirm", open.size) }
-                                TextButton(onClick = { showUnclear = !showUnclear }, modifier = Modifier.testTag("facts-open-toggle")) {
-                                    Text(if (showUnclear) "Hide" else "Show")
-                                }
-                            }
-                        }
-                        if (showUnclear) items(open, key = { "fact:" + it.source + it.text }) { c ->
-                            FactCard(c, links.titleFor(c.source) ?: return@items) { p -> vm.navigate(openPoint(p)) }
-                        }
-                    }
-                }
             }
-        }
-    }
+        },
+        right = checks.takeIf { !busy && (clashes.isNotEmpty() || checkedClaims.isNotEmpty()) },
+    )
 }
 
 /** The fact checker's line on the Links tab. */

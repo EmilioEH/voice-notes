@@ -194,6 +194,32 @@ class Connections(private val app: VoiceNotesApp) {
         return toShown(_maybe.value.filter { c[pairKey(it)] == null })
     }
 
+    // ---- what's new since the person last looked at the Links page, for the big tile on Today ----
+
+    private val seenPrefs = app.getSharedPreferences("links_seen", android.content.Context.MODE_PRIVATE)
+
+    /** The Links page was looked at: these links aren't news any more. */
+    fun markSeen(links: List<Links.Link>) {
+        if (links.isEmpty()) return
+        val keys = links.map { keyOf(it) }.toSet()
+        val now = seenPrefs.getStringSet("keys", emptySet()).orEmpty()
+        // Only the links there are now matter, so the list never grows past them.
+        if (keys != now) seenPrefs.edit().putStringSet("keys", keys).apply()
+    }
+
+    /**
+     * The link to show on Today: the best strong one not looked at, kept or dismissed yet, otherwise the
+     * best close call. The second value is true for a close call. Null when there's nothing new.
+     */
+    fun news(): Pair<Shown, Boolean>? {
+        val seen = seenPrefs.getStringSet("keys", emptySet()).orEmpty()
+        shown().firstOrNull { !it.kept && keyOf(it.link) !in seen }?.let { return it to false }
+        return shownMaybe().firstOrNull { keyOf(it.link) !in seen }?.let { it to true }
+    }
+
+    /** One link's key on this phone, the same whichever side comes first. */
+    fun keyOf(l: Links.Link): String = java.util.UUID.nameUUIDFromBytes(pairKey(l).toByteArray()).toString()
+
     private fun toShown(list: List<Links.Link>, kept: Boolean = false): List<Shown> =
         list.mapNotNull { l ->
             val ta = titleOf(l.a.source) ?: return@mapNotNull null

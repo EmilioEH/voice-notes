@@ -1,8 +1,6 @@
 package com.emilioeh.voicenotes.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -18,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
@@ -32,7 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -42,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.emilioeh.voicenotes.R
 
 /** A press makes it squish a little and spring back, like the record pill in the design. */
 @Composable
@@ -54,51 +49,6 @@ fun Modifier.squish(source: MutableInteractionSource): Modifier {
         label = "squish",
     )
     return this.scale(s)
-}
-
-/**
- * The big record button. A pill when ready; while recording it morphs into a rounded square
- * that shows the time, and tapping it opens the recorder.
- */
-@Composable
-fun RecordPill(recording: Boolean, elapsedMs: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val look = LocalLook.current
-    val source = remember { MutableInteractionSource() }
-    val corner by animateDpAsState(
-        if (recording) 22.dp else 40.dp,
-        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "corner",
-    )
-    val bg = if (recording && !look.dark) Confetti.Coral else look.action
-    val fg = if (recording && !look.dark) Color.White else look.onAction
-    Surface(
-        onClick = onClick,
-        interactionSource = source,
-        shape = RoundedCornerShape(corner),
-        color = bg,
-        contentColor = fg,
-        // The shadow sits outside the size animation, which clips; drawn by the Surface it showed
-        // as a grey box behind the pill in the light look.
-        modifier = modifier.squish(source)
-            .shadow(if (look.dark) 0.dp else 6.dp, RoundedCornerShape(corner))
-            .heightIn(min = 72.dp)
-            .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
-    ) {
-        Row(
-            Modifier.padding(horizontal = if (recording) 24.dp else 32.dp, vertical = 20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (recording) {
-                Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(fg))
-                Spacer(Modifier.width(12.dp))
-                Text(formatDuration(elapsedMs), style = MaterialTheme.typography.titleLarge)
-            } else {
-                IconRes(R.drawable.ic_mic, null)
-                Spacer(Modifier.width(12.dp))
-                Text("Record", style = MaterialTheme.typography.titleLarge)
-            }
-        }
-    }
 }
 
 /** The round + next to the record pill: brings in an audio file. Same height as the pill. */

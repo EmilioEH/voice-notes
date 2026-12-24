@@ -23,9 +23,37 @@ data class ListQuery(
     val text: String = "",
     val sort: SortOrder = SortOrder.NEWEST,
     val filters: Set<ListFilter> = emptySet(),
+    /** Only what isn't in a folder. */
+    val unfiled: Boolean = false,
 ) {
     /** True when the list is narrowed by a search or a filter. */
-    val narrowed: Boolean get() = text.isNotBlank() || filters.isNotEmpty()
+    val narrowed: Boolean get() = text.isNotBlank() || filters.isNotEmpty() || unfiled
+}
+
+/** One line in a list: a recording, or a piece to listen to. */
+sealed interface Entry {
+    /** "rec:<id>" or "read:<id>". */
+    val key: String
+    val id: String
+    val title: String
+    val createdAt: Long
+    val folderId: String?
+
+    data class Rec(val item: ListItem, val people: List<Person>, val who: String?) : Entry {
+        override val id get() = item.recording.id
+        override val key get() = "rec:$id"
+        override val title get() = item.recording.title
+        override val createdAt get() = item.recording.createdAt
+        override val folderId get() = item.recording.folderId
+    }
+
+    data class Piece(val read: com.emilioeh.voicenotes.listen.Read, val standing: String, val length: Long) : Entry {
+        override val id get() = read.id
+        override val key get() = "read:$id"
+        override val title get() = read.title
+        override val createdAt get() = read.createdAt
+        override val folderId get() = read.folderId
+    }
 }
 
 data class ListItem(
@@ -39,8 +67,38 @@ data class ListItem(
 object Library {
 
     /**
-     * Recordings for one list. [folderId] null means the home screen: with no search or filter it
-     * shows recordings that aren't in a folder; with a search or filter it covers every recording.
+     * Recordings and pieces to listen to in one list, in the chosen order. [folderId] null means the
+     * Library: everything, or only what isn't in a folder with [ListQuery.unfiled].
+     */
+    fun entries(
+        store: RecordingStore,
+        recordings: List<Recording>,
+        reads: List<com.emilioeh.voicenotes.listen.Read>,
+        folders: List<Folder>,
+        folderId: String?,
+        query: ListQuery,
+    ): List<Entry> {
+        val you = DayRecap.you(store)
+        val all: List<Entry> = items(store, recordings, folders, folderId, query).map {
+            val people = NoteItems.people(store, it.recording.id)
+            Entry.Rec(it, people, Today.withWho(people, you))
+        } + reads(reads, folders, folderId, query).map { Entry.Piece(it, Today.standing(it), it.words * 400L) }
+        fun length(e: Entry) = when (e) {
+            is Entry.Rec -> e.item.recording.durationMs
+            is Entry.Piece -> e.length
+        }
+        return when (query.sort) {
+            SortOrder.NEWEST -> all.sortedByDescending { it.createdAt }
+            SortOrder.OLDEST -> all.sortedBy { it.createdAt }
+            SortOrder.LONGEST -> all.sortedByDescending { length(it) }
+            SortOrder.SHORTEST -> all.sortedBy { length(it) }
+            SortOrder.NAME -> all.sortedBy { it.title.lowercase() }
+        }
+    }
+
+    /**
+     * Recordings for one list. [folderId] null means the Library: every recording, or only those not
+     * in a folder with [ListQuery.unfiled].
      */
     fun items(
         store: RecordingStore,
@@ -52,8 +110,8 @@ object Library {
         val folderNames = folders.associate { it.id to it.name }
         val base = when {
             folderId != null -> recordings.filter { it.folderId == folderId }
-            query.narrowed -> recordings
-            else -> recordings.filter { it.folderId == null || it.folderId !in folderNames }
+            query.unfiled -> recordings.filter { it.folderId == null || it.folderId !in folderNames }
+            else -> recordings
         }
         val terms = query.text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
 
@@ -103,7 +161,7 @@ object Library {
         ListFilter.SUMMARIZED, ListFilter.RECORDED, ListFilter.IMPORTED,
     )
 
-    /** Pages, PDFs and books for the home list, with the same search, filters and order as recordings. */
+    /** Pages, PDFs and books for a list, with the same search, filters and order as recordings. */
     fun reads(
         reads: List<com.emilioeh.voicenotes.listen.Read>,
         folders: List<Folder>,
@@ -114,8 +172,8 @@ object Library {
         val ids = folders.map { it.id }.toSet()
         val base = when {
             folderId != null -> reads.filter { it.folderId == folderId }
-            query.narrowed -> reads
-            else -> reads.filter { it.folderId == null || it.folderId !in ids }
+            query.unfiled -> reads.filter { it.folderId == null || it.folderId !in ids }
+            else -> reads
         }
         val terms = query.text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         val out = base.filter { r ->

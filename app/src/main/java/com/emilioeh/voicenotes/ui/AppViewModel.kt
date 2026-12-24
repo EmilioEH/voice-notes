@@ -22,11 +22,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed class Screen {
+    /** Today: the page the app opens on. Every other page sits on top of it, so Back always ends here. */
     data object Home : Screen()
-    /** The to-dos page: every to-do from every note, beside Home (Notes). */
+    /** Every recording and piece to listen to, and the folders. */
+    data object Library : Screen()
+    /** A search by words: everything, or one folder. */
+    data class Search(val folderId: String? = null) : Screen()
+    /** The to-dos page: every to-do from every note. */
     data object Todos : Screen()
-    /** The daily recap: one day's recordings, what was learned, and what to follow up on. */
-    data object Recap : Screen()
+    /** The daily recap: one day's recordings, what was learned, and what to follow up on. Opens at [day] (an epoch day), or today. */
+    data class Recap(val day: Long? = null) : Screen()
     /** Connections: ideas that link across recordings and readings. */
     data object Links : Screen()
     data object Recorder : Screen()
@@ -103,23 +108,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _undoSnack.tryEmit(UndoSnack(said) { core.store.setSchedule(recordingId, key, before) })
     }
 
-    /** From the to-dos or recap page back to Notes (Home). */
-    fun showNotes() = showPage(Page.NOTES)
+    /** Goes to one of the pages on the bar. They sit on top of Today, so Back goes there. */
+    fun showTab(tab: Tab) {
+        _stack.value = when (tab) {
+            Tab.TODAY -> listOf(Screen.Home)
+            Tab.LIBRARY -> listOf(Screen.Home, Screen.Library)
+            Tab.LINKS -> listOf(Screen.Home, Screen.Links)
+        }
+    }
 
-    /** Moves between the three pages on the switch. To-dos and Recap sit on top of Home, so Back goes to Notes. */
-    fun showPage(page: Page) {
-        val s = _stack.value
-        val base = when {
-            s.size >= 2 && s[s.size - 2] == Screen.Home && (s.last() == Screen.Todos || s.last() == Screen.Recap || s.last() == Screen.Links) -> s.dropLast(1)
-            s.lastOrNull() == Screen.Home -> s
-            else -> listOf(Screen.Home)
-        }
-        _stack.value = when (page) {
-            Page.NOTES -> base
-            Page.TODOS -> base + Screen.Todos
-            Page.RECAP -> base + Screen.Recap
-            Page.LINKS -> base + Screen.Links
-        }
+    /** The link the Links page should open at (see [com.emilioeh.voicenotes.data.Connections.keyOf]), until it has. */
+    val linkToShow = MutableStateFlow<String?>(null)
+
+    /** Opens the Links page at one link. */
+    fun openLink(link: com.emilioeh.voicenotes.data.Links.Link) {
+        linkToShow.value = core.connections.keyOf(link)
+        showTab(Tab.LINKS)
     }
 
     // ---- folder suggestions ----
@@ -134,7 +138,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _undoSnack.tryEmit(UndoSnack("Moved to $name") { setItemFolder(key, before); core.folderIdeas.reshow() })
     }
 
-    /** Moves every suggested item on Home into its folder at once, with Undo. */
+    /** Moves every suggested item that has no folder into its folder at once, with Undo. */
     fun acceptAllIdeas() {
         val ideas = core.folderIdeas.ideas.value.values.toList()
         if (ideas.isEmpty()) return
@@ -185,13 +189,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _queries.value = _queries.value + (key to q)
     }
 
-    /** Set by the Search shortcut; the home screen puts the cursor in the search box. */
-    val focusSearch = MutableStateFlow(false)
-
-    fun openSearch() {
-        _stack.value = listOf(Screen.Home)
-        focusSearch.value = true
+    /** Opens a fresh search, over everything or inside [folderId]. Back returns to the page it was opened from. */
+    fun openSearch(folderId: String? = null) {
+        val to = Screen.Search(folderId)
+        if (_stack.value.last() == to) return
+        setQuery(searchKey(folderId), ListQuery())
+        _stack.value = _stack.value + to
     }
+
+    fun searchKey(folderId: String?) = "search:" + (folderId ?: "")
 
     // ---- listening ----
 
@@ -234,13 +240,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun openNew(readId: String, folderId: String?) {
         val folder = core.folders.get(folderId)
         if (folder != null) core.reads.setFolder(readId, folder.id)
-        _stack.value = folderStack(folder?.id) + Screen.Focus(readId)
+        val under = if (folder != null) folderStack(folder.id) else listOf(Screen.Home) + _stack.value.filter { it == Screen.Library }.take(1)
+        _stack.value = under + Screen.Focus(readId)
     }
 
-    /** Home, then each folder down to [folderId]. */
-    private fun folderStack(folderId: String?): List<Screen> = listOf(Screen.Home) + core.folders.path(folderId).map { Screen.FolderView(it.id) }
+    /** Today, the Library, then each folder down to [folderId]. */
+    private fun folderStack(folderId: String?): List<Screen> =
+        listOf(Screen.Home, Screen.Library) + core.folders.path(folderId).map { Screen.FolderView(it.id) }
 
-    /** Goes to a folder (or home for null), with back going up one level at a time. */
+    /** Goes to a folder (or the Library for null), with back going up one level at a time. */
     fun openFolder(folderId: String?) {
         _stack.value = folderStack(folderId)
     }
@@ -249,7 +257,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         core.reads.setFolder(readId, folderId)
         if (folderId != null) core.folderIdeas.filed("read:$readId")
         val name = core.folders.get(folderId)?.name
-        _snack.tryEmit(if (name != null) "Moved to $name" else "Moved to Home")
+        _snack.tryEmit(if (name != null) "Moved to $name" else "Taken out of its folder")
     }
 
     fun deleteRead(id: String) {
@@ -330,7 +338,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         core.folders.delete(id)
         core.store.setFolder(ids, parent)
         core.reads.reads.value.filter { it.folderId == id }.forEach { core.reads.setFolder(it.id, parent) }
-        _stack.value = _stack.value.filterNot { it is Screen.FolderView && it.id == id }.ifEmpty { listOf(Screen.Home) }
+        _stack.value = _stack.value.filterNot { (it is Screen.FolderView && it.id == id) || it == Screen.Search(id) }.ifEmpty { listOf(Screen.Home) }
     }
 
     fun saveTranscriptEdits(recordingId: String, segments: List<com.emilioeh.voicenotes.data.Segment>) {
@@ -362,7 +370,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         core.store.setFolder(listOf(recordingId), folderId)
         if (folderId != null) core.folderIdeas.filed("rec:$recordingId")
         val name = core.folders.get(folderId)?.name
-        _snack.tryEmit(if (name != null) "Moved to $name" else "Moved to Home")
+        _snack.tryEmit(if (name != null) "Moved to $name" else "Taken out of its folder")
     }
 
     fun deleteRecording(id: String) {
@@ -469,7 +477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (n > 0) {
                 val folder = core.folders.findOrCreate(NotraImport.FOLDER_NAME)
                 if (n == 1) openRecording(result.imported.first().id)
-                else _stack.value = listOf(Screen.Home, Screen.FolderView(folder.id))
+                else openFolder(folder.id)
             }
         }
     }

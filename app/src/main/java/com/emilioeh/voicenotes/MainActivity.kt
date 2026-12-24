@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             ACTION_SEARCH -> {
+                vm.showTab(com.emilioeh.voicenotes.ui.Tab.TODAY)
                 vm.openSearch()
                 return
             }

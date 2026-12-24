@@ -53,7 +53,7 @@ fun folderIdeaName(vm: AppViewModel, key: String): String? {
 }
 
 /**
- * A small pill on a row on Home: tap to move the item into the folder it fits, or the cross to keep it
+ * A small pill on a row in the Library: tap to move the item into the folder it fits, or the cross to keep it
  * where it is.
  */
 @Composable

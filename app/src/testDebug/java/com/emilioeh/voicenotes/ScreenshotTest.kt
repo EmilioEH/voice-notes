@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -151,11 +152,18 @@ class ScreenshotTest {
                 val clients = seedFolders(vm.core)
                 if (inside) vm.openFolder(clients)
             }
-            compose.mainClock.advanceTimeBy(1_500)
+            if (!inside) compose.onNodeWithTag("tab-library").performClick()
+            // The list is worked out off the main thread, so step the paused clock until it shows.
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithTag("rec-row").fetchSemanticsNodes().isNotEmpty()) break
+                Thread.sleep(50)
+                compose.mainClock.advanceTimeBy(100)
+            }
+            compose.mainClock.advanceTimeBy(1_000)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
             if (inside) {
                 compose.onNodeWithText("Northwind pricing notes").assertExists()
-                compose.onNodeWithTag("crumb-Clients").assertExists()
+                compose.onNodeWithText("Clients").assertExists()
             } else {
                 compose.onNodeWithText("Work").assertExists()
             }
@@ -165,12 +173,12 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$COVER-notnight") fun foldersHomeCoverLight() = folderScreen("folders-home-cover-light", inside = false)
     @Test @Config(qualifiers = "$COVER-night") fun foldersInsideCoverDark() = folderScreen("folders-inside-cover-dark", inside = true)
 
-    /** The to-dos page, opened with the switch on Home. */
+    /** The to-dos page, opened from its tile on Today. */
     private fun todosScreen(name: String) {
         seedMeeting(app)
         ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use {
             compose.mainClock.advanceTimeBy(1_000)
-            compose.onNodeWithTag("switch-todos").performClick()
+            compose.onNodeWithTag("todos").performClick()
             // The list is worked out off the main thread, so step the paused clock until it shows.
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithText("Next 7 days").fetchSemanticsNodes().isNotEmpty()) break
@@ -190,7 +198,7 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun todosUnfoldedLight() = todosScreen("todos-unfolded-light")
 
     /**
-     * The daily recap, opened with the switch on Home: today's meeting, a written "In short",
+     * The daily recap: today's meeting, a written "In short",
      * and a piece listened to today with a marked passage.
      */
     private fun recapScreen(name: String) {
@@ -217,7 +225,7 @@ class ScreenshotTest {
                 )
             }
             compose.mainClock.advanceTimeBy(1_000)
-            compose.onNodeWithTag("switch-recap").performClick()
+            s.onActivity { a -> androidx.lifecycle.ViewModelProvider(a)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].navigate(com.emilioeh.voicenotes.ui.Screen.Recap()) }
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithTag("recap-short-text").fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
@@ -225,7 +233,7 @@ class ScreenshotTest {
             }
             compose.mainClock.advanceTimeBy(1_000)
             compose.onRoot().captureRoboImage("$OUT/$name.png")
-            compose.onNodeWithText("Today").assertExists()
+            compose.onNodeWithTag("page-title").assertTextEquals("Today")
             compose.onNodeWithTag("recap-short-text").assertExists()
             compose.onNodeWithText("Launch sync with Ana").assertExists()
             compose.onNodeWithText("What you learned").assertExists()
@@ -237,7 +245,7 @@ class ScreenshotTest {
     @Test @Config(qualifiers = "$UNFOLDED-notnight") fun recapUnfoldedLight() = recapScreen("recap-unfolded-light")
 
     /**
-     * The Links page (connections), opened with the switch on Home. With [linked], both models count as
+     * The Links page (connections), opened from the bar. With [linked], both models count as
      * downloaded and one made-up link between a meeting and a reading is shown; without, the page asks
      * for the two models.
      */
@@ -287,7 +295,7 @@ class ScreenshotTest {
                 }
             }
             compose.mainClock.advanceTimeBy(1_000)
-            compose.onNodeWithTag("switch-links").performClick()
+            compose.onNodeWithTag("tab-links").performClick()
             val want = if (linked) "link-card" else "links-models"
             for (i in 0 until 120) {
                 if (compose.onAllNodesWithTag(want).fetchSemanticsNodes().isNotEmpty()) break

@@ -1,27 +1,21 @@
 package com.emilioeh.voicenotes.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,20 +31,17 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +60,6 @@ import com.emilioeh.voicenotes.data.NoteItems
 import com.emilioeh.voicenotes.data.Person
 import com.emilioeh.voicenotes.data.Speakers
 import com.emilioeh.voicenotes.data.TodoTime
-import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -84,16 +72,13 @@ private data class TodoRow(val loop: Loop, val who: String?, val whoKey: String?
 
 /**
  * The to-dos page: every commitment from every note in one place, grouped by when it's due
- * (Past due, Today, Next 7 days, Later, No date set), with a filter by person. Its own page beside
- * Notes, switched with the Notes | To-dos switch at the top.
+ * (Past due, Today, Next 7 days, Later, No date set), with a filter by person. Opened from Today.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActions) {
+fun TodosScreen(vm: AppViewModel) {
     val store = vm.core.store
     val recordings by store.recordings.collectAsStateWithLifecycle()
     val version by store.version.collectAsStateWithLifecycle()
-    val recorder by RecordingService.state.collectAsStateWithLifecycle()
     val today = remember(version) { LocalDate.now() }
     val data by produceState<Pair<List<TodoRow>, Map<String, List<Person>>>?>(null, recordings, version) {
         value = withContext(Dispatchers.Default) {
@@ -125,119 +110,95 @@ fun TodosScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActi
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                colors = barColors(),
-                title = { Text("Vox Motif", style = MaterialTheme.typography.headlineMedium) },
-            )
-        },
-        floatingActionButton = {
-            RecordPill(
-                recording = recorder.active,
-                elapsedMs = recorder.elapsedMs,
-                onClick = { if (recorder.active) vm.navigate(Screen.Recorder) else actions.onRecord(null) },
-            )
-        },
-        floatingActionButtonPosition = FabPosition.Center,
-        snackbarHost = host,
-    ) { pad ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
-            val side = readableSide(maxWidth)
-            val (rows, people) = data ?: (emptyList<TodoRow>() to emptyMap())
-            val allOpen = rows.filter { it.loop.doneAt == null }
-            // Everyone who owes something, most to-dos first.
-            val names = allOpen.filter { it.whoKey != null }.groupBy { it.whoKey!! }
-                .map { (k, g) -> Triple(k, g.first().who!!, g.size) }.sortedByDescending { it.third }
-            val chosen = person?.takeIf { p -> names.any { it.first == p } }
-            val open = allOpen.filter { chosen == null || it.whoKey == chosen }
-            val done = rows.filter { it.loop.doneAt != null && (chosen == null || it.whoKey == chosen) }.sortedByDescending { it.loop.doneAt }
-            val groups = open.groupBy { TodoTime.group(it.due, today) }
+    val (rows, people) = data ?: (emptyList<TodoRow>() to emptyMap())
+    val allOpen = rows.filter { it.loop.doneAt == null }
+    // Everyone who owes something, most to-dos first.
+    val names = allOpen.filter { it.whoKey != null }.groupBy { it.whoKey!! }
+        .map { (k, g) -> Triple(k, g.first().who!!, g.size) }.sortedByDescending { it.third }
+    val chosen = person?.takeIf { p -> names.any { it.first == p } }
+    val open = allOpen.filter { chosen == null || it.whoKey == chosen }
+    val done = rows.filter { it.loop.doneAt != null && (chosen == null || it.whoKey == chosen) }.sortedByDescending { it.loop.doneAt }
+    val groups = open.groupBy { TodoTime.group(it.due, today) }
 
-            LazyColumn(
-                Modifier.fillMaxSize().testTag("todos-list"),
-                contentPadding = PaddingValues(side, 8.dp, side, 128.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "switch") {
-                    PageSwitch(Page.TODOS, todoCount = allOpen.size) { vm.showPage(it) }
-                }
-                item(key = "intro") {
-                    Text(
-                        when {
-                            data == null -> " "
-                            rows.isEmpty() -> "When someone in a recording says they'll do something, it shows up here."
-                            allOpen.isEmpty() -> "All done. Nothing is left from your recordings."
-                            chosen != null -> {
-                                val name = names.first { it.first == chosen }.second
-                                if (open.size == 1) "1 thing for $name." else "${open.size} things for $name."
-                            }
-                            else -> buildString {
-                                append(if (allOpen.size == 1) "1 thing to do" else "${allOpen.size} things to do")
-                                append(" from your recordings")
-                                val late = groups[TodoTime.When.PAST_DUE]?.size ?: 0
-                                val now = groups[TodoTime.When.TODAY]?.size ?: 0
-                                if (chosen == null && (late > 0 || now > 0)) {
-                                    append(", ")
-                                    append(listOfNotNull(late.takeIf { it > 0 }?.let { "$it past due" }, now.takeIf { it > 0 }?.let { "$it today" }).joinToString(" and "))
-                                }
-                                append(".")
-                            }
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-                if (names.size >= 2 || chosen != null) {
-                    item(key = "people") {
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilterChip(selected = chosen == null, onClick = { person = null }, label = { Text("All") })
-                            names.forEach { (k, name, n) ->
-                                FilterChip(
-                                    selected = chosen == k,
-                                    onClick = { person = if (chosen == k) null else k },
-                                    label = { Text("$name  $n") },
-                                    modifier = Modifier.testTag("person-$name"),
-                                )
-                            }
+    HomePage(
+        "todos-list",
+        top = { PageTop("To-dos", onBack = { vm.back() }) {} },
+        left = {
+            item(key = "intro") {
+                Text(
+                    when {
+                        data == null -> " "
+                        rows.isEmpty() -> "When someone in a recording says they'll do something, it shows up here."
+                        allOpen.isEmpty() -> "All done. Nothing is left from your recordings."
+                        chosen != null -> {
+                            val name = names.first { it.first == chosen }.second
+                            if (open.size == 1) "1 thing for $name." else "${open.size} things for $name."
                         }
-                    }
-                }
-                TodoTime.When.values().forEach { w ->
-                    val g = groups[w].orEmpty()
-                    if (g.isEmpty()) return@forEach
-                    item(key = "head-${w.name}") { WhenHead(w, g.size) }
-                    item(key = "group-${w.name}") {
-                        Panel(Modifier.fillMaxWidth().animateContentSize()) {
-                            Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                // Soonest first; for the same day, the newest note first.
-                                g.sortedWith(compareBy<TodoRow> { it.due ?: LocalDate.MAX }.thenByDescending { it.loop.recording.createdAt })
-                                    .forEach { r -> TodoRowView(vm, r, people, today, done = false) { scheduling = r } }
+                        else -> buildString {
+                            append(if (allOpen.size == 1) "1 thing to do" else "${allOpen.size} things to do")
+                            append(" from your recordings")
+                            val late = groups[TodoTime.When.PAST_DUE]?.size ?: 0
+                            val now = groups[TodoTime.When.TODAY]?.size ?: 0
+                            if (chosen == null && (late > 0 || now > 0)) {
+                                append(", ")
+                                append(listOfNotNull(late.takeIf { it > 0 }?.let { "$it past due" }, now.takeIf { it > 0 }?.let { "$it today" }).joinToString(" and "))
                             }
+                            append(".")
                         }
-                    }
-                }
-                if (done.isNotEmpty()) {
-                    item(key = "done-head") {
-                        TextButton(onClick = { showDone = !showDone }, modifier = Modifier.testTag("toggle-done")) {
-                            Text((if (showDone) "Hide done" else "Show done") + " (${done.size})")
-                        }
-                    }
-                    if (showDone) {
-                        items(done, key = { "d-" + it.loop.recording.id + it.loop.item.key }) { r ->
-                            Panel(Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) { TodoRowView(vm, r, people, today, done = true) }
-                            }
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            if (names.size >= 2 || chosen != null) {
+                item(key = "people") {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(selected = chosen == null, onClick = { person = null }, label = { Text("All") })
+                        names.forEach { (k, name, n) ->
+                            FilterChip(
+                                selected = chosen == k,
+                                onClick = { person = if (chosen == k) null else k },
+                                label = { Text("$name  $n") },
+                                modifier = Modifier.testTag("person-$name"),
+                            )
                         }
                     }
                 }
             }
-        }
-    }
+            TodoTime.When.values().forEach { w ->
+                val g = groups[w].orEmpty()
+                if (g.isEmpty()) return@forEach
+                item(key = "head-${w.name}") { WhenHead(w, g.size) }
+                item(key = "group-${w.name}") {
+                    Panel(Modifier.fillMaxWidth().animateContentSize()) {
+                        Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                            // Soonest first; for the same day, the newest note first.
+                            g.sortedWith(compareBy<TodoRow> { it.due ?: LocalDate.MAX }.thenByDescending { it.loop.recording.createdAt })
+                                .forEach { r -> TodoRowView(vm, r, people, today, done = false) { scheduling = r } }
+                        }
+                    }
+                }
+            }
+            if (done.isNotEmpty()) {
+                item(key = "done-head") {
+                    TextButton(onClick = { showDone = !showDone }, modifier = Modifier.testTag("toggle-done")) {
+                        Text((if (showDone) "Hide done" else "Show done") + " (${done.size})")
+                    }
+                }
+                if (showDone) {
+                    items(done, key = { "d-" + it.loop.recording.id + it.loop.item.key }) { r ->
+                        Panel(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) { TodoRowView(vm, r, people, today, done = true) }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -286,53 +247,6 @@ private fun whenColor(w: TodoTime.When): Color {
         TodoTime.When.SOON -> if (dark) NightGlow.Sky else Confetti.Sky
         TodoTime.When.LATER -> if (dark) NightGlow.Lavender else Confetti.Violet
         TodoTime.When.NO_DATE -> MaterialTheme.colorScheme.outline
-    }
-}
-
-/** The pages at the top of Home: Notes, To-dos, the daily Recap and Links (connections). */
-enum class Page(val label: String, val tag: String) {
-    NOTES("Notes", "switch-notes"), TODOS("To-dos", "switch-todos"), RECAP("Recap", "switch-recap"), LINKS("Links", "switch-links")
-}
-
-/**
- * The Notes | To-dos | Recap switch at the top of Home, the to-dos page and the recap page.
- * To-dos carries a bubble with how many are still open.
- */
-@Composable
-fun PageSwitch(page: Page, todoCount: Int, onPage: (Page) -> Unit) {
-    val look = LocalLook.current
-    val accent = if (look.dark) NightGlow.Lavender else Confetti.Violet
-    val bubble = if (look.dark) NightGlow.Peach else Confetti.Coral
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)).padding(4.dp)
-            .testTag("page-switch"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        for (p in Page.entries) {
-            val selected = p == page
-            val bg by animateColorAsState(if (selected) accent else Color.Transparent, label = "switch")
-            val fg = if (selected) onColor(accent) else MaterialTheme.colorScheme.onSurface
-            Row(
-                Modifier.weight(1f).height(44.dp).clip(CircleShape).background(bg)
-                    .clickable(role = Role.Tab) { if (!selected) onPage(p) }
-                    .semantics { this.selected = selected }
-                    .testTag(p.tag),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(p.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
-                if (p == Page.TODOS && todoCount > 0) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier.heightIn(min = 22.dp).clip(CircleShape).background(bubble).padding(horizontal = 7.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("$todoCount", style = MaterialTheme.typography.labelLarge, color = onColor(bubble))
-                    }
-                }
-            }
-        }
     }
 }
 

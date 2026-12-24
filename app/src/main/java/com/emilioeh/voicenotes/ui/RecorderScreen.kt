@@ -109,7 +109,7 @@ import kotlinx.coroutines.launch
  * The recorder, built for recording (Emilio's own layout): the time, big, with a red dot while it
  * records; the rainbow bars showing what the mic hears; the mic in use right under them, a tap to
  * switch; a few lines of the words as you talk, older ones fading out at the top; and three
- * buttons: the big red Pause where Record was on Home, Mark on the left and Stop on the right
+ * buttons: the big red Pause in the middle, Mark on the left and Stop on the right
  * (held for a moment, so a bump doesn't end the recording). Unfolded, the words get the right
  * half. Recording goes on when this screen closes.
  */
