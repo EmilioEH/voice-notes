@@ -76,7 +76,12 @@ class SweepFramesTest {
         while (t <= 9_300) {
             // The live model hands over new words every 0.16 s.
             val tick = t / 160
-            if (tick != lastUpdate) { lastUpdate = tick; state = at(t / 1000.0) }
+            if (tick != lastUpdate) {
+                lastUpdate = tick
+                state = at(t / 1000.0)
+                // Hand the change to the screen now, not at the next picture.
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeBy(10)
             t += 10
             if (t in shots) compose.onNodeWithTag("sweep").captureRoboImage("build/outputs/roborazzi/sweep-%05d.png".format(t))
