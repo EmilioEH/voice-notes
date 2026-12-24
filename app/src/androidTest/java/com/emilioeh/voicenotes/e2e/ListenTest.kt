@@ -2,12 +2,11 @@ package com.emilioeh.voicenotes.e2e
 
 import android.Manifest
 import android.content.Intent
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -331,7 +330,7 @@ class ListenTest {
         assertTrue("Problems: $problems", problems.isEmpty())
     }
 
-    /** Folders: a folder and a subfolder made from home, the Home crumb, and a piece moved into the subfolder. */
+    /** Folders: a folder and a subfolder, the way back up, and a piece moved into the subfolder. */
     @Test fun t27_folders() {
         clearReads()
         app.folders.folders.value.forEach { app.folders.delete(it.id) }
@@ -343,32 +342,39 @@ class ListenTest {
         app.reads.save(read)
         val problems = mutableListOf<String>()
         scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitTag("tab-library")
+        compose.onNodeWithTag("tab-library").performClick()
         waitText(read.title)
-        snap("27-a-home-crumb")
+        snap("27-a-library")
 
-        fun newFolder(name: String) {
-            compose.onNodeWithTag("new-folder").performClick()
+        fun inFolder(name: String) = runCatching { compose.onNodeWithTag("page-title").assertTextEquals(name) }.isSuccess
+        fun newFolder(name: String, inside: Boolean) {
+            if (inside) {
+                compose.onNodeWithTag("overflow").performClick()
+                waitTag("menu-new-folder")
+                compose.onNodeWithTag("menu-new-folder").performClick()
+            } else compose.onNodeWithTag("new-folder").performClick()
             waitTag("folder-name")
             compose.onNodeWithTag("folder-name").performTextInput(name)
             compose.onNodeWithText("Create").performClick()
             compose.waitForIdle()
         }
-        newFolder("Work")
-        waitText("Work")
-        compose.onNode(hasText("Work") and hasAnyAncestor(hasClickAction()), useUnmergedTree = true).performClick()
-        waitTag("crumb-Work")
+        newFolder("Work", inside = false)
+        waitTag("folder-Work")
+        compose.onNodeWithTag("folder-Work").performClick()
+        compose.waitUntil(10_000) { inFolder("Work") }
         if (seen(read.title)) problems += "the piece shows inside an empty folder"
-        newFolder("Clients")
-        waitText("Clients")
-        compose.onAllNodes(hasText("Clients"), useUnmergedTree = true).onFirst().performClick()
-        waitTag("crumb-Clients")
-        snap("27-b-crumb-in-subfolder")
+        newFolder("Clients", inside = true)
+        waitTag("folder-Clients")
+        compose.onNodeWithTag("folder-Clients").performClick()
+        compose.waitUntil(10_000) { inFolder("Clients") }
+        snap("27-b-subfolder")
         val clients = app.folders.folders.value.firstOrNull { it.name == "Clients" }
         val work = app.folders.folders.value.firstOrNull { it.name == "Work" }
         if (clients?.parentId == null || clients.parentId != work?.id) problems += "Clients isn't inside Work: $clients"
 
-        // The crumb goes back to Home in one tap.
-        compose.onNodeWithTag("crumb-home").performClick()
+        // Library on the bar goes back to the top in one tap.
+        compose.onNodeWithTag("tab-library").performClick()
         waitText(read.title)
 
         // Move the piece into Clients with a long press.
@@ -381,18 +387,23 @@ class ListenTest {
         compose.waitForIdle()
         waitFor(5_000, "the piece to move") { app.reads.get(read.id)?.folderId == clients?.id }
         Thread.sleep(800); compose.waitForIdle()
-        if (compose.onAllNodesWithTag("read-row").fetchSemanticsNodes().isNotEmpty()) problems += "the piece still shows on home after the move"
+        if (!seen("in Clients")) problems += "the row doesn't say it's in Clients"
+        compose.onNodeWithTag("chip-unfiled").performClick()
+        compose.waitForIdle(); Thread.sleep(800)
+        if (compose.onAllNodesWithTag("read-row").fetchSemanticsNodes().isNotEmpty()) problems += "the piece still counts as not in a folder after the move"
+        compose.onNodeWithTag("chip-all").performClick()
 
         // Open Work, then Clients: the piece is there.
-        compose.onNode(hasText("Work") and hasAnyAncestor(hasClickAction()), useUnmergedTree = true).performClick()
-        waitTag("crumb-Work")
-        compose.onAllNodes(hasText("Clients"), useUnmergedTree = true).onFirst().performClick()
-        waitTag("crumb-Clients")
+        compose.onNodeWithTag("folder-Work").performClick()
+        compose.waitUntil(10_000) { inFolder("Work") }
+        waitTag("folder-Clients")
+        compose.onNodeWithTag("folder-Clients").performClick()
+        compose.waitUntil(10_000) { inFolder("Clients") }
         runCatching { waitText(read.title, 5_000) }.onFailure { problems += "the piece isn't in Clients" }
         snap("27-d-in-clients")
         // Back goes up one level at a time.
         E2e.device.pressBack(); Thread.sleep(800); compose.waitForIdle()
-        if (compose.onAllNodesWithTag("crumb-Work").fetchSemanticsNodes().isEmpty()) problems += "back from Clients didn't go to Work"
+        if (!inFolder("Work")) problems += "back from Clients didn't go to Work"
         log("folder problems: $problems")
         assertTrue("Problems: $problems", problems.isEmpty())
     }
@@ -429,7 +440,7 @@ class ListenTest {
                 Thread.sleep(2_000)
                 scenario = ActivityScenario.launch(E2e.openIntent(null))
                 E2e.dismissSystemNotResponding()
-                compose.waitUntil(20_000) { seen("Vox Motif") }
+                compose.waitUntil(20_000) { runCatching { compose.onAllNodesWithTag("tab-today").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
                 // With big text the To listen section can start below the screen: scroll to it.
                 repeat(5) {
                     if (seen(read.title)) return@repeat

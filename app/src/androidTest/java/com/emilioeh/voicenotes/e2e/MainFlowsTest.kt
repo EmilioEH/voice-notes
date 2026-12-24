@@ -4,6 +4,10 @@ import android.Manifest
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -96,12 +100,11 @@ class MainFlowsTest {
     private fun waitDesc(desc: String, timeoutMs: Long = 10_000) =
         compose.waitUntil(timeoutMs) { compose.onAllNodesWithContentDescription(desc).fetchSemanticsNodes().isNotEmpty() }
 
-    // The row shows "11:41 PM · 0:30".
-    /** Opens the seeded note from the home list once its row is clear of the floating Record button, which would take the tap. */
+    /** Opens the seeded note from the list on Today once its row is clear of the bar, which would take the tap. */
     private fun openMeeting() {
-        val row = hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)
+        val row = hasTestTag("rec-row") and hasText(MEETING_TITLE)
         repeat(6) {
-            val pill = runCatching { compose.onNodeWithText("Record").fetchSemanticsNode().boundsInRoot }.getOrNull()
+            val pill = runCatching { compose.onNodeWithTag("record").fetchSemanticsNode().boundsInRoot }.getOrNull()
             val r = compose.onAllNodes(row).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
             if (r != null && (pill == null || r.bottom < pill.top)) {
                 compose.onNode(row).performClick()
@@ -125,6 +128,16 @@ class MainFlowsTest {
         return (m * 60 + s) * 1000
     }
 
+    private fun tagged(tag: String) = runCatching { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        .getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
+
+    /** From Today to the to-dos page, by the words at the top of its tile (its rows tick to-dos off). */
+    private fun openTodos(picture: String? = null) {
+        compose.waitUntil(20_000) { tagged("todo-tick") }
+        picture?.let { shot(it) }
+        compose.onNode(hasText("To-dos") and hasAnyAncestor(hasTestTag("todos")), useUnmergedTree = true).performClick()
+    }
+
     private fun isPlaying() = compose.onAllNodesWithContentDescription("Pause").fetchSemanticsNodes().isNotEmpty()
 
     private fun grantAll() = E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
@@ -137,12 +150,11 @@ class MainFlowsTest {
         launch()
         val askedNotif = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         log("notification prompt shown: $askedNotif")
-        waitText("Vox Motif")
-        waitText("No recordings yet")
-        assertTrue("The Get set up card should show with no models", seen("Get set up"))
+        waitText("Record your first note")
+        assertTrue("The setup card should show with no models", seen("Two downloads and you’re set"))
         shot("01a-first-launch-home")
 
-        compose.onNodeWithText("Record").performClick()
+        compose.onNodeWithTag("record").performClick()
         val askedMic = E2e.answerPermission(allow = true, timeoutMs = 20_000)
         assertTrue("Android should ask for the microphone the first time", askedMic)
         compose.waitUntil(15_000) { compose.onAllNodesWithTag("record-stop").fetchSemanticsNodes().isNotEmpty() }
@@ -230,16 +242,14 @@ class MainFlowsTest {
     }
 
     /**
-     * The to-dos page: the Notes | To-dos switch, groups by when, the person filter, ticking off with
+     * The to-dos page: opened from its tile on Today, groups by when, the person filter, ticking off with
      * Undo, the tick in the note, and a source line that opens the note and plays from there.
      */
     @Test fun t03_todosPage_andCheckboxes() {
         grantAll(); E2e.clearAll()
         val rec = E2e.seedMeeting()
         launch()
-        waitText("To-dos")
-        shot("03a-home-with-switch")
-        compose.onNodeWithTag("switch-todos").performClick()
+        openTodos("03a-today-with-todos")
         waitText("2 things to do from your recordings.")
         // "by tomorrow" lands in the next 7 days; the other has no time.
         assertTrue("Next 7 days group", seen("Next 7 days"))
@@ -303,8 +313,8 @@ class MainFlowsTest {
         // The same tick shows in the note, and unticking there brings it back.
         E2e.device.pressBack()
         waitText("1 thing to do from your recordings.")
-        compose.onNodeWithTag("switch-notes").performClick()
-        waitText(MEETING_TITLE)
+        E2e.device.pressBack()
+        waitText("Recent")
         openMeeting()
         waitText("To-dos")
         val boxes = compose.onAllNodes(isToggleable())
@@ -316,7 +326,7 @@ class MainFlowsTest {
 
         scenario?.close()
         launch()
-        compose.onNodeWithTag("switch-todos").performClick()
+        openTodos()
         waitText("2 things to do from your recordings.")
     }
 
@@ -660,6 +670,64 @@ class MainFlowsTest {
     }
 
     /**
+     * What opens the app from outside lands in the right place: a finished note's notification, the
+     * Search shortcut and shared text; Back goes to Today from each.
+     */
+    @Test fun t12_waysIn_landRight_andBackGoesToToday() {
+        grantAll(); E2e.clearAll()
+        val rec = E2e.seedMeeting()
+        val problems = mutableListOf<String>()
+        fun backToToday(from: String) {
+            E2e.device.pressBack(); Thread.sleep(1_000); compose.waitForIdle()
+            if (!runCatching { compose.waitUntil(10_000) { tagged("today-list") } }.isSuccess) { problems += "back from $from didn't go to Today"; shot("zz-12-$from") }
+        }
+        fun send(intent: android.content.Intent) = E2e.app.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        fun open(action: String) = android.content.Intent(E2e.app, MainActivity::class.java).setAction(action)
+        launch()
+        compose.waitUntil(20_000) { tagged("today-list") }
+
+        send(E2e.openIntent(rec.id))
+        waitText("Overview", 20_000)
+        backToToday("a note's notification")
+
+        send(open(MainActivity.ACTION_SEARCH))
+        compose.waitUntil(20_000) { tagged("search-field") }
+        compose.onNodeWithTag("search-field").performTextInput("launch")
+        compose.waitUntil(20_000) { tagged("rec-row") }
+        shot("12a-search-shortcut")
+        compose.onNodeWithTag("search-field").performTextInput(" zebra")
+        waitText("Nothing matches")
+        E2e.device.pressBack() // closes the keyboard, if it's up
+        Thread.sleep(1_000)
+        if (tagged("search-field")) backToToday("search") else if (!tagged("today-list")) problems += "back from search didn't go to Today"
+
+        send(open(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, "Water the tomatoes in the morning. The leaves dry faster that way.\n\nPick them when they come off with a light twist."))
+        E2e.waitFor(30_000, "the shared text to be saved") { app.reads.reads.value.isNotEmpty() }
+        compose.waitUntil(30_000) { !tagged("today-list") }
+        shot("12b-shared-text")
+        app.listener.pause()
+        backToToday("shared text")
+
+        // A tap on Record from inside a folder keeps what's recorded in that folder.
+        val folder = app.folders.create("Garden")
+        compose.onNodeWithTag("tab-library").performClick()
+        compose.waitUntil(20_000) { tagged("folder-Garden") }
+        compose.onNodeWithTag("folder-Garden").performClick()
+        waitText("This folder is empty")
+        compose.onNodeWithTag("record").performClick()
+        compose.waitUntil(20_000) { tagged("record-stop") }
+        Thread.sleep(2_500)
+        E2e.device.pressBack()
+        compose.waitUntil(10_000) { tagged("folder-list") }
+        shot("12c-recording-in-folder")
+        compose.onNodeWithTag("record").performClick()
+        compose.waitUntil(20_000) { tagged("record-stop") }
+        compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        E2e.waitFor(20_000, "the recording to be saved") { app.store.recordings.value.any { it.folderId == folder.id && it.durationMs > 0 } }
+        assertTrue("Problems: $problems", problems.isEmpty())
+    }
+
+    /**
      * The Recap page: today's recording with what was decided and what to follow up, the arrow to
      * the day before, and a tap on a recording that opens its note.
      */
@@ -668,10 +736,14 @@ class MainFlowsTest {
         E2e.seedMeeting()
         E2e.seedMeeting(title = "Budget call", ageMs = 24 * 3_600_000L)
         launch()
-        waitText("Recap")
-        compose.onNodeWithTag("switch-recap").performClick()
+        // With no recap written for today yet, the card on Today starts at yesterday; step on to today.
+        compose.waitUntil(20_000) { tagged("recap-open") && tagged("recap-newer") }
+        shot("11-today-with-recap")
+        compose.onNodeWithTag("recap-newer").performClick()
+        waitText("Today so far")
+        compose.onNodeWithTag("recap-open").performClick()
         waitText("What you talked about")
-        assertTrue("Today", seen("Today"))
+        compose.onNodeWithTag("page-title").assertTextEquals("Today")
         assertTrue("today's recording", seen(MEETING_TITLE))
         assertTrue("not yesterday's", !seen("Budget call"))
         shot("11a-recap-today")
@@ -682,12 +754,11 @@ class MainFlowsTest {
         // Back to the top, where the day arrows are.
         compose.onNodeWithTag("recap-list").performScrollToIndex(0)
         compose.onNodeWithTag("recap-older").performClick()
-        waitText("Yesterday")
         waitText("Budget call")
+        compose.onNodeWithTag("page-title").assertTextEquals("Yesterday")
         assertTrue("only that day", !seen(MEETING_TITLE))
         shot("11c-recap-yesterday")
         compose.onNodeWithTag("recap-newer").performClick()
-        waitText("Today")
         waitText(MEETING_TITLE)
 
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText(MEETING_TITLE))

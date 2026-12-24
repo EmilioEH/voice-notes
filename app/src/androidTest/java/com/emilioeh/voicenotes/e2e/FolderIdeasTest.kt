@@ -119,13 +119,13 @@ class FolderIdeasTest {
         log("guitar idea (expect none): ${idea("read:${guitar.id}")}")
         assertTrue("Health is a best fit for naps", health.id in app.folderIdeas.bestFits("read:${naps.id}"))
 
-        log("step: Home shows the suggestions")
+        log("step: the Library shows the suggestions")
         scenario = ActivityScenario.launch(E2e.openIntent())
-        compose.waitUntil(30_000) { tagged("home-list") }
-        // The rows sit below the setup card and the folders, so scroll down to them.
+        openLibrary()
+        // The rows sit below the folders, so scroll down to them.
         runCatching {
             compose.waitUntil(30_000) {
-                runCatching { compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("idea-move")); true }.getOrDefault(false)
+                runCatching { compose.onNodeWithTag("library-list").performScrollToNode(hasTestTag("idea-move")); true }.getOrDefault(false)
             }
         }.onFailure { shot("folder-ideas-00-no-pill"); throw it }
         compose.waitForIdle()
@@ -133,7 +133,7 @@ class FolderIdeasTest {
         assertTrue("pill names the folder", seen("Move to Health"))
 
         // Move the first suggested item with its pill.
-        // The floating Record button can cover the pill at the bottom of the screen, so press it
+        // The bar can cover the pill at the bottom of the screen, so press it
         // through its click action rather than a tap at its spot.
         compose.onAllNodesWithTag("idea-move", useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         E2e.waitFor(10_000, "an item moved into Health") {
@@ -145,12 +145,12 @@ class FolderIdeasTest {
         // Say No to the other one: the idea goes and doesn't come back.
         val left = listOf(naps, tips).first { app.reads.get(it.id)?.folderId == null }
         compose.waitUntil(10_000) { idea("read:${left.id}") != null }
-        compose.onNodeWithTag("home-list").performScrollToNode(hasTestTag("idea-no"))
+        compose.onNodeWithTag("library-list").performScrollToNode(hasTestTag("idea-no"))
         compose.onAllNodesWithTag("idea-no", useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(10_000) { idea("read:${left.id}") == null }
         runBlocking { app.folderIdeas.refresh() }
         assertNull("No is remembered", idea("read:${left.id}"))
-        assertNull("still on Home", app.reads.get(left.id)?.folderId)
+        assertNull("still in no folder", app.reads.get(left.id)?.folderId)
         shot("folder-ideas-03-said-no")
 
         // The idea for a moved item is gone; the folder it moved to is kept.
@@ -197,17 +197,17 @@ class FolderIdeasTest {
         assertEquals("the two camping items", setOf("read:${fire.id}", "read:${morning.id}"), idea!!.keys.toSet())
         assertNotNull("the new folder has a name", idea.name)
 
-        log("step: Home shows a dot on New folder, not a card")
+        log("step: the Library shows a dot on New folder, not a card")
         scenario = ActivityScenario.launch(E2e.openIntent())
-        compose.waitUntil(30_000) { tagged("home-list") }
+        openLibrary()
         runCatching { compose.waitUntil(30_000) { tagged("idea-dot") } }.onFailure { shot("folder-ideas-10-no-dot"); throw it }
         compose.waitForIdle()
         shot("folder-ideas-10-home-dot")
         assertTrue("no card in the feed", !tagged("new-folder-card"))
 
         log("step: the item's menu has a dot and opens the same idea")
-        compose.onNodeWithTag("home-list").performScrollToNode(hasText(fire.title))
-        // Press the row itself: after scrolling it can sit under the Record button.
+        compose.onNodeWithTag("library-list").performScrollToNode(hasText(fire.title))
+        // Press the row itself: after scrolling it can sit under the bar.
         compose.onAllNodes(hasTestTag("read-row") and hasText(fire.title, substring = true)).onFirst()
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(20_000) { tagged("overflow") && tagged("idea-dot") }
@@ -224,9 +224,10 @@ class FolderIdeasTest {
         E2e.device.pressBack()
         compose.waitUntil(10_000) { !tagged("new-folder-sheet") }
         E2e.device.pressBack()
-        compose.waitUntil(20_000) { tagged("home-list") }
+        compose.waitUntil(20_000) { tagged("library-list") }
 
         log("step: New folder opens the ideas; untick one item and make the folder")
+        compose.onNodeWithTag("library-list").performScrollToNode(hasTestTag("new-folder"))
         compose.onAllNodesWithTag("new-folder", useUnmergedTree = true).onFirst().performClick()
         compose.waitUntil(10_000) { tagged("new-folder-sheet") }
         compose.waitUntil(10_000) { count("idea-excerpt") == 2 }
@@ -245,9 +246,15 @@ class FolderIdeasTest {
         }
         compose.waitUntil(5_000) { seen("Undo") }
         shot("folder-ideas-15-made")
-        assertNull("the unticked item stays on Home", app.reads.get(morning.id)?.folderId)
-        assertNull("guitar stays on Home", app.reads.get(guitar.id)?.folderId)
+        assertNull("the unticked item stays in no folder", app.reads.get(morning.id)?.folderId)
+        assertNull("guitar stays in no folder", app.reads.get(guitar.id)?.folderId)
         assertTrue("Test is still there", app.folders.get(test.id) != null)
+    }
+
+    private fun openLibrary() {
+        compose.waitUntil(30_000) { tagged("tab-library") }
+        compose.onNodeWithTag("tab-library").performClick()
+        compose.waitUntil(30_000) { tagged("library-list") }
     }
 
     private fun count(tag: String) = runCatching {

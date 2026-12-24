@@ -1,0 +1,78 @@
+name: Update check (emulator)
+
+# Installs the last release's code, fills it with made-up recordings, folders, links, to-dos and
+# settings, installs this branch over it and checks that everything is still there.
+# Runs on branches named update-*. The number in .github/e2e/update-from.txt is the release to start from.
+on:
+  push:
+    branches: ["update-*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Get sherpa-onnx and ONNX Runtime
+        run: .github/get-native.sh
+      - name: Build this branch, then the old release, with the same key
+        run: |
+          mkdir -p apks
+          build() { ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest -Pe2eAbi=x86_64; }
+          keep() { cp app/build/outputs/apk/debug/app-debug.apk "$1-app.apk"; cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$1-test.apk"; }
+          build && keep "$PWD/apks/new"
+          cp app/src/androidTest/java/com/emilioeh/voicenotes/e2e/UpdateTest.kt /tmp/
+          new=$PWD
+          git worktree add /tmp/old "$(cat .github/e2e/update-from.txt)"
+          cp -r app/libs /tmp/old/app/
+          cd /tmp/old && [ -f .github/get-native.sh ] && .github/get-native.sh
+          cp /tmp/UpdateTest.kt app/src/androidTest/java/com/emilioeh/voicenotes/e2e/
+          build && keep "$new/apks/old"
+          ls -la "$new/apks"
+      - name: Free disk space for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/share/swift /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          rm -rf /tmp/old app/build app/.cxx || true
+          df -h /
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Update on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 6G
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash .github/e2e/update.sh
+      - name: Publish pictures to results/${{ github.ref_name }}
+        if: always()
+        run: |
+          [ -d e2e-results ] || exit 0
+          dest=$(mktemp -d); cp -r e2e-results/. "$dest/"; cd "$dest"
+          git init -q -b results && git add -A
+          git -c user.name="e2e" -c user.email="e2e@users.noreply.github.com" commit -qm "Update check for ${{ github.ref_name }} [skip ci]"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "results:refs/heads/results/${{ github.ref_name }}"

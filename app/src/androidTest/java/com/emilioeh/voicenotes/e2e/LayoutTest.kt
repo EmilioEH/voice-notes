@@ -2,6 +2,8 @@ package com.emilioeh.voicenotes.e2e
 
 import android.Manifest
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -79,13 +81,14 @@ class LayoutTest {
         compose.waitUntil(timeoutMs) { seen(text) }
     }
 
-    /** The list scrolls up past the Record pill; on a tall screen the row can sit under it until then. */
+    /** The list scrolls up past the bar; on a tall screen the row can sit under it until then. */
     private fun openMeeting() {
         log("step: open meeting")
-        val row = hasText(MEETING_TITLE) and hasText(" · 0:", substring = true)
-        // Big text pushes the row below the screen, and it can sit under the Record pill: scroll until it's clear.
+        val row = hasTestTag("rec-row") and hasText(MEETING_TITLE)
+        // Big text pushes the row below the screen, and it can sit under the bar: scroll until it's clear.
         repeat(6) {
-            val pill = runCatching { bounds("Record") }.getOrNull()
+            // Unfolded, the rail is at the side and covers nothing.
+            val pill = if (onScreen("rail")) null else runCatching { compose.onNodeWithTag("bar").fetchSemanticsNode().boundsInRoot }.getOrNull()
             val r = compose.onAllNodes(row).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
             if (r != null && (pill == null || r.bottom < pill.top)) {
                 compose.onNode(row).performClick()
@@ -99,13 +102,18 @@ class LayoutTest {
     /** Back out to home, one step at a time: a back press while a sheet is still closing gets lost. */
     private fun backToHome() {
         repeat(4) {
-            if (seen("Record") && seen("Vox Motif")) return
+            if (onScreen("today-list")) return
             E2e.device.pressBack()
             Thread.sleep(1_500)
             compose.waitForIdle()
         }
-        waitText("Record")
+        waitToday()
     }
+
+    private fun onScreen(tag: String) = runCatching { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        .getOrDefault(false).also { if (!it) E2e.dismissSystemNotResponding() }
+
+    private fun waitToday() = compose.waitUntil(20_000) { onScreen("today-list") }
 
     private fun bounds(text: String): Rect = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
 
@@ -146,7 +154,7 @@ class LayoutTest {
 
     private fun scrollDown() {
         val d = E2e.device
-        // Start above the Record pill: on a wide screen held sideways it covers the lower part.
+        // Start above the bar, which covers the lower part.
         d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.15).toInt(), 20)
         Thread.sleep(800)
         compose.waitForIdle()
@@ -163,7 +171,7 @@ class LayoutTest {
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         E2e.dismissSystemNotResponding()
         compose.waitForIdle()
-        waitText("Vox Motif")
+        waitToday()
     }
 
     private fun tour(v: Variant) {
@@ -177,15 +185,15 @@ class LayoutTest {
             repeat(4) { scrollDown() }
             shot("11-$n-b-note-bottom")
             E2e.device.pressBack()
-            waitText("Vox Motif")
+            waitToday()
         }
         // To-dos page.
         runCatching {
-            compose.onNodeWithTag("switch-todos").performClick()
+            compose.onNode(hasText("To-dos") and hasAnyAncestor(hasTestTag("todos")), useUnmergedTree = true).performClick()
             Thread.sleep(1_000); compose.waitForIdle()
             shot("11-$n-c-todos")
             E2e.device.pressBack()
-            waitText("Vox Motif")
+            waitToday()
         }
         // Copy or share, from the note's menu.
         runCatching {
@@ -243,13 +251,17 @@ class LayoutTest {
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         E2e.dismissSystemNotResponding()
         compose.waitForIdle()
-        waitText("Vox Motif")
+        waitToday()
 
-        // Home: the Record pill is the one button at the bottom; the + sits in the top bar, bigger
+        // Today: Record sits at the bottom, beside the bar or at the foot of the rail; the + sits in the top bar, bigger
         // than the other top bar buttons, and its menu opens with all three choices on screen.
         val rootH = compose.onRoot().fetchSemanticsNode().size.height
         val homeW = compose.onRoot().fetchSemanticsNode().size.width
-        val rec = bounds("Record")
+        val rec = compose.onNodeWithTag("record").fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("tab-today", "tab-library", "tab-links")) {
+            val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            if (b.top < 0f || b.bottom > rootH || b.right > homeW || b.height < 40f) problems += "${v.name}: $tag cut off at $b"
+        }
         if (rec.top < rootH / 2f) problems += "${v.name}: Record is not at the bottom (top ${rec.top} of $rootH)"
         val adds = compose.onAllNodesWithContentDescription("Add").fetchSemanticsNodes()
         if (adds.size != 1) problems += "${v.name}: ${adds.size} + buttons on home"
@@ -260,6 +272,12 @@ class LayoutTest {
             if (more != null && b.width <= more.width) problems += "${v.name}: + (${b.width}) isn't bigger than More options (${more.width})"
         }
         shot("10-${v.name}-a-home")
+        compose.onNodeWithTag("tab-library").performClick()
+        Thread.sleep(1_500); compose.waitForIdle()
+        if (!onScreen("library-list")) problems += "${v.name}: the Library didn't open"
+        shot("10-${v.name}-a1-library")
+        compose.onNodeWithTag("tab-today").performClick()
+        waitToday()
         compose.onNodeWithContentDescription("Add").performClick()
         Thread.sleep(800); compose.waitForIdle()
         for (tag in listOf("add-text", "add-link", "add-file")) {
@@ -286,7 +304,7 @@ class LayoutTest {
             .onFailure { problems += "${v.name}: Make notes automatically isn't under Settings" }
         if (seen("Transcript runs")) problems += "${v.name}: Transcript runs is still under Settings"
         E2e.device.pressBack()
-        waitText("Vox Motif")
+        waitToday()
 
         // Note: Advanced lives in the three-dot menu, not on the page.
         openMeeting()
@@ -328,7 +346,7 @@ class LayoutTest {
 
         // Recorder: every control whole, tappable, above the gesture bar and not overlapping.
         log("step: tap Record")
-        compose.onNodeWithText("Record").performClick()
+        compose.onNodeWithTag("record").performClick()
         runCatching { compose.waitUntil(15_000) { compose.onAllNodesWithTag("record-stop").fetchSemanticsNodes().isNotEmpty() } }.onFailure {
             shot("zz-${v.name}-recorder-didnt-open")
             throw it
