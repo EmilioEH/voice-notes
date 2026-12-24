@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasContentDescription
@@ -748,8 +749,8 @@ class MainFlowsTest {
         waitText("What you talked about")
         compose.onNodeWithTag("page-title").assertTextEquals("Today")
         assertTrue("today's recording", seen(MEETING_TITLE))
-        // Today, sliding away, lists it too for a moment.
-        compose.waitUntil(5_000) { !seen("Budget call") }
+        // Yesterday's call isn't one of today's recordings; its to-do "by tomorrow" is due today, so that's listed.
+        compose.onAllNodesWithTag("recap-rec").assertCountEquals(1)
         shot("11a-recap-today")
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText("To follow up"))
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText(TODO_1, substring = true))
@@ -760,7 +761,7 @@ class MainFlowsTest {
         compose.onNodeWithTag("recap-older").performClick()
         waitText("Budget call")
         compose.onNodeWithTag("page-title").assertTextEquals("Yesterday")
-        assertTrue("only that day", !seen(MEETING_TITLE))
+        compose.waitUntil(5_000) { !seen(MEETING_TITLE) } // only that day
         shot("11c-recap-yesterday")
         compose.onNodeWithTag("recap-newer").performClick()
         waitText(MEETING_TITLE)
