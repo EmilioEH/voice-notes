@@ -32,7 +32,7 @@ class LiveGainTest {
 
     @Test fun neverRaisesTooFar() {
         val g = LiveGain()
-        repeat(60) { g.apply(tone(0.005f)) }
+        repeat(60) { g.apply(tone(0.008f)) }
         assertEquals(LiveGain.MAX_GAIN, g.gain, 0.001f)
     }
 }

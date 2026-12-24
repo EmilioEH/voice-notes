@@ -383,7 +383,7 @@ class RecorderScreenshotTest {
             compose.onNodeWithTag("record-pause").assertExists()
             compose.onNodeWithTag("record-mark").assertExists()
             compose.onNodeWithTag("record-mic").assertExists()
-            compose.onNodeWithTag("record-time").assertExists()
+            compose.onNodeWithTag("record-time", useUnmergedTree = true).assertExists()
             compose.onNodeWithTag("live-now").assertExists()
             compose.onAllNodesWithTag("tag-todo").onFirst().assertExists()
             // Leave the recorder (its animations run forever) before the next picture starts.
