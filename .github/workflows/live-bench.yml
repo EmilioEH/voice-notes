@@ -1,7 +1,11 @@
 name: Live text speed check
-# Runs on request only. Compares the live text models' speed and word lag on public samples.
+# Runs when the speed check itself changes. Compares the live text models' speed and word lag on public samples.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - "tools/livebench/**"
+      - ".github/workflows/live-bench.yml"
 jobs:
   bench:
     runs-on: ubuntu-latest
