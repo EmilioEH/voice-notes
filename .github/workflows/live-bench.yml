@@ -1,0 +1,29 @@
+name: Live text speed check
+# Runs on request only. Compares the live text models' speed and word lag on public samples.
+on:
+  workflow_dispatch:
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install sherpa-onnx==2.0.4 numpy
+      - name: Models and samples
+        run: |
+          set -e
+          for v in 160ms 560ms 1120ms; do
+            d=m-$v; mkdir -p $d
+            base=https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-$v-int8-2026-04-25/resolve/main
+            for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do curl -sSfL -o $d/$f $base/$f; done
+          done
+          base=https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25/resolve/main/test_wavs
+          for f in 0.wav 1.wav trans.txt; do curl -sSfL -o $f $base/$f; done
+          cat trans.txt
+          nproc; lscpu | grep "Model name"
+      - name: Speed
+        run: |
+          for v in 160ms 560ms 1120ms; do python tools/livebench/bench.py m-$v 0.wav 1.wav; done
