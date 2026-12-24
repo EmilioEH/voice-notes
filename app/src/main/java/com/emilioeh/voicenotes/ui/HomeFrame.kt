@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -184,11 +185,14 @@ private fun Dock(vm: AppViewModel, tab: Tab, modifier: Modifier) {
 private fun Rail(vm: AppViewModel, tab: Tab, search: Boolean, nav: Dp, record: @Composable () -> Unit) {
     val ink = homeInk
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    BoxWithConstraints(Modifier.testTag("rail").width(RailWidth).fillMaxHeight().background(ink.dock)) {
+    // In the light look the phone's clock is dark, so the rail starts under it.
+    val under = if (ink.dark) 0.dp else top
+    val shape = if (under > 0.dp) RoundedCornerShape(topEnd = 24.dp) else RectangleShape
+    BoxWithConstraints(Modifier.testTag("rail").padding(top = under).width(RailWidth).fillMaxHeight().clip(shape).background(ink.dock)) {
         // A folded phone held sideways is wide but low: leave the mark out so every button fits.
         val low = maxHeight < 560.dp
         Column(
-            Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = top + if (low) 4.dp else 16.dp, bottom = maxOf(nav, if (low) 8.dp else 22.dp)),
+            Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = top - under + if (low) 4.dp else 16.dp, bottom = maxOf(nav, if (low) 8.dp else 22.dp)),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -383,7 +387,9 @@ fun HomePage(
     val end = PaddingValues(top = 8.dp, bottom = frame.bottom)
     if (frame.wide || !topScrolls) {
         Column(Modifier.fillMaxSize().padding(top = bar + if (frame.wide) 12.dp else 4.dp)) {
-            Box(Modifier.padding(horizontal = if (frame.wide) WideSide else 16.dp)) { top() }
+            val edge = if (frame.wide) WideSide else 16.dp
+            // Over one column the title lines up with the list, which stays narrow enough to read.
+            BoxWithConstraints { Box(Modifier.padding(horizontal = if (frame.two && right != null) edge else readableSide(maxWidth, edge))) { top() } }
             if (frame.two && right != null) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
@@ -398,7 +404,7 @@ fun HomePage(
                 }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val side = readableSide(maxWidth, if (frame.wide) WideSide else 16.dp)
+                    val side = readableSide(maxWidth, edge)
                     LazyColumn(
                         Modifier.fillMaxSize().testTag(tag), state,
                         contentPadding = PaddingValues(side, 8.dp, side, frame.bottom), verticalArrangement = Arrangement.spacedBy(spacing),

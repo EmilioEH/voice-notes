@@ -747,7 +747,8 @@ class MainFlowsTest {
         waitText("What you talked about")
         compose.onNodeWithTag("page-title").assertTextEquals("Today")
         assertTrue("today's recording", seen(MEETING_TITLE))
-        assertTrue("not yesterday's", !seen("Budget call"))
+        // Today, sliding away, lists it too for a moment.
+        compose.waitUntil(5_000) { !seen("Budget call") }
         shot("11a-recap-today")
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText("To follow up"))
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText(TODO_1, substring = true))
