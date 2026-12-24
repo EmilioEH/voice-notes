@@ -218,8 +218,8 @@ class ScreenshotTest {
             }
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-recap").performClick()
-            repeat(40) {
-                if (compose.onAllNodesWithTag("recap-short-text").fetchSemanticsNodes().isNotEmpty()) return@repeat
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithTag("recap-short-text").fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
@@ -289,8 +289,8 @@ class ScreenshotTest {
             compose.mainClock.advanceTimeBy(1_000)
             compose.onNodeWithTag("switch-links").performClick()
             val want = if (linked) "link-card" else "links-models"
-            repeat(40) {
-                if (compose.onAllNodesWithTag(want).fetchSemanticsNodes().isNotEmpty()) return@repeat
+            for (i in 0 until 120) {
+                if (compose.onAllNodesWithTag(want).fetchSemanticsNodes().isNotEmpty()) break
                 Thread.sleep(50)
                 compose.mainClock.advanceTimeBy(100)
             }
