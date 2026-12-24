@@ -767,7 +767,7 @@ class MainFlowsTest {
         waitText(MEETING_TITLE)
 
         compose.onNodeWithTag("recap-list").performScrollToNode(hasText(MEETING_TITLE))
-        compose.onNodeWithText(MEETING_TITLE, useUnmergedTree = true).performClick()
+        compose.onNode(hasTestTag("recap-rec") and hasText(MEETING_TITLE)).performClick()
         waitText("Overview")
         E2e.device.pressBack()
         waitText("What you talked about")
