@@ -108,7 +108,9 @@ class WavRecorder(private val file: File, context: Context? = null) {
             try {
                 raf.setLength(0)
                 raf.write(wavHeader(0))
-                val shorts = ShortArray(bufSize / 2)
+                // Read a tenth of a second at a time (the mic's own buffer stays bigger), so live text
+                // hears each word sooner.
+                val shorts = ShortArray(minOf(bufSize / 2, READ_SAMPLES))
                 val bytes = ByteBuffer.allocate(shorts.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 record.startRecording()
                 var startedAt = System.currentTimeMillis()
@@ -196,6 +198,8 @@ class WavRecorder(private val file: File, context: Context? = null) {
 
     companion object {
         const val SAMPLE_RATE = 16000
+        /** 100 ms: how much sound each read hands on. */
+        const val READ_SAMPLES = SAMPLE_RATE / 10
         /** How long Android gets to move the recording to the earbuds before we check. */
         private const val ROUTE_CHECK_MS = 1500L
 

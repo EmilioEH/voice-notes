@@ -54,6 +54,8 @@ data class LiveState(
     val current: String = "",
     /** The newest word, shown faded after the last line once it has settled; empty while it may still change. */
     val tail: String = "",
+    /** True when the phone can't keep up with the live model: the words run late, and they catch up. */
+    val behind: Boolean = false,
     /** When the last word was heard, in ms from the start (to tell when sound has no words in it). */
     val lastWordAtMs: Long = -1,
     /** How much of the recording already has its finished transcript. */
@@ -81,7 +83,11 @@ data class LiveState(
 class LiveSession(private val recordingId: String) {
     private val app = VoiceNotesApp.instance
     private val settings = app.settings.current
-    private val liveModel = app.models.installedOf(ModelKind.LIVE).firstOrNull()?.takeIf { settings.liveText }
+    private val liveModel = liveModelFor(app)?.takeIf { settings.liveText }
+    private val pace = LivePace()
+    private var lastPaceLog = 0L
+    /** Words shown so far, to time each new one. */
+    private var wordsShown = 0
     private val speech = app.models.selected(ModelKind.WHISPER)?.takeIf { it.engine == SpeechEngine.SHERPA_NEMO && settings.liveText }
     private val speakerModel = app.models.selected(ModelKind.SPEAKER)?.takeIf { settings.speakerLabels && speech != null }
 
@@ -144,7 +150,10 @@ class LiveSession(private val recordingId: String) {
         runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_FOREGROUND) }
         val m = liveModel ?: return
         val live = try {
-            LiveTranscriber(app.models.dir(m), 2)
+            // The fast model does about three times the work per second of the half-second one, so
+            // it gets a third core (the speed check: about 0.4 of each second busy on two cores of a
+            // server CPU, 0.6 on one).
+            LiveTranscriber(app.models.dir(m), if (m.id == com.emilioeh.voicenotes.models.ModelCatalog.LIVE_ID) 3 else 2)
         } catch (t: Throwable) {
             CrashReporter.crumb("live words: $t")
             _state.value = _state.value.copy(words = false, loading = false, error = t.message)
@@ -156,9 +165,13 @@ class LiveSession(private val recordingId: String) {
             while (true) {
                 val f = queue.poll(200, TimeUnit.MILLISECONDS)
                 if (f == null) { if (stopping) break else continue }
+                val t0 = System.nanoTime()
                 val us = live.accept(level.apply(f))
+                val busy = (System.nanoTime() - t0) / 1_000_000
                 fed += f.size
                 heardMs = fed * 1000 / PieceCuts.RATE
+                pace.step(f.size * 1000L / PieceCuts.RATE, busy, queue.size * f.size * 1000L / PieceCuts.RATE, heardMs)
+                paceCheck(m.id)
                 synchronized(finished) {
                     us.filter { it.done }.forEach { finished += it }
                     current = us.lastOrNull { !it.done }
@@ -166,6 +179,7 @@ class LiveSession(private val recordingId: String) {
                 publish()
             }
             live.finish()?.let { u -> synchronized(finished) { finished += u; current = null } }
+            CrashReporter.crumb(pace.line(modelName(m.id)))
             heardMs = Long.MAX_VALUE
             publish()
         } catch (t: Throwable) {
@@ -173,6 +187,29 @@ class LiveSession(private val recordingId: String) {
             _state.value = _state.value.copy(words = false, error = "Live text stopped: ${t.message}")
         } finally {
             live.close()
+        }
+    }
+
+    /**
+     * Every half minute, a line for the engine log on how live text keeps up. The first time the
+     * phone clearly can't keep up with the fast model, the half-second model is fetched so the next
+     * recording uses it; this one catches up as it can (no sound is skipped).
+     */
+    private fun paceCheck(id: String) {
+        val now = heardMs
+        if (now - lastPaceLog >= 30_000) {
+            lastPaceLog = now
+            CrashReporter.crumb(pace.line(modelName(id)))
+        }
+        if (pace.slow && !_state.value.behind) {
+            _state.value = _state.value.copy(behind = true)
+            CrashReporter.crumb("live text: the phone can't keep up with the ${modelName(id)} model; " + pace.line(modelName(id)))
+            if (id == com.emilioeh.voicenotes.models.ModelCatalog.LIVE_ID) {
+                markSlow(app)
+                app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LIVE_FALLBACK_ID)?.let { fb ->
+                    if (fb.id !in app.models.installed.value) runCatching { app.models.download(fb) }
+                }
+            }
         }
     }
 
@@ -282,6 +319,14 @@ class LiveSession(private val recordingId: String) {
         }
         curWords.lastOrNull()?.let { lastAt = maxOf(lastAt, it.first) }
         if (lastAt < 0) lastAt = segs.lastOrNull()?.endMs ?: -1L
+        // How late each newly shown word is: from when it was said to now (the sound written so far).
+        val curAll = cur?.words.orEmpty()
+        val all = done.flatMap { it.words } + (if (tail.isNotEmpty()) curAll else curAll.dropLast(1))
+        if (all.size > wordsShown) {
+            val nowMs = synchronized(lock) { written } * 1000 / PieceCuts.RATE
+            all.drop(wordsShown).forEach { pace.shown(nowMs - it.first) }
+        }
+        wordsShown = all.size
         _state.value = _state.value.copy(
             lines = LiveLines.group(bits),
             current = shown.joinToString(" ") { it.second },
@@ -384,6 +429,28 @@ class LiveSession(private val recordingId: String) {
         internal fun show(s: LiveState) { _state.value = s }
 
         fun pcmFile(app: VoiceNotesApp, id: String) = File(app.cacheDir, "live/$id.f32")
+
+        private fun modelName(id: String) = when (id) {
+            com.emilioeh.voicenotes.models.ModelCatalog.LIVE_ID -> "fast (0.16 s)"
+            com.emilioeh.voicenotes.models.ModelCatalog.LIVE_FALLBACK_ID -> "half-second"
+            else -> id
+        }
+
+        private fun prefs(app: VoiceNotesApp) = app.getSharedPreferences("live", android.content.Context.MODE_PRIVATE)
+
+        /** Remembers that this phone can't keep up with the fast live model. */
+        fun markSlow(app: VoiceNotesApp) { prefs(app).edit().putBoolean("slow_fast_model", true).apply() }
+
+        /**
+         * The live model to use: the fast one, unless this phone has fallen behind with it before and
+         * the half-second one is there.
+         */
+        fun liveModelFor(app: VoiceNotesApp): com.emilioeh.voicenotes.models.ModelInfo? {
+            val have = app.models.installedOf(ModelKind.LIVE)
+            val fast = have.firstOrNull { it.id == com.emilioeh.voicenotes.models.ModelCatalog.LIVE_ID }
+            val slow = have.firstOrNull { it.id == com.emilioeh.voicenotes.models.ModelCatalog.LIVE_FALLBACK_ID }
+            return if (prefs(app).getBoolean("slow_fast_model", false)) slow ?: fast else fast ?: slow
+        }
 
         /** True when there's something to do while recording: live text is on and its model or Parakeet is there. */
         fun wanted(app: VoiceNotesApp): Boolean {

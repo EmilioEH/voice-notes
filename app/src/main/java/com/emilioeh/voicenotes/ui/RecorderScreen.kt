@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,6 +187,8 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
 
 /** How long sound can go on with no words heard before the screen says so. */
 private const val NO_WORDS_MS = 20_000L
+/** New words that arrive together glide in over about this long. */
+private const val WORD_GLIDE_MS = 240L
 /** How long Stop is held to end the recording. */
 private const val HOLD_MS = 700
 
@@ -318,6 +321,7 @@ private fun MicAndStatus(s: RecorderUiState, live: LiveState) {
         val status = when {
             s.paused -> "Paused. Nothing is recorded until you resume."
             noWords -> "I can hear sound but no words. Try moving closer, or switch the mic."
+            live.behind -> "Live text is running behind on this phone. It catches up, and the next recording uses a lighter version."
             live.error != null -> live.error
             else -> null
         }
@@ -360,7 +364,7 @@ private fun Words(vm: AppViewModel, s: RecorderUiState, live: LiveState, big: Bo
     val installed by vm.core.models.installed.collectAsStateWithLifecycle()
     val downloads by vm.core.models.downloads.collectAsStateWithLifecycle()
     val liveModel = remember { vm.core.models.byId(ModelCatalog.LIVE_ID) }
-    val hasModel = liveModel != null && liveModel.id in installed
+    val hasModel = liveModel != null && (liveModel.id in installed || ModelCatalog.LIVE_FALLBACK_ID in installed)
 
     if (!live.words && live.lines.isEmpty()) {
         Column(
@@ -532,21 +536,41 @@ private fun LiveLineRow(r: LiveRow, big: Boolean) {
             val ink = MaterialTheme.colorScheme.onSurface
             val faded = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
             val underline = look.action
-            val text = remember(r.text, r.unsure, r.tail, underline, faded) {
-                buildAnnotatedString {
-                    append(r.text)
-                    for (u in r.unsure) {
-                        if (u.first >= 0 && u.last < r.text.length && u.last >= u.first) {
-                            addStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = underline), u.first, u.last + 1)
-                        }
-                    }
-                    if (r.tail.isNotBlank()) {
-                        if (r.text.isNotEmpty()) append(" ")
-                        val at = length
-                        append(r.tail)
-                        addStyle(SpanStyle(color = faded), at, length)
+            val full = if (r.tail.isBlank()) r.text else if (r.text.isEmpty()) r.tail else r.text + " " + r.tail
+            // New words glide in one at a time, even when the model hands over a few at once. The
+            // words still to come keep their place (drawn clear), so the lines don't jump.
+            var shownLen by remember { mutableIntStateOf(full.length) }
+            var fromLen by remember { mutableIntStateOf(full.length) }
+            val fade = remember { Animatable(1f) }
+            LaunchedEffect(full) {
+                if (shownLen > full.length) shownLen = full.length
+                while (shownLen < full.length) {
+                    val next = full.indexOf(' ', shownLen + 1).let { if (it < 0) full.length else it }
+                    val left = full.substring(shownLen).count { it == ' ' } + 1
+                    delay((WORD_GLIDE_MS / left).coerceIn(30L, 90L))
+                    fromLen = shownLen
+                    shownLen = next
+                    fade.snapTo(0f)
+                    launch { fade.animateTo(1f, tween(180)) }
+                }
+                fromLen = shownLen
+            }
+            val tailAt = full.length - r.tail.length
+            val text = buildAnnotatedString {
+                append(full)
+                for (u in r.unsure) {
+                    if (u.first >= 0 && u.last < r.text.length && u.last >= u.first) {
+                        addStyle(SpanStyle(textDecoration = TextDecoration.Underline, color = underline), u.first, u.last + 1)
                     }
                 }
+                if (r.tail.isNotBlank()) addStyle(SpanStyle(color = faded), tailAt, full.length)
+                val upTo = shownLen.coerceIn(0, full.length)
+                val from = fromLen.coerceIn(0, upTo)
+                if (from < upTo && fade.value < 1f) {
+                    val base = if (from >= tailAt && r.tail.isNotBlank()) faded else ink
+                    addStyle(SpanStyle(color = base.copy(alpha = base.alpha * fade.value)), from, upTo)
+                }
+                if (upTo < full.length) addStyle(SpanStyle(color = Color.Transparent), upTo, full.length)
             }
             Column(Modifier.fillMaxWidth().testTag(if (r.kind == LiveRow.Kind.NOW) "live-now" else "live-line")) {
                 Text(

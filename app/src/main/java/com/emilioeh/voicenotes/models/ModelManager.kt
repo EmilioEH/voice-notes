@@ -69,14 +69,14 @@ class ModelManager(private val context: Context, private val settings: Settings)
     }
 
     /**
-     * Live text moved to the steadier 1.1 second version of the same model. A phone that had the
-     * first one gets the new one on its own (same size), and the old folder goes.
+     * Live text moved to the fast 0.16 second version of the same model. A phone that had the
+     * 1.1 second one gets the new one on its own (same size), and the old folder goes.
      */
     private fun upgradeLiveModel() {
         val m = byId(ModelCatalog.LIVE_ID) ?: return
-        val old = File(File(baseDir, ModelKind.LIVE.folder), ModelCatalog.OLD_LIVE_SUBDIR)
-        if (!old.exists()) return
-        runCatching { old.deleteRecursively() }
+        val olds = ModelCatalog.OLD_LIVE_SUBDIRS.map { File(File(baseDir, ModelKind.LIVE.folder), it) }.filter { it.exists() }
+        if (olds.isEmpty()) return
+        olds.forEach { runCatching { it.deleteRecursively() } }
         if (m.id !in _installed.value && m.id !in activeModelIds()) runCatching { download(m) }
     }
 
