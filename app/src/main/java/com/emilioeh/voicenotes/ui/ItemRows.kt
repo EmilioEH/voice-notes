@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +34,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.data.Entry
 import com.emilioeh.voicenotes.data.Today
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /** The item whose Move or Delete box is open, for the rows on a page. Keys are "rec:<id>" and "read:<id>". */
 class ItemMenus {
@@ -149,22 +154,28 @@ fun EntryRow(
 }
 
 /** "Today", "Yesterday", "Thursday, Dec 10" or "Dec 10, 2025". */
-fun dayLabel(ms: Long): String {
-    val cal = java.util.Calendar.getInstance()
-    fun dayNum(c: java.util.Calendar) = c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR)
-    val today = dayNum(cal)
-    val thisYear = cal.get(java.util.Calendar.YEAR)
-    cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
-    val yesterday = dayNum(cal)
-    val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }
-    return when (dayNum(c)) {
+fun dayLabel(ms: Long, today: LocalDate = LocalDate.now()): String {
+    val day = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+    return when (day) {
         today -> "Today"
-        yesterday -> "Yesterday"
-        else -> {
-            val pattern = if (c.get(java.util.Calendar.YEAR) == thisYear) "EEEE, MMM d" else "MMM d, yyyy"
-            java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(java.util.Date(ms))
-        }
+        today.minusDays(1) -> "Yesterday"
+        else -> day.format(DateTimeFormatter.ofPattern(if (day.year == today.year) "EEEE, MMM d" else "MMM d, yyyy", Locale.getDefault()))
     }
+}
+
+/** Reads the day off the phone. A test can put another one here. */
+internal var phoneDay: () -> LocalDate = { LocalDate.now() }
+
+/** The day it is, read again when [key] changes and each time the app comes back to the screen, so a page left open overnight is right in the morning. */
+@Composable
+fun rememberToday(key: Any?): LocalDate {
+    var day by remember { mutableStateOf(phoneDay()) }
+    LaunchedEffect(key) { day = phoneDay() }
+    LifecycleResumeEffect(Unit) {
+        day = phoneDay()
+        onPauseOrDispose { }
+    }
+    return day
 }
 
 fun timeOf(ms: Long): String =

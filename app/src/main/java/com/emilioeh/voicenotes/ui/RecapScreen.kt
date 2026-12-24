@@ -88,7 +88,7 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
     val queue by vm.core.jobs.queue.collectAsStateWithLifecycle()
     val modelList by vm.core.models.models.collectAsStateWithLifecycle()
     val hasLlm = remember(modelList) { vm.core.models.selected(ModelKind.LLM) != null }
-    val today = remember(version) { LocalDate.now() }
+    val today = rememberToday(version)
     var chosen by rememberSaveable { mutableStateOf(startDay) }
     val date = chosen?.let { LocalDate.ofEpochDay(it) }?.takeIf { !it.isAfter(today) } ?: today
 

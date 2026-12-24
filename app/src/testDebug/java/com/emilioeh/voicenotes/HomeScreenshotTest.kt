@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +29,7 @@ import com.emilioeh.voicenotes.models.ModelCatalog
 import com.emilioeh.voicenotes.ui.AppViewModel
 import com.emilioeh.voicenotes.ui.Screen
 import com.emilioeh.voicenotes.ui.Tab
+import com.emilioeh.voicenotes.ui.phoneDay
 import com.emilioeh.voicenotes.work.RecorderUiState
 import com.emilioeh.voicenotes.work.RecordingService
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -172,9 +174,12 @@ class HomeScreenshotTest {
             compose.mainClock.advanceTimeBy(500)
             s.onActivity { a -> vm = ViewModelProvider(a)[AppViewModel::class.java]; content(vm.core) }
             compose.mainClock.advanceTimeBy(500)
-            steps()
+            screen = s
+            try { steps() } finally { phoneDay = { LocalDate.now() } }
         }
     }
+
+    private lateinit var screen: ActivityScenario<MainActivity>
 
     /** A swipe, stepped with the paused clock (scrolling to an item waits for a clock that never moves). */
     private fun scrollUp(list: String) {
@@ -217,6 +222,18 @@ class HomeScreenshotTest {
     @Test @Config(qualifiers = "$OPEN-night") fun todayOpenDark() = today("new-today-open-dark", rail = true)
     @Test @Config(qualifiers = "w758dp-h480dp-notnight") fun todaySideways() = today("new-today-sideways-light", rail = true, low = true)
     @Test @Config(qualifiers = "w711dp-h942dp-night") fun todayOpenUpright() = today("new-today-open-upright-dark", rail = true)
+
+    /** Left open overnight, the page says the new day when the phone is picked up in the morning. */
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun nextMorning() = run({ seed(it) }) {
+        waitTag("recap-card")
+        fun weekday(d: LocalDate) = d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE", java.util.Locale.getDefault()))
+        val now = LocalDate.now()
+        compose.onNodeWithText(weekday(now)).assertExists()
+        phoneDay = { now.plusDays(1) }
+        screen.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        screen.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        until("the new day") { compose.onAllNodesWithText(weekday(now.plusDays(1))).fetchSemanticsNodes().isNotEmpty() }
+    }
 
     private fun quiet(name: String) = run({ seed(it, link = false, quiet = true) }) {
         waitTag("hero-recap"); waitTag("listen-none"); waitTag("todos")

@@ -83,6 +83,7 @@ private class ListData(
     val items: Map<String, Int>,
     val inside: Map<String, Int>,
     val unfiled: Int,
+    val today: java.time.LocalDate,
     val badge: (Entry) -> String?,
 )
 
@@ -104,7 +105,7 @@ private fun listData(vm: AppViewModel, folderId: String?, query: ListQuery): Lis
     val items = remember(homes) { homes.filterNotNull().groupingBy { it }.eachCount() }
     val inside = remember(folders) { folders.mapNotNull { it.parentId }.groupingBy { it }.eachCount() }
     val unfiled = remember(homes, folders) { val ids = folders.map { it.id }.toSet(); homes.count { it == null || it !in ids } }
-    return ListData(folders, entries, looks, items, inside, unfiled) { e ->
+    return ListData(folders, entries, looks, items, inside, unfiled, rememberToday(version)) { e ->
         if (e !is Entry.Rec) null
         else if (current?.job?.recordingId == e.id) current?.phase?.substringBefore(" ·")?.lowercase() ?: "working"
         else if (queue.any { it.recordingId == e.id }) "waiting"
@@ -308,7 +309,7 @@ private fun LazyListScope.entryList(
     val byDay = query.text.isBlank() && (query.sort == SortOrder.NEWEST || query.sort == SortOrder.OLDEST)
     var lastDay: String? = null
     list.forEach { e ->
-        val day = dayLabel(e.createdAt)
+        val day = dayLabel(e.createdAt, d.today)
         if (byDay && day != lastDay) {
             lastDay = day
             item(key = "day-$day") { HomeHead(day, size = 19) }

@@ -79,7 +79,7 @@ fun TodosScreen(vm: AppViewModel) {
     val store = vm.core.store
     val recordings by store.recordings.collectAsStateWithLifecycle()
     val version by store.version.collectAsStateWithLifecycle()
-    val today = remember(version) { LocalDate.now() }
+    val today = rememberToday(version)
     val data by produceState<Pair<List<TodoRow>, Map<String, List<Person>>>?>(null, recordings, version) {
         value = withContext(Dispatchers.Default) {
             val loops = NoteItems.loops(store)

@@ -94,7 +94,7 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
     val close by core.connections.maybe.collectAsStateWithLifecycle()
     val choices by core.connections.choiceCount.collectAsStateWithLifecycle()
     val listening by core.listener.state.collectAsStateWithLifecycle()
-    val today = remember(version) { LocalDate.now() }
+    val today = rememberToday(version)
     val menus = rememberItemMenus(vm)
 
     val news by produceState<Pair<Connections.Shown, Boolean>?>(null, found, close, choices, recordings, reads, folders) {
@@ -110,7 +110,7 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
     val recent by produceState<List<Entry>>(emptyList(), recordings, version, reads, folders) {
         value = withContext(Dispatchers.Default) { Library.entries(store, recordings, reads, folders, null, ListQuery()).take(4) }
     }
-    var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
+    var chosen by rememberSaveable(today.toEpochDay()) { mutableStateOf<Long?>(null) }
     val glance by produceState<RecapGlance?>(null, recordings, version, reads, recapVersion, chosen, today) {
         value = withContext(Dispatchers.Default) {
             val days = DayRecap.days(recordings, reads, today)
@@ -162,7 +162,7 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
             val g = glance
             if (!frame.two && news != null && g != null) item(key = "recap") { RecapCard(g, lines = 2, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
             item(key = "recent-head") { HomeHead("Recent", action = "See all", actionTag = "see-all") { vm.showTab(Tab.LIBRARY) } }
-            recent.forEach { e -> item(key = e.key) { EntryRow(vm, e, menus, day = dayLabel(e.createdAt).takeIf { it != "Today" }) } }
+            recent.forEach { e -> item(key = e.key) { EntryRow(vm, e, menus, day = dayLabel(e.createdAt, today).takeIf { it != "Today" }) } }
         }
     }
     HomePage(
