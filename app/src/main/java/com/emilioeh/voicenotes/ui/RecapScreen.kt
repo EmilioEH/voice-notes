@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -139,6 +140,60 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
     val newer = days.lastOrNull { it.isAfter(date) }
     // Unfolded, what was decided and what's left go in a column of their own, when there are any.
     val rightSide = d != null && (d.day.alsoDue.isNotEmpty() || d.day.notes.any { it.decisions.isNotEmpty() || it.todos.isNotEmpty() })
+    val decided: LazyListScope.() -> Unit = decided@{
+        if (d == null) return@decided
+        val day = d.day
+        val decisions = day.notes.flatMap { n -> n.decisions.map { n to it } }
+        if (decisions.isNotEmpty()) {
+            item(key = "decided-head") { RecapHead("What was decided", decisions.size, recapColor(2)) }
+            item(key = "decided") {
+                Panel(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        decisions.forEach { (n, it) ->
+                            val who = NoteItems.displayWho(it.who, n.people)
+                            PointRow(
+                                text = (who?.let { w -> "$w: " } ?: "") + it.text,
+                                from = if (day.notes.size > 1) n.recording.title else null,
+                                onClick = {
+                                    vm.navigate(
+                                        Screen.Detail(
+                                            n.recording.id,
+                                            if (it.atMs != null) Jump(atMs = it.atMs, text = it.said.orEmpty(), play = true) else Jump(section = "Decisions"),
+                                        ),
+                                    )
+                                },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            val todos = day.notes.flatMap { it.todos }
+            val follow = todos.filter { it.doneAt == null } + day.alsoDue + todos.filter { it.doneAt != null }
+            if (follow.isNotEmpty()) {
+                item(key = "follow-head") { RecapHead("To follow up", follow.count { it.doneAt == null }, recapColor(3)) }
+                item(key = "follow") {
+                    Panel(Modifier.fillMaxWidth().animateContentSize().testTag("recap-todos")) {
+                        Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                            var earlierShown = false
+                            follow.forEach { l ->
+                                if (l in day.alsoDue && !earlierShown) {
+                                    earlierShown = true
+                                    Text(
+                                        "From earlier days, due now",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp),
+                                    )
+                                }
+                                FollowRow(vm, l, d, today, onSchedule = { scheduling = l })
+                            }
+                        }
+                    }
+                }
+            }
+    }
     HomePage(
         "recap-list",
         top = {
@@ -229,60 +284,7 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
                 }
 
         },
-        right = if (!rightSide) null else right@{
-            if (d == null) return@right
-            val day = d.day
-            val decisions = day.notes.flatMap { n -> n.decisions.map { n to it } }
-            if (decisions.isNotEmpty()) {
-                item(key = "decided-head") { RecapHead("What was decided", decisions.size, recapColor(2)) }
-                item(key = "decided") {
-                    Panel(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            decisions.forEach { (n, it) ->
-                                val who = NoteItems.displayWho(it.who, n.people)
-                                PointRow(
-                                    text = (who?.let { w -> "$w: " } ?: "") + it.text,
-                                    from = if (day.notes.size > 1) n.recording.title else null,
-                                    onClick = {
-                                        vm.navigate(
-                                            Screen.Detail(
-                                                n.recording.id,
-                                                if (it.atMs != null) Jump(atMs = it.atMs, text = it.said.orEmpty(), play = true) else Jump(section = "Decisions"),
-                                            ),
-                                        )
-                                    },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val todos = day.notes.flatMap { it.todos }
-                val follow = todos.filter { it.doneAt == null } + day.alsoDue + todos.filter { it.doneAt != null }
-                if (follow.isNotEmpty()) {
-                    item(key = "follow-head") { RecapHead("To follow up", follow.count { it.doneAt == null }, recapColor(3)) }
-                    item(key = "follow") {
-                        Panel(Modifier.fillMaxWidth().animateContentSize().testTag("recap-todos")) {
-                            Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
-                                var earlierShown = false
-                                follow.forEach { l ->
-                                    if (l in day.alsoDue && !earlierShown) {
-                                        earlierShown = true
-                                        Text(
-                                            "From earlier days, due now",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 12.dp, top = 10.dp, bottom = 2.dp),
-                                        )
-                                    }
-                                    FollowRow(vm, l, d, today, onSchedule = { scheduling = l })
-                                }
-                            }
-                        }
-                    }
-                }
-        },
+        right = decided.takeIf { rightSide },
     )
 }
 
