@@ -316,6 +316,7 @@ class MainFlowsTest {
         E2e.device.pressBack()
         waitText("Recent")
         openMeeting()
+        waitText("Overview") // Today has a To-dos tile of its own
         waitText("To-dos")
         val boxes = compose.onAllNodes(isToggleable())
         boxes[0].performScrollTo().assertIsOn()
@@ -361,7 +362,8 @@ class MainFlowsTest {
 
         launch()
         waitText(MEETING_TITLE)
-        val light = E2e.brightnessOf(shot("05a-home-light"), 0.45f)
+        // Across the top of the page, above the colored tiles.
+        val light = E2e.brightnessOf(shot("05a-home-light"), 0.06f)
         openMeeting()
         waitText("Overview")
         shot("05b-note-light")
@@ -371,7 +373,7 @@ class MainFlowsTest {
         Thread.sleep(1_500)
         launch()
         waitText(MEETING_TITLE)
-        val dark = E2e.brightnessOf(shot("05c-home-dark"), 0.45f)
+        val dark = E2e.brightnessOf(shot("05c-home-dark"), 0.06f)
         openMeeting()
         waitText("Overview")
         shot("05d-note-dark")

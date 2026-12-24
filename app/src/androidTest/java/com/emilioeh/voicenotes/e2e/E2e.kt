@@ -80,6 +80,7 @@ object E2e {
         store.recordings.value.forEach { store.delete(it.id) }
         app.folders.folders.value.forEach { app.folders.delete(it.id) }
         app.reads.reads.value.forEach { app.reads.delete(it.id) }
+        java.io.File(app.filesDir, "recaps").listFiles()?.forEach { it.delete() } // a day recap an earlier test made
         app.settings.update { copy(autoProcess = true) }
     }
 
