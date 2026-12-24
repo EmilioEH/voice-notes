@@ -438,8 +438,8 @@ private fun FolderTile(f: Folder, look: FolderLook, items: Int, inside: Int, onC
             .clickable(role = Role.Button, onClick = onClick).testTag("folder-" + f.name),
     ) {
         MotifArt(look.motif, 76.dp, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp))
-        // The room under the count keeps a long name's second line clear of the picture.
-        Column(Modifier.padding(start = 15.dp, end = 12.dp, top = 12.dp, bottom = 54.dp)) {
+        // The room under the count keeps it clear of the picture when a long name takes two lines.
+        Column(Modifier.padding(start = 15.dp, end = 12.dp, top = 12.dp, bottom = 68.dp)) {
             Text(f.name, style = homeTitle(19, 23), color = words, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 listOfNotNull(

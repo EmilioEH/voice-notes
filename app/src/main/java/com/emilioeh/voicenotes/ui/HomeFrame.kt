@@ -285,8 +285,10 @@ fun homeTitle(size: Int, line: Int = size + 5): TextStyle {
 @Composable
 fun PageTop(title: String, modifier: Modifier = Modifier, small: String? = null, onBack: (() -> Unit)? = null, buttons: @Composable RowScope.() -> Unit) {
     Row(modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) Box(Modifier.offset(x = (-10).dp)) { BackButton(onBack) }
-        Column(Modifier.weight(1f).padding(start = if (onBack == null) 2.dp else 0.dp, end = 6.dp)) {
+        // The arrow lines up with the page's edge, not its round button's.
+        val shift = if (onBack != null) (-10).dp else 0.dp
+        if (onBack != null) Box(Modifier.offset(x = shift)) { BackButton(onBack) }
+        Column(Modifier.weight(1f).offset(x = shift).padding(start = if (onBack == null) 2.dp else 0.dp, end = 6.dp)) {
             if (small != null) Text(small, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 title,

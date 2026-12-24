@@ -12,7 +12,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -175,6 +176,12 @@ class HomeScreenshotTest {
         }
     }
 
+    /** A swipe, stepped with the paused clock (scrolling to an item waits for a clock that never moves). */
+    private fun scrollUp(list: String) {
+        tag(list).performTouchInput { swipeUp(startY = height * 0.75f, endY = height * 0.15f) }
+        compose.mainClock.advanceTimeBy(2_000)
+    }
+
     private fun shot(name: String) = compose.onRoot().captureRoboImage("$PICTURES/$name.png")
 
     /** Every button on the bar or rail, whole and inside the window. */
@@ -197,8 +204,7 @@ class HomeScreenshotTest {
         barIsWhole(rail)
         shot(name)
         if (scroll) {
-            compose.onNodeWithTag("today-list").performScrollToNode(hasText("Block meeting about the bench"))
-            compose.mainClock.advanceTimeBy(500)
+            scrollUp("today-list")
             shot("$name-scrolled")
         }
     }
@@ -235,8 +241,8 @@ class HomeScreenshotTest {
         tag("tab-library").assertIsSelected()
         shot(name)
         if (scrollTo != null) {
-            compose.onNodeWithTag("library-list").performScrollToNode(hasText(scrollTo))
-            compose.mainClock.advanceTimeBy(500)
+            scrollUp("library-list")
+            compose.onAllNodes(hasText(scrollTo)).onFirst().assertExists()
             shot("$name-scrolled")
         }
     }
@@ -314,8 +320,7 @@ class HomeScreenshotTest {
             barIsWhole(rail)
             shot(name)
             if (tab == Tab.TODAY && !rail) {
-                compose.onNodeWithTag("today-list").performScrollToNode(androidx.compose.ui.test.hasTestTag("recap-card"))
-                compose.mainClock.advanceTimeBy(500)
+                scrollUp("today-list")
                 shot("$name-scrolled")
             }
         }

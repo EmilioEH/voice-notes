@@ -129,7 +129,7 @@ fun EntryRow(
                 val about = when (e) {
                     is Entry.Piece -> listOf(e.standing)
                     is Entry.Rec -> listOfNotNull(
-                        listOfNotNull(day, timeOf(e.createdAt)).joinToString(" "),
+                        listOfNotNull(day, timeOf(e.createdAt)).joinToString(if (day == "Yesterday") " " else ", "),
                         e.item.recording.durationMs.takeIf { it > 0 }?.let { Today.lengthText(it) },
                         e.who,
                     )
