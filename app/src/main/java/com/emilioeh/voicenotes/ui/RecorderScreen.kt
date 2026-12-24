@@ -155,7 +155,7 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                 if (wide) {
                     Row(Modifier.fillMaxSize()) {
                         Column(
-                            Modifier.weight(0.46f).fillMaxHeight().padding(horizontal = 24.dp).padding(bottom = 24.dp),
+                            Modifier.weight(0.5f).fillMaxHeight().padding(horizontal = 16.dp).padding(bottom = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceEvenly,
                         ) {
@@ -164,7 +164,7 @@ fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
                             MicAndStatus(s, live)
                             RecordButtons(s)
                         }
-                        Box(Modifier.weight(0.54f).fillMaxHeight().padding(end = 16.dp)) { Words(vm, s, live, big = true) }
+                        Box(Modifier.weight(0.5f).fillMaxHeight().padding(end = 16.dp)) { Words(vm, s, live, big = true) }
                     }
                 } else {
                     val short = maxHeight < 640.dp
@@ -584,8 +584,7 @@ private fun RecordButtons(s: RecorderUiState, modifier: Modifier = Modifier) {
     var hint by remember { mutableStateOf(false) }
     LaunchedEffect(hint) { if (hint) { delay(2_500); hint = false } }
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Slot("Mark", big) {
@@ -609,10 +608,13 @@ private fun RecordButtons(s: RecorderUiState, modifier: Modifier = Modifier) {
 @Composable
 private fun pauseRed(): Color = if (LocalLook.current.dark) Color(0xFFAE3640) else Color(0xFFD23C3E)
 
-/** A button over its label, all three labels on one line whatever the button's size. */
+/**
+ * A button over its label: the three share the row evenly, and all three labels sit on one line
+ * whatever the button's size.
+ */
 @Composable
-private fun Slot(label: String, height: Dp, warn: Boolean = false, content: @Composable () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(108.dp)) {
+private fun androidx.compose.foundation.layout.RowScope.Slot(label: String, height: Dp, warn: Boolean = false, content: @Composable () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
         Box(Modifier.height(height), contentAlignment = Alignment.Center) { content() }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -620,6 +622,8 @@ private fun Slot(label: String, height: Dp, warn: Boolean = false, content: @Com
             style = MaterialTheme.typography.labelLarge,
             color = if (warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
         )
     }
 }
