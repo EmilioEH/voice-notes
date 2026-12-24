@@ -315,6 +315,7 @@ class MainFlowsTest {
         waitText("1 thing to do from your recordings.")
         E2e.device.pressBack()
         waitText("Recent")
+        compose.waitUntil(15_000) { !seen("Marked done") } // the message sits over the list and takes the tap
         openMeeting()
         waitText("Overview") // Today has a To-dos tile of its own
         waitText("To-dos")
