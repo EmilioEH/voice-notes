@@ -146,7 +146,11 @@ class ListenTest {
 
         scenario = ActivityScenario.launch(share("Worth a listen https://en.wikipedia.org/wiki/Sleep", "Sleep - Wikipedia"))
         // A shared link opens straight in the player.
-        waitTag("play", 90_000)
+        try { waitTag("play", 90_000) } catch (t: Throwable) {
+            snap("20-zz-not-opened")
+            val c = java.net.URL("https://en.wikipedia.org/wiki/Sleep").openConnection() as java.net.HttpURLConnection
+            throw AssertionError("The shared page didn't open. The site answers ${runCatching { c.responseCode }}, asked if ${app.settings.current.folderAsked}, saved ${app.reads.reads.value.size}", t)
+        }
         val read = app.reads.reads.value.firstOrNull() ?: throw AssertionError("No page saved")
         log("page: '${read.title}' from ${read.site}, ${read.blocks.size} blocks, ${read.words} words")
         read.blocks.take(8).forEach { log("block${if (it.heading) " (heading)" else ""}: ${it.text.take(160)}") }
