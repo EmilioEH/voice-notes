@@ -275,6 +275,11 @@ class HomeScreenshotTest {
         shot("new-quiet-narrow-light")
     }
 
+    /** Results that land while Today is being drawn must not change the list under it. */
+    @Test @Config(qualifiers = "$COVER-notnight") fun openingManyTimes() {
+        repeat(60) { n -> run({ if (n == 0) seed(it, link = false) }) { repeat(6) { compose.mainClock.advanceTimeBy(16) } } }
+    }
+
     private fun first(name: String) = run({ clear(it); models(it, false) }) {
         waitTag("setup"); waitTag("first-note")
         shot(name)
