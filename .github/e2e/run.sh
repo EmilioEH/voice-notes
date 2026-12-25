@@ -2,7 +2,8 @@
 # Runs the end-to-end tests on the emulator one at a time and writes e2e-results/results.md.
 # Called by .github/workflows/e2e.yml once the emulator has booted.
 set -u
-PKG=com.emilioeh.voicenotes
+PKG=com.emilioeh.voxmotif
+CODE=com.emilioeh.voicenotes
 RUNNER=$PKG.test/androidx.test.runner.AndroidJUnitRunner
 OUT=e2e-results
 mkdir -p "$OUT/logs" "$OUT/logcat" "$OUT/shots"
@@ -22,8 +23,8 @@ sleep 45
 
 # Take off any copy left on the emulator from an earlier run (it can fill the storage or be signed with
 # another key, and then the new build doesn't install and the tests run the old one).
-adb uninstall com.emilioeh.voicenotes.test >/dev/null 2>&1 || true
-adb uninstall com.emilioeh.voicenotes >/dev/null 2>&1 || true
+adb uninstall $PKG.test >/dev/null 2>&1 || true
+adb uninstall $PKG >/dev/null 2>&1 || true
 adb shell df -h /data | tail -1 || true
 adb install -r app/build/outputs/apk/debug/app-debug.apk || { echo "::error::The app didn't install on the emulator"; exit 1; }
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || { echo "::error::The tests didn't install on the emulator"; exit 1; }
@@ -50,7 +51,7 @@ for t in $TESTS; do
   live=$!
   ( while sleep 60; do echo "--- top at +$(( $(date +%s) - start ))s"; timeout -k 5 20 adb shell top -b -n 1 -m 6 2>&1 | tail -8; done ) &
   watch=$!
-  timeout -k 15 "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$PKG.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
+  timeout -k 15 "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$CODE.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
   secs=$(( $(date +%s) - start ))
   kill $watch $live 2>/dev/null; wait $live 2>/dev/null
   timeout -k 5 120 adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1

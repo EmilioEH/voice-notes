@@ -40,7 +40,7 @@ import java.io.File
 class QuickRecordTest {
 
     private val ctx: Context get() = instr.targetContext
-    private val tile = "${E2e.PKG}/.work.RecordTileService"
+    private val tile = "${E2e.PKG}/com.emilioeh.voicenotes.work.RecordTileService"
 
     @Before fun setUp() {
         E2e.clearAll()
@@ -70,7 +70,7 @@ class QuickRecordTest {
     private fun locked() = ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun toggleQuickRecord() =
-        shell("am start -a com.emilioeh.voicenotes.action.QUICK_TOGGLE -n ${E2e.PKG}/.QuickRecord")
+        shell("am start -a com.emilioeh.voicenotes.action.QUICK_TOGGLE -n ${E2e.PKG}/com.emilioeh.voicenotes.QuickRecord")
 
     /** The Record shortcut on the app icon points at Quick record, so it records without opening the app. */
     @Test fun t30_shortcut_and_quickRecordEntry() {
@@ -78,7 +78,7 @@ class QuickRecordTest {
         val record = sm.getShortcuts(ShortcutManager.FLAG_MATCH_MANIFEST).firstOrNull { it.id == "record" }
         log("record shortcut: ${record?.intent}")
         assertTrue("The app icon should have a Record shortcut", record != null)
-        assertEquals("${E2e.PKG}.QuickRecord", record!!.intent!!.component!!.className)
+        assertEquals("com.emilioeh.voicenotes.QuickRecord", record!!.intent!!.component!!.className)
 
         toggleQuickRecord()
         waitRecording(true, "Quick record to start recording")

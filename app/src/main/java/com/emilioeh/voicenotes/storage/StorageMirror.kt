@@ -88,7 +88,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
 
     /** Called when the user picks a folder (or stops saving with null). What's in it comes in before anything is saved. */
     fun setFolder(uri: Uri?) {
-        saved.edit().clear().putBoolean(BRING, uri != null).commit()
+        saved.edit().remove(FRESH).putBoolean(BRING, uri != null).commit()
         _state.value = State(active = uri != null, working = uri != null, arriving = if (uri != null) Arriving(0, 0) else null)
         if (uri != null) exec.execute { pass() }
     }
@@ -119,7 +119,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
     fun saveAgain() {
         if (!on) return
         exec.execute {
-            saved.all.keys.filter { it.startsWith("sig:") }.let { ks -> saved.edit().apply { ks.forEach { remove(it) } }.commit() }
+            forgetParts(places = false)
             pass()
         }
     }
@@ -166,11 +166,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
             mark(store)
             val live = RecordingService.state.value.takeIf { it.active }?.recordingId
             val recs = app.store.recordings.value.filter { it.id != live && app.store.audioFile(it).exists() }
-            var fine = true
-            // What's gone from the app goes from the folder first, so its place is free. Only what this install
-            // put or found there, and only when it's really gone: one the app can't read keeps its copy.
-            saved.all.keys.filter { it.startsWith("sig:") }.map { it.removePrefix("sig:") }.filter { '/' in it && !stillHere(it) }
-                .forEach { fine = guarded { drop(home, store, it) } && fine }
+            var fine = dropGone(home, store)
             val taken = HashSet<String>()
             val spots = recs.sortedBy { it.createdAt }.associate { it.id to spotFor(it, taken) }
             val due = recs.filter { sigOf(it, spots.getValue(it.id)) != saved.getString("sig:${partOf(it.id)}", null) }
@@ -188,6 +184,24 @@ class StorageMirror(private val app: VoiceNotesApp) {
         if (!ok) soon(RETRY_MS)
     }
 
+    /**
+     * What's gone from the app goes from the folder, before anything is saved, so its place is free. Only what
+     * this install put or found there, and only when it's really gone: one the app can't read keeps its copy.
+     */
+    private fun dropGone(home: Place, store: Place): Boolean {
+        var fine = true
+        parts().filter { '/' in it && !stillHere(it) }.forEach { fine = guarded { drop(home, store, it) } && fine }
+        return fine
+    }
+
+    /** The parts this install has saved. */
+    private fun parts(): List<String> = saved.all.keys.filter { it.startsWith("sig:") }.map { it.removePrefix("sig:") }
+
+    private fun forgetParts(places: Boolean) {
+        val ks = saved.all.keys.filter { it.startsWith("sig:") || places && it.startsWith("at:") }
+        saved.edit().apply { ks.forEach { remove(it) } }.commit()
+    }
+
     private fun stillHere(part: String): Boolean {
         val id = part.substringAfter('/').removeSuffix(".zip")
         return if (part.startsWith(AppData.RECORDINGS)) app.store.dir(id).exists() else File(app.filesDir, "reads/$id.json").exists()
@@ -198,12 +212,16 @@ class StorageMirror(private val app: VoiceNotesApp) {
     /** Notes which install saves here. When the note is gone the folder was emptied by hand, so everything is saved again. */
     private fun mark(store: Place) {
         val me = saved.getString("me", null) ?: UUID.randomUUID().toString().also { saved.edit().putString("me", it).commit() }
-        val note = store.find(NOTE)
-        val there = note?.let { n -> runCatching { JSONObject(n.read().use { it.readBytes().toString(Charsets.UTF_8) }).optString("by") }.getOrNull() }
+        val there = savedBy(store)
         if (there == me) return
-        saved.all.keys.filter { it.startsWith("sig:") }.takeIf { note == null }?.let { ks -> saved.edit().apply { ks.forEach { remove(it) } }.commit() }
+        if (there == null) forgetParts(places = true)
         store.replace(NOTE) { it.write(JSONObject().put("app", "Vox Motif").put("format", 1).put("by", me).toString().toByteArray()) }
         store.replace("Read me.txt") { it.write(README.toByteArray()) }
+    }
+
+    /** The install that saved to this folder last, or null when nothing was saved here. */
+    private fun savedBy(store: Place): String? = store.find(NOTE)?.let { n ->
+        runCatching { JSONObject(n.read().use { it.readBytes().toString(Charsets.UTF_8) }).optString("by") }.getOrNull()
     }
 
     /** Where a recording's files go: "<folder>/<date time title>", never the same place as another recording's. */
@@ -298,6 +316,12 @@ class StorageMirror(private val app: VoiceNotesApp) {
         var got = Arrived()
         val home = if (root.find(DATA)?.isDir == true) root else root.find(HOME)
         val store = home?.find(DATA)
+        if (home != null && store != null && savedBy(store)?.let { it == saved.getString("me", null) } == true) {
+            // The folder this install already saves to: what was just deleted here doesn't come back, and
+            // every file is looked at again.
+            dropGone(home, store)
+            forgetParts(places = false)
+        } else forgetParts(places = true)
         if (home != null && store != null) got = bringBack(home, store)
         got = bringOld(root, got)
         show(got)

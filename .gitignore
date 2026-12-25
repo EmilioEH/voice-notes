@@ -9,3 +9,5 @@ local.properties
 .DS_Store
 app/libs/
 __pycache__/
+*.pem
+*.p12

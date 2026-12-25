@@ -33,23 +33,11 @@ android {
         }
     }
 
-    signingConfigs {
-        create("release") {
-            val keystorePath = System.getenv("VOICENOTES_KEYSTORE")
-            if (keystorePath != null && file(keystorePath).exists()) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("VOICENOTES_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("VOICENOTES_KEY_ALIAS") ?: "voicenotes"
-                keyPassword = System.getenv("VOICENOTES_KEYSTORE_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         release {
             isMinifyEnabled = false
-            val release = signingConfigs.getByName("release")
-            signingConfig = if (release.storeFile != null) release else signingConfigs.getByName("debug")
+            // Signed outside GitHub (see .github/signing/apksig.py), so the key is never here.
+            signingConfig = null
         }
         debug {
             externalNativeBuild {

@@ -69,10 +69,11 @@ class OldCopiesTest {
         File(root, "2026-12-04 10.00 No sound").mkdirs()
         val found = OldCopies.find(Place.Plain(root)).sortedBy { it.createdAt }
         assertEquals(listOf("2026-12-01 08.40 Shed ideas" to null, "2026-12-02 09.00 Beds" to "Garden"), found.map { it.dirName to it.folder })
+        val keys = found.map { it.key to it.folder }
         // The folder above it works too.
         val up = Files.createTempDirectory("up").toFile()
         root.renameTo(File(up, "Vox"))
-        assertEquals(found.map { it.key to it.folder }, OldCopies.find(Place.Plain(up)).sortedBy { it.createdAt }.map { it.key to it.folder })
+        assertEquals(keys, OldCopies.find(Place.Plain(up)).sortedBy { it.createdAt }.map { it.key to it.folder })
         up.deleteRecursively()
     }
 
