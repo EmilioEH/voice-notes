@@ -1,0 +1,22 @@
+7c2413bc6929fb05e0192306ac2e7653  ./2026-12-25 13.38 Launch sync with Ana/Audio.wav
+bfbe27951c9b86588d5b5144e9c96f78  ./2026-12-25 13.38 Launch sync with Ana/Decisions.md
+40b09a25b176c0d5f76a2d912fd4888c  ./2026-12-25 13.38 Launch sync with Ana/Summary.md
+06f2efd7f76191933fed482ebdf2a382  ./2026-12-25 13.38 Launch sync with Ana/To-dos.md
+5c20e04604fb820d0f05c240d0a62aff  ./2026-12-25 13.38 Launch sync with Ana/Transcript.txt
+384263fddea30d01f56eea2b0107cc6b  ./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Audio.wav
+bfbe27951c9b86588d5b5144e9c96f78  ./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Decisions.md
+40b09a25b176c0d5f76a2d912fd4888c  ./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Summary.md
+06f2efd7f76191933fed482ebdf2a382  ./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/To-dos.md
+31b58c1f801bbef679805857ad13256a  ./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Transcript.txt
+02f224cd5bc58a3bf76e425880d8dd79  ./Work/2026-12-23 14.38 Bare/Audio.wav
+./2026-12-25 13.38 Launch sync with Ana/Audio.wav 1798216735 960044
+./2026-12-25 13.38 Launch sync with Ana/Decisions.md 1798216735 153
+./2026-12-25 13.38 Launch sync with Ana/Summary.md 1798216735 306
+./2026-12-25 13.38 Launch sync with Ana/To-dos.md 1798216735 259
+./2026-12-25 13.38 Launch sync with Ana/Transcript.txt 1798216735 361
+./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Audio.wav 1798216735 640044
+./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Decisions.md 1798216735 153
+./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Summary.md 1798216735 306
+./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/To-dos.md 1798216735 259
+./Clients- north-south/2026-12-24 14.38 Budget call- what's left-/Transcript.txt 1798216735 368
+./Work/2026-12-23 14.38 Bare/Audio.wav 1798216735 160044

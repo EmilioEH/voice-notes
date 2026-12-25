@@ -1,0 +1,8 @@
+
+com.emilioeh.voicenotes.e2e.BesideTest:.
+
+Time: 13.626
+
+OK (1 test)
+
+
