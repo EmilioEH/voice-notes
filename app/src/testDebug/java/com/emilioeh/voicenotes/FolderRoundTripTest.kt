@@ -223,6 +223,25 @@ class FolderRoundTripTest {
         assertTrue("its copy is left alone", File(data, "recordings/${r.id}.zip").exists())
     }
 
+    @Test fun cutOffHalfway_goesOnWhenTheAppOpensAgain() {
+        fill(); val all = everything(); pick()
+        val some = app.store.recordings.value.first().id
+        wipe()
+        // As the app is when it was closed in the middle: the folder is picked, one recording is in, and it isn't done.
+        val one = File(app.store.dir(some).path)
+        app.settings.update { copy(storageUri = "content://test/folder") }
+        app.getSharedPreferences("mirror", 0).edit().putBoolean("bring", true).putBoolean("fresh", true).commit()
+        File(app.filesDir, "arriving/$some").mkdirs()
+        val again = StorageMirror(app)
+        again.testRoot = Place.Plain(folder)
+        assertNotNull("it says so right away", again.state.value.arriving)
+        again.flush()
+        for (i in 0 until 400) { if (again.state.value.let { it.lastSyncAt > 0 && !it.working }) break; Thread.sleep(25) }
+        assertEquals(null, again.state.value.error)
+        assertTrue(one.exists())
+        assertEquals(all, everything())
+    }
+
     // ---- the older app's copies
 
     private fun old(dir: String, sound: Int, transcript: String?, vararg notes: Pair<String, String>) {

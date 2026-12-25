@@ -265,6 +265,16 @@ class HomeScreenshotTest {
     @Test @Config(qualifiers = "$FOLDED-notnight") fun quietFoldedLight() = quiet("new-quiet-folded-light")
     @Test @Config(qualifiers = "$OPEN-night") fun quietOpenDark() = quiet("new-quiet-open-dark")
 
+    /** The recap tile with a day before and a day after, on a narrow phone. */
+    @Test @Config(qualifiers = "w411dp-h891dp-notnight") fun quietNarrow() = run({ seed(it, link = false); note(it, "This morning", System.currentTimeMillis(), 2, null, listOf("Sam"), "A quick one.") }) {
+        waitTag("hero-recap"); waitTag("recap-older"); waitTag("recap-newer")
+        listOf("recap-older", "recap-newer").forEach { t ->
+            val b = tag(t).fetchSemanticsNode().size
+            assertTrue("$t is squeezed: $b", b.width >= b.height - 1 && b.width > 0)
+        }
+        shot("new-quiet-narrow-light")
+    }
+
     private fun first(name: String) = run({ clear(it); models(it, false) }) {
         waitTag("setup"); waitTag("first-note")
         shot(name)

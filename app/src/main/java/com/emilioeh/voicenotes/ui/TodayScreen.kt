@@ -302,6 +302,7 @@ private fun Source(title: String, dot: Color) {
 }
 
 /** On a day with no new link the recap takes the big tile. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun RecapTile(g: RecapGlance, tall: Boolean, onDay: (LocalDate) -> Unit, onOpen: () -> Unit) {
     val ink = homeInk
@@ -309,11 +310,15 @@ private fun RecapTile(g: RecapGlance, tall: Boolean, onDay: (LocalDate) -> Unit,
         if (!tall) QuietArt(Modifier.matchParentSize())
         Column {
             if (tall) MotifCloth(listOf(cloth[2], cloth[1], cloth[0], cloth[3], cloth[7], cloth[4]), columns = 3)
-            Column(Modifier.padding(start = 18.dp, end = if (tall) 18.dp else 126.dp, top = if (tall) 18.dp else 16.dp, bottom = if (tall) 18.dp else 16.dp)) {
+            Column(Modifier.padding(start = 18.dp, end = if (tall) 18.dp else 116.dp, top = if (tall) 18.dp else 16.dp, bottom = if (tall) 18.dp else 16.dp)) {
                 Text(g.title, style = homeTitle(24, 29), color = ink.onHero, modifier = Modifier.testTag("recap-day-title"))
                 Text(g.text, style = MaterialTheme.typography.bodyLarge, color = ink.onHero, maxLines = if (tall) 6 else 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                 if (tall && g.counts != null) Text(g.counts, style = MaterialTheme.typography.bodyMedium, color = ink.onHero.copy(alpha = 0.85f), modifier = Modifier.padding(top = 8.dp))
-                Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // On a narrow phone or with large text the arrows go under the button instead of being squeezed.
+                androidx.compose.foundation.layout.FlowRow(
+                    Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     HeroButton("Read the recap", "recap-open", onOpen)
                     g.older?.let { d -> HeroArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Day before", "recap-older") { onDay(d) } }
                     g.newer?.let { d -> HeroArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Day after", "recap-newer") { onDay(d) } }
@@ -326,7 +331,7 @@ private fun RecapTile(g: RecapGlance, tall: Boolean, onDay: (LocalDate) -> Unit,
 @Composable
 private fun HeroButton(label: String, tag: String, onClick: () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = Color.White, contentColor = Confetti.Ink, modifier = Modifier.testTag(tag)) {
-        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 18.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
             Text(label, style = MaterialTheme.typography.titleMedium)
         }
     }
@@ -334,7 +339,7 @@ private fun HeroButton(label: String, tag: String, onClick: () -> Unit) {
 
 @Composable
 private fun HeroArrow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = Color.White.copy(alpha = 0.18f), contentColor = homeInk.onHero, modifier = Modifier.size(46.dp).testTag(tag)) {
+    Surface(onClick = onClick, shape = CircleShape, color = Color.White.copy(alpha = 0.18f), contentColor = homeInk.onHero, modifier = Modifier.size(44.dp).testTag(tag)) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, modifier = Modifier.size(28.dp)) }
     }
 }
