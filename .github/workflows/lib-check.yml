@@ -1,0 +1,14 @@
+name: Library check
+# Downloads and compares only. Nothing downloaded is run.
+on:
+  push:
+    branches: [lib-check]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I .github/libcheck.py
