@@ -144,13 +144,15 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
         saving.error != null -> "Not everything is saved to your folder. ${saving.error}"
         else -> null
     }
+    // The lists get fixed values: they may be read again halfway through drawing, and must not have changed by then.
+    val n = news
+    val g = glance
+    val latest = recent
     val left: LazyListScope.() -> Unit = {
         if (work != null) item(key = "work") { WorkStrip(work) }
         if (folderTrouble != null) item(key = "folder") { FolderStrip(folderTrouble, actions.pickStorageFolder) }
         if (!hasWhisper || !hasLlm) item(key = "setup") { SetupTile(!hasWhisper, !hasLlm) { vm.navigate(Screen.Models(it)) } }
         if (!nothingYet) {
-            val n = news
-            val g = glance
             if (n != null) {
                 item(key = "hero") { LinkTile(n.first, closeCall = n.second, tall = frame.two) { vm.openLink(n.first.link) } }
                 if (frame.two && g != null) item(key = "recap") { RecapCard(g, lines = 4, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
@@ -168,10 +170,9 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
                     { TodoTile(vm, todos, it) },
                 )
             }
-            val g = glance
-            if (!frame.two && news != null && g != null) item(key = "recap") { RecapCard(g, lines = 2, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
+            if (!frame.two && n != null && g != null) item(key = "recap") { RecapCard(g, lines = 2, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
             item(key = "recent-head") { HomeHead("Recent", action = "See all", actionTag = "see-all") { vm.showTab(Tab.LIBRARY) } }
-            recent.forEach { e -> item(key = e.key) { EntryRow(vm, e, menus, day = dayLabel(e.createdAt, today).takeIf { it != "Today" }) } }
+            latest.forEach { e -> item(key = e.key) { EntryRow(vm, e, menus, day = dayLabel(e.createdAt, today).takeIf { it != "Today" }) } }
         }
     }
     HomePage(
