@@ -82,7 +82,17 @@ class FolderIdeas(private val app: VoiceNotesApp) {
     /** New folders to suggest, biggest first. */
     val newFolders: StateFlow<List<NewFolderIdea>> = _newFolders.asStateFlow()
 
-    init {
+    init { load() }
+
+    /** Reads the ideas again after they were brought back from a saved copy. */
+    fun reload() {
+        synchronized(entries) {
+            entries.clear(); groups.clear(); noNew.clear(); groupSig = 0L
+            load()
+        }
+    }
+
+    private fun load() {
         runCatching {
             val o = JSONObject(file.readText())
             for (k in o.keys()) {

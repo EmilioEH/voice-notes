@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Vox Motif app icon: five Voice Confetti bars with a cream wavy line and three nodes. Drawn on the ink background (colors.xml). -->
+<!-- Vox Motif app icon: five Voice Confetti bars with a dark wavy line and three nodes. Drawn on the cream background (colors.xml), so it stands apart from the first Vox Motif, which is the other way round. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
@@ -8,13 +8,13 @@
     <path android:fillColor="#6B3BFF" android:pathData="M50.01,39.64A3.97,3.97 0 0,1 57.95,39.64L57.95,68.32A3.97,3.97 0 0,1 50.01,68.32Z" />
     <path android:fillColor="#12C99A" android:pathData="M62.21,32.44A3.97,3.97 0 0,1 70.15,32.44L70.15,75.52A3.97,3.97 0 0,1 62.21,75.52Z" />
     <path android:fillColor="#2E9BFF" android:pathData="M74.39,42.3A3.97,3.97 0 0,1 82.33,42.3L82.33,65.66A3.97,3.97 0 0,1 74.39,65.66Z" />
-    <!-- dark gap around the line and nodes (same color as the background) -->
-    <path android:strokeColor="#1B1530" android:strokeWidth="5.39" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M29.59,54.12C31.36,51.74 32.51,49.76 35.69,49.76C38.87,49.76 40.02,51.74 41.79,54.12C43.55,56.51 44.71,58.49 47.88,58.49C51.06,58.49 52.21,56.51 53.98,54.12C55.75,51.74 56.9,49.76 60.08,49.76C63.25,49.76 64.41,51.74 66.17,54.12C67.94,56.51 69.09,58.49 72.27,58.49C75.44,58.49 76.6,56.51 78.36,54.12" />
-    <path android:fillColor="#1B1530" android:pathData="M24.65,54.12A4.94,4.94 0 1,1 34.53,54.12A4.94,4.94 0 1,1 24.65,54.12Z" />
-    <path android:fillColor="#1B1530" android:pathData="M49.04,54.12A4.94,4.94 0 1,1 58.92,54.12A4.94,4.94 0 1,1 49.04,54.12Z" />
-    <path android:fillColor="#1B1530" android:pathData="M73.42,54.12A4.94,4.94 0 1,1 83.3,54.12A4.94,4.94 0 1,1 73.42,54.12Z" />
-    <path android:strokeColor="#FFF8F0" android:strokeWidth="2.64" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M29.59,54.12C31.36,51.74 32.51,49.76 35.69,49.76C38.87,49.76 40.02,51.74 41.79,54.12C43.55,56.51 44.71,58.49 47.88,58.49C51.06,58.49 52.21,56.51 53.98,54.12C55.75,51.74 56.9,49.76 60.08,49.76C63.25,49.76 64.41,51.74 66.17,54.12C67.94,56.51 69.09,58.49 72.27,58.49C75.44,58.49 76.6,56.51 78.36,54.12" />
-    <path android:fillColor="#FFF8F0" android:pathData="M26.03,54.12A3.57,3.57 0 1,1 33.16,54.12A3.57,3.57 0 1,1 26.03,54.12Z" />
-    <path android:fillColor="#FFF8F0" android:pathData="M50.41,54.12A3.57,3.57 0 1,1 57.55,54.12A3.57,3.57 0 1,1 50.41,54.12Z" />
-    <path android:fillColor="#FFF8F0" android:pathData="M74.8,54.12A3.57,3.57 0 1,1 81.93,54.12A3.57,3.57 0 1,1 74.8,54.12Z" />
+    <!-- cream gap around the line and nodes (same color as the background) -->
+    <path android:strokeColor="#FFF8F0" android:strokeWidth="5.39" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M29.59,54.12C31.36,51.74 32.51,49.76 35.69,49.76C38.87,49.76 40.02,51.74 41.79,54.12C43.55,56.51 44.71,58.49 47.88,58.49C51.06,58.49 52.21,56.51 53.98,54.12C55.75,51.74 56.9,49.76 60.08,49.76C63.25,49.76 64.41,51.74 66.17,54.12C67.94,56.51 69.09,58.49 72.27,58.49C75.44,58.49 76.6,56.51 78.36,54.12" />
+    <path android:fillColor="#FFF8F0" android:pathData="M24.65,54.12A4.94,4.94 0 1,1 34.53,54.12A4.94,4.94 0 1,1 24.65,54.12Z" />
+    <path android:fillColor="#FFF8F0" android:pathData="M49.04,54.12A4.94,4.94 0 1,1 58.92,54.12A4.94,4.94 0 1,1 49.04,54.12Z" />
+    <path android:fillColor="#FFF8F0" android:pathData="M73.42,54.12A4.94,4.94 0 1,1 83.3,54.12A4.94,4.94 0 1,1 73.42,54.12Z" />
+    <path android:strokeColor="#1B1530" android:strokeWidth="2.64" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M29.59,54.12C31.36,51.74 32.51,49.76 35.69,49.76C38.87,49.76 40.02,51.74 41.79,54.12C43.55,56.51 44.71,58.49 47.88,58.49C51.06,58.49 52.21,56.51 53.98,54.12C55.75,51.74 56.9,49.76 60.08,49.76C63.25,49.76 64.41,51.74 66.17,54.12C67.94,56.51 69.09,58.49 72.27,58.49C75.44,58.49 76.6,56.51 78.36,54.12" />
+    <path android:fillColor="#1B1530" android:pathData="M26.03,54.12A3.57,3.57 0 1,1 33.16,54.12A3.57,3.57 0 1,1 26.03,54.12Z" />
+    <path android:fillColor="#1B1530" android:pathData="M50.41,54.12A3.57,3.57 0 1,1 57.55,54.12A3.57,3.57 0 1,1 50.41,54.12Z" />
+    <path android:fillColor="#1B1530" android:pathData="M74.8,54.12A3.57,3.57 0 1,1 81.93,54.12A3.57,3.57 0 1,1 74.8,54.12Z" />
 </vector>

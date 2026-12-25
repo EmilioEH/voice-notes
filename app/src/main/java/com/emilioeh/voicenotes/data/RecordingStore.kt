@@ -162,6 +162,43 @@ class RecordingStore(context: Context) {
         return r
     }
 
+    /**
+     * Adds a recording from a copy the older Vox Motif saved, with its words, speakers' names and notes.
+     * It's put together out of sight and appears whole. The caller calls [refresh] after a few.
+     */
+    fun bringIn(
+        createdAt: Long, extension: String, folderId: String?, write: (java.io.OutputStream) -> Unit, size: Long,
+        duration: (File) -> Long, text: (Long) -> com.emilioeh.voicenotes.storage.OldCopies.Parsed?, titleElse: String, outputs: Map<OutputType, String>,
+    ): Recording {
+        val id = UUID.randomUUID().toString()
+        val ext = extension.lowercase()
+        val tmp = File(root.parentFile, "arriving/$id").apply { mkdirs() }
+        try {
+            val audio = File(tmp, "audio.$ext")
+            audio.outputStream().use(write)
+            if (audio.length() != size) throw IllegalStateException("The sound file didn't copy in full.")
+            val ms = duration(audio)
+            val t = text(ms)
+            val title = t?.title ?: titleElse
+            val r = Recording(
+                id = id, title = title, createdAt = createdAt, durationMs = ms, audioFileName = audio.name,
+                source = if (ext == "wav") "recorded" else "imported", folderId = folderId,
+                titleBy = if (title.startsWith("Recording ") && OutputType.SUMMARY !in outputs) Recording.TITLE_APP else Recording.TITLE_USER,
+            )
+            if (t != null && t.segments.isNotEmpty()) {
+                writeSegments(File(tmp, "transcript.json"), t.segments)
+                if (t.names.isNotEmpty()) File(tmp, "speakers.json").writeText(JSONObject().apply { t.names.forEach { (k, v) -> put(k.toString(), v) } }.toString())
+            }
+            if (outputs.isNotEmpty()) File(tmp, "outputs").mkdirs()
+            outputs.forEach { (type, o) -> File(tmp, "outputs/${type.key}.md").writeText(o) }
+            File(tmp, "meta.json").writeText(r.toJson().toString(2))
+            if (!tmp.renameTo(dir(id))) throw IllegalStateException("The recording couldn't be put in place.")
+            return r
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+
     @Synchronized
     fun save(r: Recording) {
         writeMeta(r)

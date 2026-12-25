@@ -37,6 +37,17 @@ class FolderStore(context: Context) {
         _folders.value = list.sortedBy { it.name.lowercase() }
     }
 
+    /** Reads the folders again after they were brought back from a saved copy. */
+    @Synchronized
+    fun reload() { _folders.value = read() }
+
+    /** After [reload]ing saved folders: keeps these too, when they aren't among them. */
+    @Synchronized
+    fun keepAlso(list: List<Folder>) {
+        val now = read()
+        write(now + list.filter { f -> now.none { it.id == f.id } })
+    }
+
     fun get(id: String?): Folder? = id?.let { i -> _folders.value.firstOrNull { it.id == i } }
 
     /** The folders from the top down to [id], itself last; empty for home. */

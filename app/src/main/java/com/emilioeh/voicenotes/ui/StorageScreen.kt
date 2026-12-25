@@ -3,6 +3,7 @@ package com.emilioeh.voicenotes.ui
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.emilioeh.voicenotes.storage.StorageMirror
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -40,7 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Where copies are saved, and the BOYA Notra set-up. */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppActions) {
     val ctx = LocalContext.current
@@ -74,39 +77,49 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
         ) {
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Where your files are saved", style = MaterialTheme.typography.titleMedium)
+                    Text("Where everything is saved", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Vox Motif always keeps its own working copy inside the app. Pick a folder and it also saves a copy of each recording there: the audio, the transcript as a text file, summaries and to-dos as notes, and a spreadsheet of transcript runs. You can open them in My Files.",
+                        "Vox Motif saves everything to a folder you pick, by itself, as it changes: recordings, transcripts, notes, ticked to-dos, links, folders, voices, listening pieces and settings. Pick the same folder on a new phone or after a fresh install and it all comes back.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (settings.storageUri == null) {
                         Button(onClick = actions.pickStorageFolder) { Text("Choose a folder") }
                     } else {
                         Text(
-                            "Saving copies to: " + (storageName ?: "a folder you can't reach right now"),
+                            "Saving to: " + (storageName?.let { "$it, in “${StorageMirror.HOME}”" } ?: "a folder you can’t reach right now"),
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        val arriving = mirror.arriving
                         when {
+                            arriving != null -> {
+                                if (arriving.total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                else LinearProgressIndicator(progress = { arriving.done.toFloat() / arriving.total }, modifier = Modifier.fillMaxWidth())
+                                Text("Looking in your folder", style = MaterialTheme.typography.bodySmall)
+                            }
                             mirror.working && mirror.total > 0 -> {
                                 LinearProgressIndicator(
                                     progress = { mirror.done.toFloat() / mirror.total },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                Text("Copying ${mirror.done} of ${mirror.total}", style = MaterialTheme.typography.bodySmall)
+                                Text("Saving ${mirror.done} of ${mirror.total}", style = MaterialTheme.typography.bodySmall)
                             }
-                            mirror.working -> Text("Copying…", style = MaterialTheme.typography.bodySmall)
+                            mirror.working -> Text("Saving…", style = MaterialTheme.typography.bodySmall)
                             mirror.error != null -> Text(
-                                "Last copy had a problem: ${mirror.error}",
+                                "Not everything is saved. ${mirror.error}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
                             )
-                            mirror.lastSyncAt > 0 -> Text("Up to date", style = MaterialTheme.typography.bodySmall)
+                            mirror.lastSyncAt > 0 -> Text("Everything is saved", style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("all-saved"))
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        mirror.arrived?.let { a ->
+                            (if (a.nothing) listOf("Nothing new was found.") else arrivedLines(a)).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = actions.pickStorageFolder) { Text("Change folder") }
-                            OutlinedButton(onClick = { vm.core.mirror.syncAll() }, enabled = !mirror.working) { Text("Copy all again") }
+                            OutlinedButton(onClick = { vm.core.mirror.saveAgain() }, enabled = !mirror.working) { Text("Save all again") }
+                            OutlinedButton(onClick = { vm.core.mirror.lookForOld() }, enabled = arriving == null) { Text("Bring in more from the older Vox Motif") }
                         }
-                        TextButton(onClick = { confirmStop = true }) { Text("Stop saving copies") }
+                        TextButton(onClick = { confirmStop = true }) { Text("Stop saving") }
                     }
                 }
             }
@@ -183,8 +196,8 @@ fun StorageScreen(vm: AppViewModel, host: @Composable () -> Unit, actions: AppAc
     if (confirmStop) {
         AlertDialog(
             onDismissRequest = { confirmStop = false },
-            title = { Text("Stop saving copies?") },
-            text = { Text("Copies already in the folder stay there. New recordings will only be kept inside the app.") },
+            title = { Text("Stop saving?") },
+            text = { Text("What’s already in the folder stays there. Anything new or changed is only kept inside the app.") },
             confirmButton = { TextButton(onClick = { confirmStop = false; vm.setStorageFolder(null) }) { Text("Stop") } },
             dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
         )

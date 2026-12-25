@@ -212,6 +212,9 @@ class RecapStore(private val dir: File) {
     private val _version = kotlinx.coroutines.flow.MutableStateFlow(0L)
     val version: kotlinx.coroutines.flow.StateFlow<Long> = _version
 
+    /** Recaps were brought back from a saved copy. */
+    fun reload() { _version.value = _version.value + 1 }
+
     private fun file(day: LocalDate) = File(dir, "${day.toEpochDay()}.json")
 
     fun get(day: LocalDate): WrittenRecap? = file(day).takeIf { it.exists() }?.let { f ->

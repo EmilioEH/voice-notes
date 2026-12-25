@@ -159,6 +159,13 @@ class Connections(private val app: VoiceNotesApp) {
         ensureLoaded()
     }
 
+    /** Reads everything again after it was brought back from a saved copy, keeps and dismissals too. */
+    fun reloadAll() {
+        choices = null
+        reload()
+        refreshShown()
+    }
+
     /** Counts what's ready and what's waiting, without any model. */
     fun refreshStatus() {
         val sources = sources()

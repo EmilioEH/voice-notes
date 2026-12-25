@@ -99,7 +99,7 @@
             android:exported="false"
             android:noHistory="true"
             android:showWhenLocked="true"
-            android:taskAffinity="com.emilioeh.voicenotes.quickrecord"
+            android:taskAffinity="${applicationId}.quickrecord"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- "Quick record" in the app list: one tap starts recording, the next stops and saves.

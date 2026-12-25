@@ -114,6 +114,7 @@ class ScreenshotTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
         compose.mainClock.autoAdvance = false
         forgetOldApp()
+        savesToATestFolder(app)
     }
 
     private fun screen(name: String, intent: Intent? = null) {

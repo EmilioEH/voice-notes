@@ -2,7 +2,7 @@
     <!-- Voice Confetti (light). Night Glow (dark) is in values-night. -->
     <color name="canvas">#FFFFF8F0</color>
     <color name="accent">#FF6B3BFF</color>
-    <color name="ic_launcher_background">#1B1530</color>
+    <color name="ic_launcher_background">#FFF8F0</color>
     <color name="shortcut_background">#6B3BFF</color>
     <color name="widget_bg">#FFFFF8F0</color>
     <color name="widget_button">#FF6B3BFF</color>
@@ -16,5 +16,5 @@
     <color name="confetti_2">#FF12C99A</color>
     <color name="confetti_3">#FF2E9BFF</color>
     <color name="confetti_4">#FFFF5FAE</color>
-    <color name="quick_record_background">#FFFF6B4A</color>
+    <color name="quick_record_background">#FF6B3BFF</color>
 </resources>

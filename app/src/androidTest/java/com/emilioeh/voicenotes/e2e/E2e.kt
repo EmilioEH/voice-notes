@@ -23,7 +23,7 @@ import kotlin.math.sin
 /** Shared helpers for the end-to-end tests: seeding notes, downloads, screenshots, system dialogs. */
 object E2e {
     const val TAG = "VoiceNotesE2E"
-    const val PKG = "com.emilioeh.voicenotes"
+    val PKG: String get() = instr.targetContext.packageName
 
     val instr get() = InstrumentationRegistry.getInstrumentation()
     val app: VoiceNotesApp get() = instr.targetContext.applicationContext as VoiceNotesApp
@@ -81,7 +81,7 @@ object E2e {
         app.folders.folders.value.forEach { app.folders.delete(it.id) }
         app.reads.reads.value.forEach { app.reads.delete(it.id) }
         java.io.File(app.filesDir, "recaps").listFiles()?.forEach { it.delete() } // a day recap an earlier test made
-        app.settings.update { copy(autoProcess = true) }
+        app.settings.update { copy(autoProcess = true, folderAsked = true) }
     }
 
     /** A plain 16 kHz mono 16-bit WAV with a soft tone, so the player has something real to play. */

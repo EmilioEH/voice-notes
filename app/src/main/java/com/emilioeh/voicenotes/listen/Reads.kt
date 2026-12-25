@@ -94,7 +94,9 @@ class ReadStore(context: Context) {
 
     init { reload() }
 
-    private fun reload() {
+    /** Reads the saved pieces from the phone, at the start and after they were brought back from a copy. */
+    @Synchronized
+    fun reload() {
         _reads.value = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
             .mapNotNull { f -> runCatching { Read.fromJson(JSONObject(f.readText())) }.getOrNull() }
             .sortedByDescending { it.createdAt }

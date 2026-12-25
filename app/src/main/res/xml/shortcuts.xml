@@ -10,7 +10,7 @@
         <intent
             android:action="com.emilioeh.voicenotes.action.QUICK_TOGGLE"
             android:targetClass="com.emilioeh.voicenotes.QuickRecord"
-            android:targetPackage="com.emilioeh.voicenotes" />
+            android:targetPackage="com.emilioeh.voxmotif" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -21,7 +21,7 @@
         <intent
             android:action="com.emilioeh.voicenotes.action.IMPORT"
             android:targetClass="com.emilioeh.voicenotes.MainActivity"
-            android:targetPackage="com.emilioeh.voicenotes" />
+            android:targetPackage="com.emilioeh.voxmotif" />
     </shortcut>
     <shortcut
         android:enabled="true"
@@ -32,6 +32,6 @@
         <intent
             android:action="com.emilioeh.voicenotes.action.SEARCH"
             android:targetClass="com.emilioeh.voicenotes.MainActivity"
-            android:targetPackage="com.emilioeh.voicenotes" />
+            android:targetPackage="com.emilioeh.voxmotif" />
     </shortcut>
 </shortcuts>

@@ -32,6 +32,10 @@ class Voiceprints(private val file: File) {
         return list
     }
 
+    /** Reads the voices again after they were brought back from a saved copy. */
+    @Synchronized
+    fun reload() { cache = null }
+
     /** Teaches the voice of [name]: the first time it's stored, later ones are blended in. */
     @Synchronized
     fun learn(name: String, voice: FloatArray) {

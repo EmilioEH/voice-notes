@@ -136,8 +136,17 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
     val onDay: (LocalDate) -> Unit = { chosen = it.toEpochDay() }
 
     val work = workNow(vm)
+    val settings by core.settings.values.collectAsStateWithLifecycle()
+    val saving by core.mirror.state.collectAsStateWithLifecycle()
+    val folderTrouble = when {
+        settings.storageUri == null -> "Nothing is saved outside the app yet"
+        saving.error != null && saving.error == com.emilioeh.voicenotes.storage.StorageMirror.GONE -> "Can’t reach the folder everything is saved to"
+        saving.error != null -> "Not everything is saved to your folder. ${saving.error}"
+        else -> null
+    }
     val left: LazyListScope.() -> Unit = {
         if (work != null) item(key = "work") { WorkStrip(work) }
+        if (folderTrouble != null) item(key = "folder") { FolderStrip(folderTrouble, actions.pickStorageFolder) }
         if (!hasWhisper || !hasLlm) item(key = "setup") { SetupTile(!hasWhisper, !hasLlm) { vm.navigate(Screen.Models(it)) } }
         if (!nothingYet) {
             val n = news
@@ -231,6 +240,19 @@ private fun WorkStrip(w: Work) {
         Ripple()
         Text(w.words, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (w.waiting > 0) Text("${w.waiting} waiting", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Shown while what's in the app isn't safe in the user's folder. */
+@Composable
+private fun FolderStrip(words: String, onPick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(homeInk.soft).clickable(onClick = onPick)
+            .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp).testTag("folder-strip"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(words, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text("Pick a folder", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 

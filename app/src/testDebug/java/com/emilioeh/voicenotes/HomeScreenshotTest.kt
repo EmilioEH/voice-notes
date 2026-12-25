@@ -92,6 +92,7 @@ class HomeScreenshotTest {
     }
 
     private fun clear(c: VoiceNotesApp) {
+        savesToATestFolder(c)
         c.store.recordings.value.forEach { c.store.delete(it.id) }
         c.folders.folders.value.forEach { c.folders.delete(it.id) }
         c.reads.reads.value.forEach { c.reads.delete(it.id) }
@@ -235,6 +236,26 @@ class HomeScreenshotTest {
         until("the new day") { compose.onAllNodesWithText(weekday(now.plusDays(1))).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /** What a new app asks first, and what it says after a folder was picked. */
+    private fun welcome(name: String, state: com.emilioeh.voicenotes.storage.StorageMirror.State? = null, tagged: String) =
+        run({ clear(it); it.settings.update { copy(folderAsked = false, storageUri = null) }; state?.let { s -> it.mirror.show(s) } }) {
+            waitTag(tagged)
+            shot(name)
+            vm.core.mirror.show(com.emilioeh.voicenotes.storage.StorageMirror.State())
+        }
+
+    private fun came(a: com.emilioeh.voicenotes.storage.StorageMirror.Arrived) = com.emilioeh.voicenotes.storage.StorageMirror.State(active = true, arrived = a)
+
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun welcomeLight() = welcome("welcome-ask-folded-light", tagged = "pick-folder")
+    @Test @Config(qualifiers = "$FOLDED-night") fun welcomeDark() = welcome("welcome-ask-folded-dark", tagged = "pick-folder")
+    @Test @Config(qualifiers = "$OPEN-notnight") fun welcomeOpen() = welcome("welcome-ask-open-light", tagged = "pick-folder")
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun welcomeComing() =
+        welcome("welcome-coming-light", com.emilioeh.voicenotes.storage.StorageMirror.State(active = true, arriving = com.emilioeh.voicenotes.storage.StorageMirror.Arriving(11, 84)), "arriving")
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun welcomeCame() =
+        welcome("welcome-came-light", came(com.emilioeh.voicenotes.storage.StorageMirror.Arrived(old = 84, waiting = 1)), "arrived")
+    @Test @Config(qualifiers = "$FOLDED-night") fun welcomeBack() =
+        welcome("welcome-back-dark", came(com.emilioeh.voicenotes.storage.StorageMirror.Arrived(back = 86, pieces = 5)), "arrived")
+
     private fun quiet(name: String) = run({ seed(it, link = false, quiet = true) }) {
         waitTag("hero-recap"); waitTag("listen-none"); waitTag("todos")
         until("All done") { compose.onAllNodesWithTag("todos").fetchSemanticsNodes().isNotEmpty() && runCatching { compose.onNodeWithText("All done. Nothing is waiting on you.", useUnmergedTree = true).assertExists() }.isSuccess }
@@ -351,4 +372,10 @@ class HomeScreenshotTest {
     @Test @Config(qualifiers = "$FOLDED-notnight") fun bigTextFolded() = bigText("new-big-today-folded-light", 1.8f, false, Tab.TODAY)
     @Test @Config(qualifiers = "$OPEN-night") fun bigTextOpen() = bigText("new-big-today-open-dark", 1.8f, true, Tab.TODAY)
     @Test @Config(qualifiers = "$FOLDED-night") fun bigTextLibrary() = bigText("new-big-library-folded-dark", 1.8f, false, Tab.LIBRARY)
+}
+
+/** As if a folder was picked, so the pages show what they show on a phone that's set up. */
+internal fun savesToATestFolder(c: VoiceNotesApp) {
+    c.mirror.testRoot = com.emilioeh.voicenotes.storage.Place.Plain(File(c.cacheDir, "picked").apply { mkdirs() })
+    c.settings.update { copy(folderAsked = true, storageUri = "content://test/folder") }
 }

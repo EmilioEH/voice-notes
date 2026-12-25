@@ -328,7 +328,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renameFolder(id: String, name: String) {
         core.folders.rename(id, name)
-        core.store.recordings.value.filter { it.folderId == id }.forEach { core.mirror.changed(it.id) }
+        core.mirror.touch()
     }
 
     /** Deletes the folder; what's in it (recordings, things to listen to and folders) moves up a level. */
@@ -392,7 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         core.settings.update { copy(storageUri = uri?.toString()) }
         core.mirror.setFolder(uri)
-        if (uri != null) _snack.tryEmit("Saving a copy of every recording there now")
+        if (uri != null && core.settings.current.folderAsked) _snack.tryEmit("Everything is saved there from now on")
     }
 
     // ---- BOYA Notra ----

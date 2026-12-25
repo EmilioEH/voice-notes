@@ -11,11 +11,13 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.emilioeh.voicenotes"
+        // The second Vox Motif: installs beside the first one (com.emilioeh.voicenotes), whose signing key was lost.
+        // Never change this or the signing key (.github/signing), or updates stop installing over it.
+        applicationId = "com.emilioeh.voxmotif"
         minSdk = 29
         targetSdk = 35
         versionCode = runNumber
-        versionName = "0.1.$runNumber"
+        versionName = "0.2.$runNumber"
 
         ndk {
             // Phones get arm64-v8a. The end-to-end tests build for the emulator's x86_64 instead

@@ -135,6 +135,10 @@ class RunLog(private val context: Context) {
         _runs.value = list.sortedByDescending { it.startedAt }
     }
 
+    /** Reads the runs again after they were brought back from a saved copy. */
+    @Synchronized
+    fun reload() { _runs.value = read() }
+
     fun newId(): String = UUID.randomUUID().toString()
 
     /** Told after every change, so the copy in the user's chosen folder stays current. */

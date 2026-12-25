@@ -49,6 +49,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
                 .background(look.canvas),
         ) {
         GlowBackdrop(look.orbs, energy = { 0f })
+        val settings by vm.core.settings.values.collectAsStateWithLifecycle()
         val top = stack.last()
         // Each page keeps its place (how far it was scrolled, the day it was on) while something is
         // open on top of it, and forgets it once it's closed.
@@ -60,7 +61,9 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             (kept - open.toSet()).forEach { pages.removeState(it) }
             kept.clear(); kept.addAll(open)
         }
-        if (top.hasBar) {
+        // The first thing a new app asks. A recording started from outside still shows its own page.
+        if (!settings.folderAsked && top != Screen.Recorder) WelcomeScreen(vm, actions, host)
+        else if (top.hasBar) {
             HomeFrame(vm, stack, actions, host) {
                 pages.SaveableStateProvider(open.last()) { HomePages(vm, top, actions) }
             }

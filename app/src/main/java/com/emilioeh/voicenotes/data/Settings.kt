@@ -29,6 +29,8 @@ class Settings(context: Context) {
         val autoProcess: Boolean,
         /** While recording: show the words as you talk, and write the transcript a piece at a time. */
         val liveText: Boolean = true,
+        /** The user was asked where to save everything, and picked a folder or said not now. */
+        val folderAsked: Boolean = false,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -55,7 +57,11 @@ class Settings(context: Context) {
         speakerCount = prefs.getInt("speaker_count", 0),
         autoProcess = prefs.getBoolean("auto_process", true),
         liveText = prefs.getBoolean("live_text", true),
+        folderAsked = prefs.getBoolean("folder_asked", false),
     )
+
+    /** Reads the settings again after they were brought back from a saved copy. */
+    fun reload() { _values.value = read() }
 
     fun update(block: Values.() -> Values) {
         val v = _values.value.block()
@@ -74,6 +80,7 @@ class Settings(context: Context) {
             .putInt("speaker_count", v.speakerCount)
             .putBoolean("auto_process", v.autoProcess)
             .putBoolean("live_text", v.liveText)
+            .putBoolean("folder_asked", v.folderAsked)
             .apply()
         _values.value = v
     }

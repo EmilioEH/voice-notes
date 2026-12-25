@@ -48,19 +48,20 @@ object Importer {
             throw t
         }
 
-        val duration = runCatching {
-            MediaMetadataRetriever().run {
-                try {
-                    setDataSource(dest.absolutePath)
-                    extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                } finally {
-                    release()
-                }
-            }
-        }.getOrDefault(0L)
-
-        val updated = rec.copy(durationMs = duration)
+        val updated = rec.copy(durationMs = durationOf(dest))
         store.save(updated)
         return updated
     }
+
+    /** How long a sound file is, or 0 when that can't be read. */
+    fun durationOf(f: java.io.File): Long = runCatching {
+        MediaMetadataRetriever().run {
+            try {
+                setDataSource(f.absolutePath)
+                extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            } finally {
+                release()
+            }
+        }
+    }.getOrDefault(0L)
 }

@@ -78,15 +78,18 @@ class VoiceNotesApp : Application() {
         runs = com.emilioeh.voicenotes.diag.RunLog(this)
         jobs = JobManager(this)
         mirror = com.emilioeh.voicenotes.storage.StorageMirror(this)
-        store.listener = { id, deleted -> if (deleted) mirror.removed(id) else mirror.changed(id) }
-        runs.onChange = { mirror.runsChanged() }
+        store.listener = { _, _ -> mirror.touch() }
+        runs.onChange = { mirror.touch() }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: android.app.Activity) {
                 startedActivities++
                 // Folder ideas found while the app was closed get their names now that it's open.
                 if (startedActivities == 1) runCatching { folderIdeas.nameIfWaiting() }
             }
-            override fun onActivityStopped(a: android.app.Activity) { startedActivities = (startedActivities - 1).coerceAtLeast(0) }
+            override fun onActivityStopped(a: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                if (startedActivities == 0) mirror.flush()
+            }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityResumed(a: android.app.Activity) {}
             override fun onActivityPaused(a: android.app.Activity) {}
@@ -98,6 +101,17 @@ class VoiceNotesApp : Application() {
         keepIndexUpToDate()
         keepFolderIdeasUpToDate()
         keepConnectionsWaiting()
+        keepFolderUpToDate()
+    }
+
+    /** Whatever changes in the app is saved to the user's folder a moment later. */
+    private fun keepFolderUpToDate() {
+        appScope.launchCatching {
+            kotlinx.coroutines.flow.merge(
+                store.version, folders.folders, reads.reads, settings.values, recaps.version,
+                connections.links, connections.choiceCount, connections.facts.counts,
+            ).collect { mirror.touch() }
+        }
     }
 
     /**
