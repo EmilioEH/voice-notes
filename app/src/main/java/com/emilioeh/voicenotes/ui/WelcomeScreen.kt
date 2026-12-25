@@ -79,9 +79,15 @@ private fun Ask(s: StorageMirror.State, actions: AppActions, later: () -> Unit) 
 
 @Composable
 private fun Coming(a: StorageMirror.Arriving) {
+    // The screen stays on: with it off, Android may stop the copying halfway (it goes on when the app is opened again).
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     Text("Looking in your folder", style = homeTitle(30, 36), modifier = Modifier.padding(top = 8.dp).testTag("arriving"))
     Text(
-        if (a.total == 0) "One moment." else "Bringing in ${a.done + 1} of ${a.total}. You can leave this open and do something else.",
+        if (a.total == 0) "One moment." else "Bringing in ${a.done + 1} of ${a.total}. Keep the app open until it’s done.",
         style = MaterialTheme.typography.bodyLarge,
     )
     if (a.total == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
