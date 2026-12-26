@@ -38,9 +38,11 @@ class MotionTest {
 
     @Test fun t01_movesOn_opensAndComesToRest() {
         val start = Intent(E2e.instr.targetContext, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // The slow emulator may still have its own "isn't responding" box up.
+        repeat(5) { if (E2e.dismissSystemNotResponding()) Thread.sleep(2_000) }
         E2e.instr.targetContext.startActivity(start)
         repeat(4) { device.takeScreenshot(java.io.File(E2e.shotsDir, "motion-opening-$it.png")); Thread.sleep(250) }
-        assertNotNull("Today never came", device.wait(Until.findObject(By.text("To-dos")), 60_000))
+        E2e.waitFor(90_000, "Today") { E2e.dismissSystemNotResponding(); device.hasObject(By.text("To-dos")) }
         Thread.sleep(4_000)
         E2e.shot("motion-today")
         val still = atRest()
