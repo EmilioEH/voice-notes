@@ -51,10 +51,6 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 
-private const val PICTURES = "build/outputs/roborazzi"
-private const val FOLDED = "w480dp-h758dp"
-private const val OPEN = "w942dp-h711dp"
-
 /**
  * Pictures of Today, the Library, a folder and the bar, at the sizes of a folded and an unfolded
  * phone, in both looks, with made-up content. Also the hard cases: long names, very large text, the
@@ -64,140 +60,7 @@ private const val OPEN = "w942dp-h711dp"
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
 @OptIn(ExperimentalRoborazziApi::class)
-class HomeScreenshotTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
-    private val app get() = ApplicationProvider.getApplicationContext<VoiceNotesApp>()
-    private lateinit var vm: AppViewModel
-
-    @Before fun setUp() {
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO)
-        compose.mainClock.autoAdvance = false
-        forgetOldApp()
-    }
-
-    // ---- made-up content
-
-    private fun at(daysAgo: Long, hour: Int, minute: Int): Long =
-        LocalDate.now().minusDays(daysAgo).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-
-    private fun note(c: VoiceNotesApp, title: String, whenMs: Long, minutes: Int, folder: String?, people: List<String>, overview: String, todos: String = ""): Recording {
-        val rec = c.store.create(title, "recorded", "wav", createdAt = whenMs, titleBy = Recording.TITLE_AI)
-        c.store.save(rec.copy(durationMs = minutes * 60_000L, folderId = folder))
-        c.store.saveTranscript(rec.id, List(maxOf(1, people.size)) { Segment(it * 4_000L, it * 4_000L + 4_000, "Made-up words.", it) }, model = "seeded", language = "en")
-        c.store.saveSpeakerNames(rec.id, people.withIndex().associate { (i, n) -> i to n })
-        c.store.saveOutput(rec.id, OutputType.SUMMARY, "## Overview\n$overview\n\n## Key points\n- ${overview.substringBefore('.')}")
-        if (todos.isNotEmpty()) c.store.saveOutput(rec.id, OutputType.TODOS, todos)
-        return c.store.get(rec.id)!!
-    }
-
-    private fun clear(c: VoiceNotesApp) {
-        savesToATestFolder(c)
-        c.store.recordings.value.forEach { c.store.delete(it.id) }
-        c.folders.folders.value.forEach { c.folders.delete(it.id) }
-        c.reads.reads.value.forEach { c.reads.delete(it.id) }
-        File(c.filesDir, "recaps").listFiles()?.forEach { it.delete() }
-        File(c.filesDir, "connections/links.json").delete()
-        c.connections.reload()
-        c.getSharedPreferences("links_seen", 0).edit().clear().commit()
-    }
-
-    /** The speech and summary models count as downloaded, or not. */
-    private fun models(c: VoiceNotesApp, there: Boolean) {
-        val all = c.models.models.value
-        listOf(com.emilioeh.voicenotes.models.ModelKind.WHISPER, com.emilioeh.voicenotes.models.ModelKind.LLM).forEach { kind ->
-            val m = all.first { it.kind == kind }
-            if (there) m.allFiles.forEach { File(c.models.dir(m), it).apply { parentFile?.mkdirs(); if (!exists()) writeText("test") } }
-            else all.filter { it.kind == kind }.forEach { c.models.dir(it).deleteRecursively() }
-        }
-        c.models.rescan()
-    }
-
-    private fun seed(c: VoiceNotesApp, link: Boolean = true, quiet: Boolean = false, longNames: Boolean = false) {
-        clear(c)
-        models(c, true)
-        val garden = c.folders.create(if (longNames) "Everything about the vegetable garden and the compost" else "Garden")
-        Thread.sleep(3); val street = c.folders.create(if (longNames) "Neighborhoodassociationmeetings" else "Street projects")
-        Thread.sleep(3); c.folders.create("Swimming")
-        Thread.sleep(3); c.folders.create("Books")
-        Thread.sleep(3); c.folders.create(if (longNames) "Work, clients and planning" else "Work")
-        Thread.sleep(3); c.folders.create("Seeds", garden.id)
-        Thread.sleep(3); c.folders.create("Permits", street.id)
-        val tag = if (longNames) " and everything we said about it afterwards on the way home" else ""
-        val shed = note(c, "Shed ideas$tag", at(1, 8, 40), 6, garden.id, listOf("Sam"), "Turning the shed into a workshop, starting with shelves on the long wall.")
-        note(c, "What the swim coach said", at(1, 7, 15), 3, null, listOf("Sam"), "Breathe out under water and slow the kick down.")
-        note(
-            c, "Call with the hardware store", at(1, 16, 10), 12, street.id, listOf("Sam", "Theo"),
-            "Sam and Theo agreed the street should share one set of tools.",
-            if (quiet) "" else "- [ ] Send Theo the drill sizes (who: Sam; by: tomorrow)\n- [ ] Ask Priya about the bench price (who: Sam)\n- [ ] Measure the corner spot (who: Theo)\n- [ ] Look for a ladder (who: Sam)",
-        )
-        note(c, "Block meeting about the bench", at(2, 18, 30), 48, street.id, listOf("Sam", "Priya", "Theo"), "The block meeting picked the corner spot for the bench.")
-        note(c, "Measuring the raised beds", at(4, 10, 5), 4, garden.id, listOf("Sam"), "Two beds are 4 by 8 feet and one is shorter.")
-        val words = List(150) { "layer" }.joinToString(" ")
-        val compost = Read("compost", "", if (longNames) "A short history of compost, soil and the people who turned it by hand" else "A short history of compost", "", at(1, 9, 0), List(15) { Block(words) }, position = if (quiet) 0 else 57, sentences = if (quiet) 0 else 101, folderId = garden.id, heardDays = if (quiet) emptyList() else listOf(LocalDate.now().minusDays(1).toEpochDay()))
-        c.reads.save(compost)
-        c.reads.save(Read("float", "", "Learning to float", "", at(2, 9, 0), List(200) { Block(words) }))
-        c.recaps.save(
-            LocalDate.now().minusDays(1),
-            WrittenRecap("You and Theo agreed the street should share one set of tools, starting with a ladder. The bench is waiting on a price.", 1, System.currentTimeMillis(), "seeded"),
-        )
-        if (link) {
-            fun point(src: String, t: String, q: String, ms: Long, b: Int) = JSONObject().put("s", src).put("t", t).put("q", q).put("at", ms).put("b", b)
-            val l = JSONObject().put("a", point("rec:${shed.id}", "One shelf this month, one next month.", "One shelf at a time.", 1_000, -1))
-                .put("b", point("read:compost", "Each layer was thin. The pile was not.", "Each layer was thin.", -1, 0))
-                .put("tag", if (longNames) "small and steady additions over a long time end up doing nearly all of the heavy lifting" else "small additions do the heavy lifting")
-                .put("tagB", "adding a little at a time").put("score", 0.7).put("why", "Both grow a little at a time.")
-            File(c.filesDir, "connections/links.json").apply { parentFile?.mkdirs() }.writeText(
-                JSONObject().put("v", Connections.VERSION).put("madeAt", System.currentTimeMillis()).put("links", JSONArray().put(l)).put("maybe", JSONArray()).toString(),
-            )
-            c.connections.reload()
-        }
-    }
-
-    // ---- steps
-
-    /** The pages are worked out off the main thread, so step the paused clock until [there]. */
-    private fun until(what: String, there: () -> Boolean) {
-        for (i in 0 until 160) {
-            if (there()) { compose.mainClock.advanceTimeBy(1_000); return }
-            Thread.sleep(40)
-            compose.mainClock.advanceTimeBy(100)
-        }
-        throw AssertionError("Never showed: $what")
-    }
-
-    private fun has(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-    private fun waitTag(tag: String) = until(tag) { has(tag) }
-    private fun tag(t: String): SemanticsNodeInteraction = compose.onNodeWithTag(t)
-
-    private fun run(content: (VoiceNotesApp) -> Unit, steps: () -> Unit) {
-        ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java)).use { s ->
-            compose.mainClock.advanceTimeBy(500)
-            s.onActivity { a -> vm = ViewModelProvider(a)[AppViewModel::class.java]; content(vm.core) }
-            compose.mainClock.advanceTimeBy(500)
-            screen = s
-            try { steps() } finally { phoneDay = { LocalDate.now() } }
-        }
-    }
-
-    private lateinit var screen: ActivityScenario<MainActivity>
-
-    /** A swipe, stepped with the paused clock (scrolling to an item waits for a clock that never moves). */
-    private fun scrollUp(list: String) {
-        tag(list).performTouchInput { swipeUp(startY = height * 0.75f, endY = height * 0.15f) }
-        compose.mainClock.advanceTimeBy(2_000)
-    }
-
-    private fun shot(name: String) = compose.onRoot().captureRoboImage("$PICTURES/$name.png")
-
-    /** Every button on the bar or rail, whole and inside the window. */
-    private fun barIsWhole(rail: Boolean) {
-        val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
-        (listOf("tab-today", "tab-library", "tab-links", "record") + if (rail) listOf("search") else emptyList()).forEach { t ->
-            val b = tag(t).fetchSemanticsNode()
-            assertTrue("$t is cut off: ${b.boundsInRoot} in $root", b.boundsInRoot.height >= b.size.height - 1 && b.boundsInRoot.width >= b.size.width - 1 && b.size.height > 0)
-        }
-    }
+class HomeScreenshotTest : HomeStage() {
 
     // ---- Today
 
@@ -387,10 +250,4 @@ class HomeScreenshotTest {
     @Test @Config(qualifiers = "$FOLDED-notnight") fun bigTextFolded() = bigText("new-big-today-folded-light", 1.8f, false, Tab.TODAY)
     @Test @Config(qualifiers = "$OPEN-night") fun bigTextOpen() = bigText("new-big-today-open-dark", 1.8f, true, Tab.TODAY)
     @Test @Config(qualifiers = "$FOLDED-night") fun bigTextLibrary() = bigText("new-big-library-folded-dark", 1.8f, false, Tab.LIBRARY)
-}
-
-/** As if a folder was picked, so the pages show what they show on a phone that's set up. */
-internal fun savesToATestFolder(c: VoiceNotesApp) {
-    c.mirror.testRoot = com.emilioeh.voicenotes.storage.Place.Plain(File(c.cacheDir, "picked").apply { mkdirs() })
-    c.settings.update { copy(folderAsked = true, storageUri = "content://test/folder") }
 }

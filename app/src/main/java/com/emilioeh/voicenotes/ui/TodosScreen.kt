@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -80,8 +79,8 @@ fun TodosScreen(vm: AppViewModel) {
     val recordings by store.recordings.collectAsStateWithLifecycle()
     val version by store.version.collectAsStateWithLifecycle()
     val today = rememberToday(version)
-    val data by produceState<Pair<List<TodoRow>, Map<String, List<Person>>>?>(null, recordings, version) {
-        value = withContext(Dispatchers.Default) {
+    val data by produceKept<Pair<List<TodoRow>, Map<String, List<Person>>>?>(vm, "todos", null, recordings, version) {
+        withContext(Dispatchers.Default) {
             val loops = NoteItems.loops(store)
             val ids = loops.map { it.recording.id }.distinct()
             val people = ids.associateWith { NoteItems.people(store, it) }

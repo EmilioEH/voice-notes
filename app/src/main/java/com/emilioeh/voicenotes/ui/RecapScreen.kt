@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -92,8 +91,8 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
     var chosen by rememberSaveable { mutableStateOf(startDay) }
     val date = chosen?.let { LocalDate.ofEpochDay(it) }?.takeIf { !it.isAfter(today) } ?: today
 
-    val data by produceState<RecapData?>(null, recordings, version, reads, date, today) {
-        value = withContext(Dispatchers.Default) {
+    val data by produceKept<RecapData?>(vm, "recap:$date", null, recordings, version, reads, date, today) {
+        withContext(Dispatchers.Default) {
             val day = DayRecap.load(store, reads, date, today)
             val loops = day.notes.flatMap { it.todos } + day.alsoDue
             val ids = loops.map { it.recording.id }.distinct()
@@ -234,7 +233,7 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
             if (day.notes.isNotEmpty()) {
                 item(key = "talked-head") { RecapHead("What you talked about", day.notes.size, recapColor(0)) }
                 day.notes.forEach { n ->
-                    item(key = "rec-" + n.recording.id) { TalkedRow(n, day.you) { vm.navigate(Screen.Detail(n.recording.id)) } }
+                    item(key = "rec-" + n.recording.id) { val spots = LocalSpots.current; TalkedRow(n, day.you) { spots.tap("rec:" + n.recording.id); vm.navigate(Screen.Detail(n.recording.id)) } }
                 }
             }
 
@@ -279,7 +278,8 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
                 }
                 day.heard.forEach { h ->
                     item(key = "heard-" + h.read.id) {
-                        HeardRow(h, onOpen = { vm.navigate(Screen.Focus(h.read.id)) }) { m -> vm.listenFrom(h.read.id, m.sentence) }
+                        val spots = LocalSpots.current
+                        HeardRow(h, onOpen = { spots.tap("read:" + h.read.id); vm.navigate(Screen.Focus(h.read.id)) }) { m -> vm.listenFrom(h.read.id, m.sentence) }
                     }
                 }
 
@@ -423,7 +423,7 @@ private fun TalkedRow(n: DayRecap.NoteDay, you: String?, onClick: () -> Unit) {
     val length = if (mins < 1) "under a minute" else "$mins min"
     // Not you: you're at every one of your recordings.
     val names = n.people.map { it.name }.filterNot { it.startsWith("Speaker ") || it == you }
-    Panel(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).testTag("recap-rec")) {
+    Panel(Modifier.fillMaxWidth().spot("rec:" + rec.id).clip(RoundedCornerShape(24.dp)).clickable(onClick = onClick).testTag("recap-rec")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 "$time · $length" + if (names.isNotEmpty()) " · with " + names.joinToString(", ") else "",
@@ -464,7 +464,7 @@ private fun PointRow(text: String, from: String?, onClick: () -> Unit) {
 private fun HeardRow(h: DayRecap.Heard, onOpen: () -> Unit, onMoment: (com.emilioeh.voicenotes.listen.Moment) -> Unit) {
     val r = h.read
     val pct = if (r.sentences > 0) ((r.position + 1) * 100 / r.sentences).coerceIn(0, 100) else 0
-    Panel(Modifier.fillMaxWidth().testTag("recap-heard")) {
+    Panel(Modifier.fillMaxWidth().spot("read:" + r.id).testTag("recap-heard")) {
         Column(Modifier.padding(vertical = 8.dp)) {
             Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(

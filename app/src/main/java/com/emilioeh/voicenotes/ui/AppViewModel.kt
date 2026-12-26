@@ -509,6 +509,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         _snack.emit("Your note is saved with this passage")
                     } else {
                         // Replace the recorder screen with the new recording.
+                        justStopped = finished
                         _stack.value = _stack.value.filterNot { it is Screen.Recorder } + Screen.Detail(finished)
                     }
                 } else if (s.error != null && !s.active) {
@@ -541,6 +542,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun navigate(s: Screen) {
         com.emilioeh.voicenotes.diag.CrashReporter.crumb("opened $s")
         _stack.value = _stack.value + s
+    }
+
+    /** What each page showed last (see [produceKept]). */
+    internal val kept = HashMap<String, Any?>()
+
+    /** The recording that was just stopped: its shape is where the Record button's circle flies to. */
+    internal var justStopped: String? = null
+
+    /** Goes back, but only from the page [here] says; one that's already closing leaves the next alone. */
+    fun leave(here: (Screen) -> Boolean) {
+        if (here(_stack.value.last())) back()
     }
 
     fun back(): Boolean {

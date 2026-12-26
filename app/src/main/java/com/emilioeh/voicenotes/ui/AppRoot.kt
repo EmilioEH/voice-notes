@@ -13,16 +13,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-fun AppRoot(vm: AppViewModel, actions: AppActions) {
+fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
     val stack by vm.stack.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
@@ -48,7 +51,15 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
                 .fillMaxSize()
                 .background(look.canvas),
         ) {
-        GlowBackdrop(look.orbs, energy = { 0f })
+        // Only the dark look has orbs: without them there's no clock to run, and the screen can rest.
+        val drift = if (look.orbs.isNotEmpty()) rememberDrift() else remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        if (look.orbs.isNotEmpty()) androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) { drawOrbs(look.orbs, drift.value, 0f, size) }
+        val spots = remember { Spots() }
+        val flight = remember { Flight() }
+        val moves = remember { Pages(spots) }
+        val still = animationsOff()
+        val job by vm.core.jobs.current.collectAsStateWithLifecycle()
+        val recorder by com.emilioeh.voicenotes.work.RecordingService.state.collectAsStateWithLifecycle()
         val settings by vm.core.settings.values.collectAsStateWithLifecycle()
         val top = stack.last()
         // Each page keeps its place (how far it was scrolled, the day it was on) while something is
@@ -61,27 +72,63 @@ fun AppRoot(vm: AppViewModel, actions: AppActions) {
             (kept - open.toSet()).forEach { pages.removeState(it) }
             kept.clear(); kept.addAll(open)
         }
+        moves.follow(stack, still)
+        // A recording was just stopped and its page opens: the button's circle flies to its shape there.
+        if (top is Screen.Detail && vm.justStopped == top.id) {
+            val stop = spots.rect("stop")
+            val from = stop ?: spots.rect("record")
+            if (from != null && !still) {
+                flight.from = from
+                flight.start = if (stop != null) MaterialTheme.colorScheme.secondaryContainer else homeInk.record
+                flight.mark = if (stop != null) MaterialTheme.colorScheme.onSecondaryContainer else homeInk.onRecord
+                flight.landed = null
+                flight.id = top.id
+            }
+            vm.justStopped = null
+        }
+        CompositionLocalProvider(
+            LocalDrift provides drift, LocalSpots provides spots, LocalFlight provides flight,
+            LocalWorkingOn provides (job?.job?.recordingId ?: recorder.finishingId),
+        ) {
         // The first thing a new app asks. A recording started from outside still shows its own page.
         if (!settings.folderAsked && top != Screen.Recorder) WelcomeScreen(vm, actions, host)
-        else if (top.hasBar) {
-            HomeFrame(vm, stack, actions, host) {
-                pages.SaveableStateProvider(open.last()) { HomePages(vm, top, actions) }
+        else {
+            moves.ended // read, so a page whose move is over is let go
+            val now = moves.all
+            // Pages with the bar share one frame, which stays put; the others cover it.
+            val inFrame = now.filter { it.screen.hasBar }
+            if (inFrame.isNotEmpty()) HomeFrame(vm, stack.filter { it.hasBar }.ifEmpty { listOf(Screen.Home) }, actions, if (top.hasBar) host else ({})) {
+                inFrame.forEach { p ->
+                    key(p.key) { PageBox(p, moves) { pages.SaveableStateProvider(p.key) { HomePages(vm, p.screen, actions) } } }
+                }
             }
-        } else when (top) {
-            Screen.Storage -> StorageScreen(vm, host, actions)
-            Screen.Recorder -> RecorderScreen(vm, host)
-            is Screen.Detail -> DetailScreen(vm, top.id, host, top.jump)
-            is Screen.Models -> ModelsScreen(vm, top.tab, host)
-            is Screen.HfBrowser -> HfBrowserScreen(vm, top.kind, host)
-            Screen.Runs -> RunsScreen(vm, host)
-            is Screen.Reading -> ReadingScreen(vm, top.id, host, top.jump)
-            is Screen.Focus -> FocusScreen(vm, top.id, host)
-            Screen.SearchTest -> SearchTestScreen(vm, host)
-            else -> Unit
+            now.filter { !it.screen.hasBar }.forEach { p ->
+                key(p.key) { PageBox(p, moves) { CoverPage(vm, p.screen, if (p.leaving) ({}) else host, actions) } }
+            }
         }
+        FlightLayer(flight, spots, homeInk.record, LocalDensity.current.density)
+        }
+        opening?.let { OpeningLayer(it) }
         }
         val report by vm.crashReport.collectAsStateWithLifecycle()
         report?.let { CrashReportDialog(it, onClose = { vm.dismissCrashReport() }) }
+    }
+}
+
+/** The pages that take the whole screen. */
+@Composable
+private fun CoverPage(vm: AppViewModel, screen: Screen, host: @Composable () -> Unit, actions: AppActions) {
+    when (screen) {
+        Screen.Storage -> StorageScreen(vm, host, actions)
+        Screen.Recorder -> RecorderScreen(vm, host)
+        is Screen.Detail -> DetailScreen(vm, screen.id, host, screen.jump)
+        is Screen.Models -> ModelsScreen(vm, screen.tab, host)
+        is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
+        Screen.Runs -> RunsScreen(vm, host)
+        is Screen.Reading -> ReadingScreen(vm, screen.id, host, screen.jump)
+        is Screen.Focus -> FocusScreen(vm, screen.id, host)
+        Screen.SearchTest -> SearchTestScreen(vm, host)
+        else -> Unit
     }
 }
 

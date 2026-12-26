@@ -137,7 +137,7 @@ fun DetailScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, jum
     val rec = recordings.firstOrNull { it.id == id }
 
     if (rec == null) {
-        LaunchedEffect(Unit) { vm.back() }
+        LaunchedEffect(Unit) { vm.leave { it is Screen.Detail && it.id == id } }
         return
     }
 
@@ -412,11 +412,7 @@ private fun CopyShareSheet(vm: AppViewModel, rec: Recording, transcript: List<Se
 @Composable
 private fun NoteHeader(rec: Recording, people: List<Person>, onRename: () -> Unit, onPerson: (Int) -> Unit, onSeek: (Long) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        NoteGlyph(
-            NoteKind.of(people.size, imported = rec.source != "recorded"),
-            speakerColor(people.firstOrNull()?.speaker ?: 0),
-            56.dp,
-        )
+        RecordingShape(rec.id, people.map { it.speaker }, 56.dp, lands = true)
         Text(
             rec.title,
             style = MaterialTheme.typography.headlineMedium,
