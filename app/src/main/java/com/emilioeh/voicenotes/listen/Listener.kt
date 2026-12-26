@@ -150,8 +150,9 @@ class Listener(
     @Volatile private var making = -1
     /** The summary model is marking sentences now. */
     @Volatile private var marking = false
-    /** Seconds of speech the voice makes in a second on this phone, measured as it goes. */
+    /** Seconds of speech the voice makes in a second on this phone, measured as it goes: whole sentences, and bit by bit. */
     @Volatile private var pace = 0f
+    @Volatile private var bitPace = 0f
     /** When the listener asked for sound (a press of play, a skip), until it's heard; for the log. */
     @Volatile private var asked: Asked? = null
     private class Asked(val what: String, val at: Long)
@@ -612,9 +613,12 @@ class Listener(
         return n.coerceAtLeast(0) / sampleRate.toFloat()
     }
 
+    /** Seconds of sound ready before the script step may take part of the phone's power, or be waited for. Tests change it. */
+    @Volatile internal var cushionSec = 12f
+
     /** Enough sound is ready for the script step to use the phone too without the reading running dry. */
     private fun comfortable(): Boolean {
-        if (aheadSec() >= CUSHION_SEC) return true
+        if (aheadSec() >= cushionSec) return true
         val cur = cursor
         return (cur until minOf(pairs.size, cur + AHEAD)).all { made[it]?.complete == true }
     }
@@ -627,7 +631,7 @@ class Listener(
 
     private suspend fun kotlinx.coroutines.CoroutineScope.makeLoop() {
         while (voiceHandle == 0L && isActive) delay(20)
-        if (pace <= 0f) pace = prefs.getFloat(PREF_PACE, 1f)
+        if (pace <= 0f) { pace = prefs.getFloat(PREF_PACE, 1f); bitPace = prefs.getFloat(PREF_BIT_PACE, 0.7f) }
         val dir = File(cacheRoot, _state.value.readId ?: "x").apply { mkdirs() }
         while (isActive) {
             // Making the piece's voice ahead waits while a question is answered or its answer spoken,
@@ -649,10 +653,14 @@ class Listener(
             val voice = if (line.tone != VoiceScript.Tone.NEUTRAL) VoiceScript.kokoroVoice(s.voice, line.tone, s.voices) else s.voice
             val text = VoiceScript.spoken(line)
             val sound = Recording(i, e)
+            // Someone waits for it, or will before it's done: hand it over bit by bit. With time to spare
+            // it's made in one go, which is less work and sounds the most even.
+            val takes = ListenState.splitWords(pairs[i].first).size * s.secPerWord / pace.coerceAtLeast(0.1f)
+            val soon = i == cur || aheadSec() < takes * 1.3f
             making = i
             val done = if (!wanted(i)) null else TtsNative.nativeGenerate(
                 voiceHandle, text.toByteArray(Charsets.UTF_8), voice, "", VoiceScript.speed(line, s.speed), 1234, 0,
-                FIRST_WINDOW, WINDOW, sound,
+                if (soon) FIRST_WINDOW else WHOLE, if (soon) WINDOW else WHOLE, sound,
             )
             making = -1
             if (!isActive) { sound.drop(); break }
@@ -674,8 +682,8 @@ class Listener(
             if (spokenWords >= 8) _state.update { it.copy(measuredSecPerWord = (spokenSec / spokenWords).toFloat()) }
             if (m.speech > sampleRate) {
                 val now = m.speech * 1000f / sampleRate / took.coerceAtLeast(1)
-                pace = pace * 0.6f + now * 0.4f
-                prefs.edit().putFloat(PREF_PACE, pace).apply()
+                if (soon) bitPace = bitPace * 0.6f + now * 0.4f else pace = pace * 0.6f + now * 0.4f
+                prefs.edit().putFloat(PREF_PACE, pace).putFloat(PREF_BIT_PACE, bitPace).apply()
             }
             if (i < cur + 3) note("sentence $i: ${m.speech * 1000L / sampleRate} ms of speech in $took ms, the first of it after ${sound.firstAfter} ms${if (lines.containsKey(i)) " (scripted)" else ""}")
         }
@@ -853,7 +861,7 @@ class Listener(
         /** Enough of [m] is there from [at] on to play it to its end while the rest is made. */
         private fun enough(m: Made, at: Int): Boolean {
             if (m.complete) return true
-            val speed = pace.coerceAtLeast(0.1f) / 1.2f // a little slower than measured, to be safe
+            val speed = bitPace.coerceAtLeast(0.1f) / 1.2f // a little slower than measured, to be safe
             val rate = sampleRate.toFloat()
             val left = (m.speech - at) / rate
             val have = (m.ready - at) / rate
@@ -977,16 +985,17 @@ class Listener(
         /** Sentences made ahead of the listener. */
         private const val AHEAD = 24
         private const val REST_AFTER_MS = 60_000L
-        /** Seconds of sound ready before the script step may take part of the phone's power, or be waited for. */
-        private const val CUSHION_SEC = 12f
         /** Kokoro hands over its sound in windows this long, in frames of 25 ms; the first is short to start soon. */
         private const val FIRST_WINDOW = 40
         private const val WINDOW = 80
+        /** Longer than any sentence. */
+        private const val WHOLE = 100_000
         /** How far the script step runs ahead of the listener. */
         private const val SCRIPT_AHEAD = 60
         private const val PREF_VOICE = "listen_voice"
         private const val PREF_SPEED = "listen_speed"
         private const val PREF_PACE = "listen_pace"
+        private const val PREF_BIT_PACE = "listen_bit_pace"
     }
 }
 

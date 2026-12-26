@@ -25,7 +25,7 @@
 namespace {
 
 // Frames of 25 ms worked out on both sides of a window and thrown away, so its edges sound right.
-constexpr int KOKORO_CONTEXT = 40;
+constexpr int KOKORO_CONTEXT = 20;
 
 struct TtsHandle {
     common_params                 params;
@@ -424,6 +424,7 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
         windows.next     = window;
         windows.context  = KOKORO_CONTEXT;
         windows.on_audio = on_window;
+        windows.stop     = [](void * o) { return static_cast<AudioOut *>(o)->h->abort.load(); };
         windows.user     = &out_to;
     }
     WindowsGuard windows_guard(in_windows ? &windows : nullptr);

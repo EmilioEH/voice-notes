@@ -2,7 +2,6 @@
     // What is said and how (durations, melody, loudness) is settled above for the whole sentence, so it sounds like one take.
     std::vector<float> har;
     mtmd_graph_kokoro::har_source(model, f0, params->gen_state->rng, har);
-    vox_kokoro_windows * win = vox_kokoro;
     const int n_in   = (int) (asr.size() / n_frames);           // values per frame
     const int n_rows = (mtmd_graph_kokoro::n_har_of(n_frames) - 1) / n_frames; // harmonic rows per frame
     const int n_harm = (int) (har.size() / mtmd_graph_kokoro::n_har_of(n_frames));

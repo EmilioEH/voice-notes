@@ -12,6 +12,8 @@ struct vox_kokoro_windows {
     int context = 0; // frames worked out on both sides of a window and thrown away
     // n new samples of about total for this stretch of text; false stops the sentence
     bool (*on_audio)(void * user, const float * samples, size_t n, size_t total) = nullptr;
+    // asked between the steps of the work, from the thread that makes the sound; true stops it at once
+    bool (*stop)(void * user) = nullptr;
     void * user = nullptr;
 };
 

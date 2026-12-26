@@ -206,6 +206,8 @@ class ListenTest {
         E2e.installModel(kokoro())
         E2e.installModel(ModelCatalog.builtIn.first { it.id == "qwen35-2b" })
         app.models.rescan()
+        // The test phone makes sound slower than it plays, so it never gets the head start the script step waits for.
+        app.listener.cushionSec = 0f
         val text = "The results surprised everyone. Sales grew by 40% in 2025, the best year so far! " +
             "But the team was worried. Costs rose too, and nobody knew why. " +
             "Then Maria found the answer. It was a billing mistake from March."
@@ -226,6 +228,7 @@ class ListenTest {
             app.listener.state.value.let { it.sentence > 0 || it.word > 0 }
         }
         snap("21-focus-script")
+        app.listener.cushionSec = 12f
     }
 
     /** The + menu: Paste text makes a reading page that plays. */
