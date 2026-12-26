@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        chip: [ubuntu-24.04-arm, ubuntu-latest]
-        patches: [old, new]
+        chip: [ubuntu-24.04-arm]
+        patches: [old]
     runs-on: ${{ matrix.chip }}
     timeout-minutes: 25
     env:
@@ -54,4 +54,6 @@ jobs:
       - name: Measure
         run: |
           X=$(find build -name kokoro_say -type f | head -1)
-          for t in 4 1; do $X m.gguf mm.gguf $S/lines.txt af_heart $t out_ 0 0 0 40 80 40 2>err.log || { tail -40 err.log; exit 1; }; done
+          $X m.gguf mm.gguf $S/lines.txt af_heart 4 out_ 0 0 0 40 80 20 40 160 20 40 320 20 2>err.log || { tail -40 err.log; exit 1; }
+          python3 -m pip -q install numpy --break-system-packages || true
+          python3 $S/quiet.py out_0_0_0_*.f32
