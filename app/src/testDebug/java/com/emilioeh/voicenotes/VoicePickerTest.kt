@@ -50,7 +50,7 @@ class VoicePickerTest : HomeStage() {
         app.getSharedPreferences("listen", Context.MODE_PRIVATE).edit().putStringSet("listen_favorites", setOf(teddy.id)).commit()
         run({ ready(it, voice) }) {
             vm.navigate(Screen.Focus("tide"))
-            until("the voice") { has("voice-chip") }
+            until("the piece") { has("voice-chip") && vm.core.listener.state.value.let { it.readId == "tide" && it.sentences.isNotEmpty() } }
             quiet()
             tag("voice-chip").performClick()
             until("the list") { has("voice-list") && has("voice-Teddy") }
