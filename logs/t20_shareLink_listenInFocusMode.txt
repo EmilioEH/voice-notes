@@ -1,0 +1,34 @@
+
+com.emilioeh.voicenotes.e2e.ListenTest:s_glBindAttribLocation: bind attrib 0 name position
+s_glBindAttribLocation: bind attrib 1 name color
+s_glBindAttribLocation: bind attrib 2 name localCoord
+
+Error in t20_shareLink_listenInFocusMode(com.emilioeh.voicenotes.e2e.ListenTest):
+java.lang.AssertionError: The shared page didn't open. The site answers Success(200), asked if true, saved 0
+	at com.emilioeh.voicenotes.e2e.ListenTest.t20_shareLink_listenInFocusMode(ListenTest.kt:152)
+	... 54 trimmed
+Caused by: androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 90000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:504)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:339)
+	at com.emilioeh.voicenotes.e2e.ListenTest.waitTag(ListenTest.kt:95)
+	at com.emilioeh.voicenotes.e2e.ListenTest.t20_shareLink_listenInFocusMode(ListenTest.kt:149)
+	... 55 more
+
+
+Time: 95.218
+There was 1 failure:
+1) t20_shareLink_listenInFocusMode(com.emilioeh.voicenotes.e2e.ListenTest)
+java.lang.AssertionError: The shared page didn't open. The site answers Success(200), asked if true, saved 0
+	at com.emilioeh.voicenotes.e2e.ListenTest.t20_shareLink_listenInFocusMode(ListenTest.kt:152)
+	... 54 trimmed
+Caused by: androidx.compose.ui.test.ComposeTimeoutException: Condition still not satisfied after 90000 ms
+	at androidx.compose.ui.test.AndroidComposeUiTestEnvironment$AndroidComposeUiTestImpl.waitUntil(ComposeUiTest.android.kt:504)
+	at androidx.compose.ui.test.junit4.AndroidComposeTestRule.waitUntil(AndroidComposeTestRule.android.kt:339)
+	at com.emilioeh.voicenotes.e2e.ListenTest.waitTag(ListenTest.kt:95)
+	at com.emilioeh.voicenotes.e2e.ListenTest.t20_shareLink_listenInFocusMode(ListenTest.kt:149)
+	... 55 more
+
+FAILURES!!!
+Tests run: 1,  Failures: 1
+
+
