@@ -104,6 +104,16 @@ class ListenTest {
         try { compose.waitUntil(timeoutMs) { seen(text) } } catch (t: Throwable) { snap("zz-no-text"); throw t }
     }
 
+    /** Opens a piece from the library: on Today a new one can sit under the bar, and the tap would land there. */
+    private fun openFromLibrary(title: String) {
+        waitTag("tab-library")
+        compose.onNodeWithTag("tab-library").performClick()
+        waitTag("new-folder")
+        waitText(title)
+        compose.waitForIdle()
+        compose.onNodeWithText(title).performClick()
+    }
+
     /** What the reading threads are doing, and the end of the engine log, for when something hangs. */
     private fun diagnose() {
         Thread.getAllStackTraces().filterKeys { it.name.startsWith("listen") || it.name == "main" }.forEach { (t, st) ->
@@ -162,7 +172,8 @@ class ListenTest {
         snap("20-a-player-opened")
         compose.waitForIdle()
         // Kokoro on the 2-core emulator is several times slower than real time: give it room.
-        waitFor(180_000, "the voice to load") { app.listener.state.value.voices.isNotEmpty() || app.listener.state.value.error != null }
+        // The voice loads while the text is prepared, so either can be ready first.
+        waitFor(180_000, "the voice to load") { app.listener.state.value.let { it.voices.isNotEmpty() && it.sentences.isNotEmpty() || it.error != null } }
         app.listener.state.value.error?.let { throw AssertionError("Listener error: $it") }
         val s0 = app.listener.state.value
         log("voices: ${s0.voices.size}, voice ${s0.voice}, ${s0.sentences.size} sentences; first: ${s0.sentences.take(3)}")
@@ -277,8 +288,7 @@ class ListenTest {
         )
         app.reads.save(read)
         scenario = ActivityScenario.launch(E2e.openIntent(null))
-        waitText(read.title)
-        compose.onNodeWithText(read.title).performClick()
+        openFromLibrary(read.title)
         waitTag("outline")
         waitFor(240_000, "the first words") {
             val s = app.listener.state.value
@@ -614,9 +624,9 @@ class ListenTest {
         if (pages.none { it > 1 }) problems += "PDF: no page numbers kept"
 
         scenario = ActivityScenario.launch(E2e.openIntent(null))
-        waitText(p.title)
+        waitTag("tab-library")
         snap("23-a-home-files")
-        compose.onNodeWithText(p.title).performClick()
+        openFromLibrary(p.title)
         waitTag("outline")
         app.listener.pause()
         snap("23-b-pdf-player")
@@ -647,8 +657,7 @@ class ListenTest {
         )
         app.reads.save(read)
         scenario = ActivityScenario.launch(E2e.openIntent(null))
-        waitText(read.title)
-        compose.onNodeWithText(read.title).performClick()
+        openFromLibrary(read.title)
         compose.waitForIdle()
         waitTag("mark")
         E2e.waitFor(240_000, "the first words") {
