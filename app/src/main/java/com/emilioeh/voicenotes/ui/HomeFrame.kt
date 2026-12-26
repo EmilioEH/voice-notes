@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.work.RecordingService
+import kotlin.math.round
 
 /** The pages on the bar (or the rail, unfolded). */
 enum class Tab(val label: String, val icon: Int, val tag: String) {
@@ -187,7 +188,12 @@ private fun Dock(vm: AppViewModel, tab: Tab, modifier: Modifier) {
     Row(
         modifier.testTag("bar").height(70.dp).clip(RoundedCornerShape(35.dp)).background(ink.dock).padding(7.dp).drawBehind {
             val w = size.width / Tab.entries.size
-            drawRoundRect(ink.selected, Offset(at.value * w, 0f), Size(w, size.height), CornerRadius(28.dp.toPx()))
+            // At rest it's exactly the button, which is laid out on whole pixels.
+            val rest = at.value == tab.ordinal.toFloat()
+            drawRoundRect(
+                ink.selected, Offset((at.value * w).let { if (rest) round(it) else it }, 0f),
+                Size(if (rest) round(w) else w, size.height), CornerRadius(28.dp.toPx()),
+            )
         },
     ) {
         Tab.entries.forEach { t ->

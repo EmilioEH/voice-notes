@@ -159,7 +159,7 @@ class MotionTest : HomeStage() {
             val before = vm.stack.value
             val what = r.nextInt(12)
             if (what < 3) vm.back()
-            else if (what == 3 && has("add")) { tap("add"); compose.mainClock.advanceTimeBy(r.nextLong(1, 300)); tap("add") }
+            else if (what == 3 && has("add")) { tap("add"); compose.mainClock.advanceTimeBy(r.nextLong(1, 300)); if (has("add")) tap("add") }
             else {
                 val there = safe.flatMap { t -> compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.center } }
                 if (there.isEmpty()) { vm.back(); compose.mainClock.advanceTimeBy(r.nextLong(1, 220), ignoreFrameDuration = true); return@repeat }

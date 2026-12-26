@@ -51,7 +51,8 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
                 .fillMaxSize()
                 .background(look.canvas),
         ) {
-        val drift = rememberDrift()
+        // Only the dark look has orbs: without them there's no clock to run, and the screen can rest.
+        val drift = if (look.orbs.isNotEmpty()) rememberDrift() else remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
         if (look.orbs.isNotEmpty()) androidx.compose.foundation.Canvas(androidx.compose.ui.Modifier.fillMaxSize()) { drawOrbs(look.orbs, drift.value, 0f, size) }
         val spots = remember { Spots() }
         val flight = remember { Flight() }
