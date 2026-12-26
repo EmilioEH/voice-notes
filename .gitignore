@@ -11,3 +11,5 @@ app/libs/
 __pycache__/
 *.pem
 *.p12
+app/src/main/rust/phonon/target/
+app/src/main/jniLibs/
