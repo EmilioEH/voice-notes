@@ -483,6 +483,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(_importing, _fetching, _notraBusy) { a, b, c -> a || b || c }
+                .collect { com.emilioeh.voicenotes.diag.CrashReporter.working("bringing something in", it) }
+        }
         viewModelScope.launch { core.jobs.messages.collect { _snack.emit(it) } }
         viewModelScope.launch { core.notraConnected.collect { importFromNotra(pluggedIn = true) } }
         viewModelScope.launch {
@@ -528,6 +532,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The test search screen's last search (see [SearchMemory]). */
     var searchMemory = SearchMemory()
+
+    override fun onCleared() {
+        com.emilioeh.voicenotes.diag.CrashReporter.working("bringing something in", false)
+        super.onCleared()
+    }
 
     fun navigate(s: Screen) {
         com.emilioeh.voicenotes.diag.CrashReporter.crumb("opened $s")

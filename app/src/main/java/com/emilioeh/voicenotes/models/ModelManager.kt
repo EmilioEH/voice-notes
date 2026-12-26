@@ -347,6 +347,8 @@ class ModelManager(private val context: Context, private val settings: Settings)
         if (direct[m.id]?.isActive == true) return
         _downloads.value = _downloads.value + (m.id to DownloadProgress(0, m.sizeBytes, note = "Connecting to Hugging Face…"))
         val job = scope.launch {
+            val what = "downloading ${m.name}"
+            com.emilioeh.voicenotes.diag.CrashReporter.working(what, true)
             try {
                 for (name in m.allFiles) {
                     if (target(m, name).exists()) continue
@@ -360,6 +362,7 @@ class ModelManager(private val context: Context, private val settings: Settings)
                     _downloads.value = _downloads.value + (m.id to DownloadProgress(0, 0, failed = directFailureText(e)))
                 }
             } finally {
+                com.emilioeh.voicenotes.diag.CrashReporter.working(what, false)
                 direct.remove(m.id)
                 refreshInstalled()
             }

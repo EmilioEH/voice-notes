@@ -25,6 +25,8 @@ class IndexJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         stopped = false
+        CrashReporter.now { copy(charging = true) }
+        CrashReporter.crumb("work while charging: started")
         val app = application as VoiceNotesApp
         job = scope.launch {
             var left = 0
@@ -44,6 +46,8 @@ class IndexJobService : JobService() {
             } catch (t: Throwable) {
                 CrashReporter.crumb("index job: $t")
             } finally {
+                CrashReporter.now { copy(charging = false) }
+                CrashReporter.crumb("work while charging: ended" + if (stopped) ", stopped by Android" else "")
                 if (!stopped) jobFinished(params, left > 0 || RecordingService.recording)
             }
         }

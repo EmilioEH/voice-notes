@@ -62,7 +62,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          script: bash .github/e2e/beside.sh
+          script: bash -c "bash .github/e2e/closes.sh; a=$?; bash .github/e2e/beside.sh; b=$?; exit $((a+b))"
       - name: Publish pictures to results/${{ github.ref_name }}
         if: always()
         run: |

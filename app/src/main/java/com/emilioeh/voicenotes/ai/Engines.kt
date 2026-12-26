@@ -1,5 +1,6 @@
 package com.emilioeh.voicenotes.ai
 
+import com.emilioeh.voicenotes.diag.CrashReporter
 import com.emilioeh.voicenotes.data.Segment
 
 /** Keeps one Whisper model loaded and runs transcriptions with it. */
@@ -124,8 +125,11 @@ class LlamaEngine(private val name: String) {
             holdsGate = true
         }
         synchronized(this) {
+            // Noted before it loads: loading is when memory runs short.
+            CrashReporter.now { copy(model = path.substringAfterLast('/')) }
             val h = LlamaNative.nativeLoad(path, contextSize, threads)
             if (h == 0L) {
+                CrashReporter.now { copy(model = null) }
                 holdsGate = false
                 BigModel.release(name)
                 error("The language model could not be loaded. It may be damaged, too large for the phone's memory, or a format this app doesn't support yet.")
@@ -194,7 +198,10 @@ class LlamaEngine(private val name: String) {
     }
 
     private fun freeModel() {
-        if (handle != 0L) LlamaNative.nativeFree(handle)
+        if (handle != 0L) {
+            LlamaNative.nativeFree(handle)
+            CrashReporter.now { copy(model = null) }
+        }
         handle = 0L
         loadedKey = null
     }
