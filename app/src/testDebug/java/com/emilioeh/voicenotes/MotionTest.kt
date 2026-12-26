@@ -188,6 +188,14 @@ class MotionTest : HomeStage() {
         val safe = listOf("tab-today", "tab-library", "tab-links", "tab-today", "todos", "recap-card", "hero-link", "rec-row", "folder-Garden", "folder-Seeds", "search", "work")
         var moved = 0
         val did = ArrayList<String>()
+        fun stuck(n: Int, t: Throwable): Nothing {
+            val windows = android.view.inspector.WindowInspector.getGlobalWindowViews().map { v ->
+                fun find(x: android.view.View): List<String> = (if (x is androidx.compose.ui.platform.ViewRootForTest) listOf("${x.javaClass.simpleName} waits=${x.hasPendingMeasureOrLayout} asked=${x.isLayoutRequested} ${x.width}x${x.height}") else emptyList()) +
+                    ((x as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { find(g.getChildAt(it)) } } ?: emptyList())
+                "${v.javaClass.simpleName} ${find(v)}"
+            }
+            throw AssertionError("tap $n, after ${did.takeLast(16)}, windows $windows", t)
+        }
         repeat(tries) { n ->
             val before = vm.stack.value
             var tapped = ""
@@ -195,12 +203,12 @@ class MotionTest : HomeStage() {
             if (what < 3) vm.back()
             else if (what == 3 && has("add")) { tap("add"); compose.mainClock.advanceTimeBy(r.nextLong(1, 300)); if (has("add")) tap("add") }
             else {
-                val there = safe.flatMap { t -> compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().map { t to it.boundsInRoot.center } }
+                val there = try { safe.flatMap { t -> compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().map { t to it.boundsInRoot.center } } } catch (t: Throwable) { stuck(n, t) }
                 if (there.isEmpty()) { vm.back(); compose.mainClock.advanceTimeBy(r.nextLong(1, 220), ignoreFrameDuration = true); return@repeat }
                 val (name, at) = there[r.nextInt(there.size)]
                 tapped = name
                 did += "tap $name"
-                try { compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(at.x.coerceIn(1f, width - 2f), at.y.coerceIn(1f, height - 2f))) } } catch (t: Throwable) { throw AssertionError("tap $n, after ${did.takeLast(14)}", t) }
+                try { compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(at.x.coerceIn(1f, width - 2f), at.y.coerceIn(1f, height - 2f))) } } catch (t: Throwable) { stuck(n, t) }
             }
             compose.mainClock.advanceTimeBy(r.nextLong(1, if (n % 10 == 9) 900 else 220), ignoreFrameDuration = true)
             if (n % 7 == 0) Thread.sleep(5)
@@ -219,6 +227,7 @@ class MotionTest : HomeStage() {
         val a = BitmapFactory.decodeFile(frame("taps$seed", 0, false).path)
         compose.mainClock.advanceTimeBy(700)
         val b = BitmapFactory.decodeFile(frame("taps$seed", 1, false).path)
+        if (differ(a, b) > 0) strip("motion-taps$seed-moving", listOf(0 to File("$FRAMES/taps$seed-0.png"), 700 to File("$FRAMES/taps$seed-1.png")), a.width)
         assertEquals("something is still moving", 0, differ(a, b))
         rests("Today after ${did.takeLast(25)}")
     }
