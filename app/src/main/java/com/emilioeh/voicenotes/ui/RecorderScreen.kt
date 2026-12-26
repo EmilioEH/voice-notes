@@ -658,7 +658,7 @@ private fun HoldToStop(size: Dp, enabled: Boolean, onShortTap: () -> Unit, onSto
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(size).background(bg, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(size).spot("stop").background(bg, CircleShape), contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_stop), null, tint = ink, modifier = Modifier.size(size * 0.4f))
         }
         Canvas(Modifier.size(size + 10.dp)) {

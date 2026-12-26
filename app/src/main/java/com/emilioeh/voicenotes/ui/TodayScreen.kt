@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -96,23 +95,25 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
     val listening by core.listener.state.collectAsStateWithLifecycle()
     val today = rememberToday(version)
     val menus = rememberItemMenus(vm)
+    val spots = LocalSpots.current
+    val openRecap: (LocalDate) -> Unit = { spots.tap("recap"); vm.navigate(Screen.Recap(it.toEpochDay())) }
 
-    val news by produceState<Pair<Connections.Shown, Boolean>?>(null, found, close, choices, recordings, reads, folders) {
-        value = withContext(Dispatchers.Default) { core.connections.news() }
+    val news by produceKept<Pair<Connections.Shown, Boolean>?>(vm, "today:news", null, found, close, choices, recordings, reads, folders) {
+        withContext(Dispatchers.Default) { core.connections.news() }
     }
     val openId = listening.readId
-    val piece by produceState<Pair<Read, Int>?>(null, reads, openId) {
-        value = withContext(Dispatchers.Default) { Today.keepListening(reads, openId)?.let { it to Today.minutesLeft(it) } }
+    val piece by produceKept<Pair<Read, Int>?>(vm, "today:piece", null, reads, openId) {
+        withContext(Dispatchers.Default) { Today.keepListening(reads, openId)?.let { it to Today.minutesLeft(it) } }
     }
-    val todos by produceState<List<Today.OpenTodo>?>(null, recordings, version) {
-        value = withContext(Dispatchers.Default) { Today.openTodos(store) }
+    val todos by produceKept<List<Today.OpenTodo>?>(vm, "today:todos", null, recordings, version) {
+        withContext(Dispatchers.Default) { Today.openTodos(store) }
     }
-    val recent by produceState<List<Entry>>(emptyList(), recordings, version, reads, folders) {
-        value = withContext(Dispatchers.Default) { Library.entries(store, recordings, reads, folders, null, ListQuery()).take(4) }
+    val recent by produceKept<List<Entry>>(vm, "today:recent", emptyList(), recordings, version, reads, folders) {
+        withContext(Dispatchers.Default) { Library.entries(store, recordings, reads, folders, null, ListQuery()).take(4) }
     }
     var chosen by rememberSaveable(today.toEpochDay()) { mutableStateOf<Long?>(null) }
-    val glance by produceState<RecapGlance?>(null, recordings, version, reads, recapVersion, chosen, today) {
-        value = withContext(Dispatchers.Default) {
+    val glance by produceKept<RecapGlance?>(vm, "today:glance", null, recordings, version, reads, recapVersion, chosen, today) {
+        withContext(Dispatchers.Default) {
             val days = DayRecap.days(recordings, reads, today)
             val date = chosen?.let { LocalDate.ofEpochDay(it) } ?: Today.recapDay(days, today, core.recaps.get(today) != null)
             val day = DayRecap.load(store, reads, date, today)
@@ -154,10 +155,10 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
         if (!hasWhisper || !hasLlm) item(key = "setup") { SetupTile(!hasWhisper, !hasLlm) { vm.navigate(Screen.Models(it)) } }
         if (!nothingYet) {
             if (n != null) {
-                item(key = "hero") { LinkTile(n.first, closeCall = n.second, tall = frame.two) { vm.openLink(n.first.link) } }
-                if (frame.two && g != null) item(key = "recap") { RecapCard(g, lines = 4, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
+                item(key = "hero") { LinkTile(n.first, closeCall = n.second, tall = frame.two) { spots.tap("hero"); vm.openLink(n.first.link) } }
+                if (frame.two && g != null) item(key = "recap") { RecapCard(g, lines = 4, onDay) { openRecap(g.date) } }
             } else if (g != null) {
-                item(key = "hero") { RecapTile(g, tall = frame.two, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
+                item(key = "hero") { RecapTile(g, tall = frame.two, onDay) { openRecap(g.date) } }
             }
         }
     }
@@ -170,7 +171,7 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
                     { TodoTile(vm, todos, it) },
                 )
             }
-            if (!frame.two && n != null && g != null) item(key = "recap") { RecapCard(g, lines = 2, onDay) { vm.navigate(Screen.Recap(g.date.toEpochDay())) } }
+            if (!frame.two && n != null && g != null) item(key = "recap") { RecapCard(g, lines = 2, onDay) { openRecap(g.date) } }
             item(key = "recent-head") { HomeHead("Recent", action = "See all", actionTag = "see-all") { vm.showTab(Tab.LIBRARY) } }
             latest.forEach { e -> item(key = e.key) { EntryRow(vm, e, menus, day = dayLabel(e.createdAt, today).takeIf { it != "Today" }) } }
         }
@@ -232,9 +233,10 @@ private fun workNow(vm: AppViewModel): Work? {
 
 @Composable
 private fun WorkStrip(w: Work) {
+    val spots = LocalSpots.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(homeInk.soft)
-            .then(if (w.onClick != null) Modifier.clickable(onClick = w.onClick) else Modifier)
+        Modifier.fillMaxWidth().spot("work").clip(RoundedCornerShape(20.dp)).background(homeInk.soft)
+            .then(if (w.onClick != null) Modifier.clickable { spots.tap("work"); w.onClick.invoke() } else Modifier)
             .heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp).testTag("work"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -270,7 +272,7 @@ private fun about(before: String, title: String?, after: String = ""): Annotated
 private fun LinkTile(s: Connections.Shown, closeCall: Boolean, tall: Boolean, onClick: () -> Unit) {
     val ink = homeInk
     Box(
-        Modifier.fillMaxWidth().clip(TileShape).background(ink.hero).clickable(role = Role.Button, onClick = onClick).testTag("hero-link"),
+        Modifier.fillMaxWidth().spot("hero").clip(TileShape).background(ink.hero).clickable(role = Role.Button, onClick = onClick).testTag("hero-link"),
     ) {
         if (tall) JoinedArtWide(Modifier.fillMaxWidth().height(208.dp)) else JoinedArt(Modifier.matchParentSize())
         Column(
@@ -307,7 +309,7 @@ private fun Source(title: String, dot: Color) {
 @Composable
 private fun RecapTile(g: RecapGlance, tall: Boolean, onDay: (LocalDate) -> Unit, onOpen: () -> Unit) {
     val ink = homeInk
-    Box(Modifier.fillMaxWidth().clip(TileShape).background(ink.hero).testTag("hero-recap")) {
+    Box(Modifier.fillMaxWidth().spot("recap").clip(TileShape).background(ink.hero).testTag("hero-recap")) {
         if (!tall) QuietArt(Modifier.matchParentSize())
         Column {
             if (tall) MotifCloth(listOf(cloth[2], cloth[1], cloth[0], cloth[3], cloth[7], cloth[4]), columns = 3)
@@ -376,9 +378,10 @@ private fun ListenTile(vm: AppViewModel, actions: AppActions, piece: Pair<Read, 
         return
     }
     val (r, left) = piece
-    val open = { vm.navigate(Screen.Focus(r.id)) }
+    val spots = LocalSpots.current
+    val open = { spots.tap("listen"); vm.navigate(Screen.Focus(r.id)) }
     Column(
-        modifier.heightIn(min = 174.dp).clip(TileShape).background(ink.listen).clickable(onClick = open)
+        modifier.heightIn(min = 174.dp).spot("listen").clip(TileShape).background(ink.listen).clickable(onClick = open)
             .padding(start = 16.dp, end = 16.dp, top = 15.dp, bottom = 14.dp).testTag("listen"),
     ) {
         Text("Keep listening", style = MaterialTheme.typography.labelLarge, color = ink.listenMute)
@@ -404,9 +407,10 @@ private fun ListenTile(vm: AppViewModel, actions: AppActions, piece: Pair<Read, 
 private fun TodoTile(vm: AppViewModel, todos: List<Today.OpenTodo>?, modifier: Modifier) {
     val ink = homeInk
     val list = todos.orEmpty()
-    val open = { vm.navigate(Screen.Todos) }
+    val spots = LocalSpots.current
+    val open = { spots.tap("todos"); vm.navigate(Screen.Todos) }
     Column(
-        modifier.heightIn(min = if (list.isEmpty()) 128.dp else 174.dp).clip(TileShape).background(ink.todo).clickable(onClick = open)
+        modifier.heightIn(min = if (list.isEmpty()) 128.dp else 174.dp).spot("todos").clip(TileShape).background(ink.todo).clickable(onClick = open)
             .padding(start = 16.dp, end = 12.dp, top = 15.dp, bottom = 10.dp).testTag("todos"),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -442,7 +446,7 @@ private fun TodoTile(vm: AppViewModel, todos: List<Today.OpenTodo>?, modifier: M
 @Composable
 private fun RecapCard(g: RecapGlance, lines: Int, onDay: (LocalDate) -> Unit, onOpen: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(TileShape).background(homeInk.panel).clickable(onClick = onOpen).animateContentSize()
+        Modifier.fillMaxWidth().spot("recap").clip(TileShape).background(homeInk.panel).clickable(onClick = onOpen).animateContentSize()
             .padding(start = 18.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).testTag("recap-card"),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

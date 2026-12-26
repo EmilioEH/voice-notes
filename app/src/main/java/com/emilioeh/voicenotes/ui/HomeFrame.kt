@@ -1,6 +1,9 @@
 package com.emilioeh.voicenotes.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,6 +41,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,7 +54,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -174,7 +183,13 @@ private fun SteadyText(content: @Composable () -> Unit) {
 @Composable
 private fun Dock(vm: AppViewModel, tab: Tab, modifier: Modifier) {
     val ink = homeInk
-    Row(modifier.testTag("bar").height(70.dp).clip(RoundedCornerShape(35.dp)).background(ink.dock).padding(7.dp)) {
+    val at = slidingTo(tab.ordinal)
+    Row(
+        modifier.testTag("bar").height(70.dp).clip(RoundedCornerShape(35.dp)).background(ink.dock).padding(7.dp).drawBehind {
+            val w = size.width / Tab.entries.size
+            drawRoundRect(ink.selected, Offset(at.value * w, 0f), Size(w, size.height), CornerRadius(28.dp.toPx()))
+        },
+    ) {
         Tab.entries.forEach { t ->
             TabButton(t.label, t.icon, t == tab, t.tag, RoundedCornerShape(28.dp), Modifier.weight(1f).fillMaxHeight()) { vm.showTab(t) }
         }
@@ -202,21 +217,37 @@ private fun Rail(vm: AppViewModel, tab: Tab, search: Boolean, nav: Dp, record: @
             }
             val item = Modifier.size(68.dp, 62.dp)
             val shape = RoundedCornerShape(22.dp)
-            Tab.entries.forEach { t -> TabButton(t.label, t.icon, t == tab && !search, t.tag, shape, item) { vm.showTab(t) } }
-            TabButton("Search", R.drawable.ic_search, search, "search", shape, item) { vm.openSearch() }
+            val at = slidingTo(if (search) Tab.entries.size else tab.ordinal)
+            Column(
+                Modifier.drawBehind {
+                    drawRoundRect(ink.selected, Offset(0f, at.value * (62 + 6).dp.toPx()), Size(size.width, 62.dp.toPx()), CornerRadius(22.dp.toPx()))
+                },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Tab.entries.forEach { t -> TabButton(t.label, t.icon, t == tab && !search, t.tag, shape, item) { vm.showTab(t) } }
+                TabButton("Search", R.drawable.ic_search, search, "search", shape, item) { vm.openSearch() }
+            }
             Spacer(Modifier.weight(1f))
             record()
         }
     }
 }
 
+/** Where the highlight is on its way to button [to]: it slides there and goes 9% too far. */
+@Composable
+private fun slidingTo(to: Int): State<Float> {
+    val at = remember { Animatable(to.toFloat()) }
+    val still = animationsOff()
+    LaunchedEffect(to) { if (still) at.snapTo(to.toFloat()) else at.animateTo(to.toFloat(), spring(HIGHLIGHT_DAMPING, PANEL_STIFFNESS, 0.001f)) }
+    return at.asState()
+}
+
 @Composable
 private fun TabButton(label: String, icon: Int, on: Boolean, tag: String, shape: RoundedCornerShape, modifier: Modifier, onClick: () -> Unit) {
     val ink = homeInk
-    val bg by animateColorAsState(if (on) ink.selected else ink.selected.copy(alpha = 0f), label = "tab")
-    val fg = if (on) ink.onSelected else ink.dockMute
+    val fg by animateColorAsState(if (on) ink.onSelected else ink.dockMute, tween(150), label = "tab")
     Column(
-        modifier.clip(shape).background(bg).clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.testTag(tag),
+        modifier.clip(shape).clickable(role = Role.Tab, onClick = onClick).semantics { selected = on }.testTag(tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
     ) {
@@ -247,7 +278,7 @@ private fun RecordRound(vm: AppViewModel, actions: AppActions, folderId: String?
         contentColor = ink.onRecord,
         modifier = Modifier.squish(source)
             .shadow(if (ink.dark) 0.dp else 8.dp, shape, ambientColor = Color(0xFF963214), spotColor = Color(0xFF963214))
-            .height(size).widthIn(min = size)
+            .height(size).widthIn(min = size).spot("record")
             .testTag("record")
             .semantics { contentDescription = if (live) "Open the recorder" else "Record" },
     ) {
@@ -384,23 +415,26 @@ fun HomePage(
 ) {
     val frame = LocalFrame.current
     val bar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // Just switched to: the title line first, then the rows one after another.
+    val arrive = LocalArrive.current
+    fun lines(list: LazyListScope, first: Int, rows: LazyListScope.() -> Unit) { if (arrive == null) list.rows() else ArrivingList(list, arrive, first).rows() }
     val end = PaddingValues(top = 8.dp, bottom = frame.bottom)
     if (frame.wide || !topScrolls) {
         Column(Modifier.fillMaxSize().padding(top = bar + if (frame.wide) 12.dp else 4.dp)) {
             val edge = if (frame.wide) WideSide else 16.dp
             // Over one column the title lines up with the list, which stays narrow enough to read.
-            BoxWithConstraints { Box(Modifier.padding(horizontal = if (frame.two && right != null) edge else readableSide(maxWidth, edge))) { top() } }
+            BoxWithConstraints { Box(Modifier.arrives(arrive, 0).padding(horizontal = if (frame.two && right != null) edge else readableSide(maxWidth, edge))) { top() } }
             if (frame.two && right != null) {
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         Modifier.padding(start = WideSide).width(frame.left).fillMaxHeight().testTag(tag), state,
-                        contentPadding = end, verticalArrangement = Arrangement.spacedBy(spacing), content = left,
-                    )
+                        contentPadding = end, verticalArrangement = Arrangement.spacedBy(spacing),
+                    ) { lines(this, 1, left) }
                     Spacer(Modifier.width(Gap))
                     LazyColumn(
                         Modifier.weight(1f).padding(end = WideSide).fillMaxHeight().testTag("$tag-right"),
-                        contentPadding = end, verticalArrangement = Arrangement.spacedBy(spacing), content = right,
-                    )
+                        contentPadding = end, verticalArrangement = Arrangement.spacedBy(spacing),
+                    ) { lines(this, 1, right) }
                 }
             } else {
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -408,7 +442,7 @@ fun HomePage(
                     LazyColumn(
                         Modifier.fillMaxSize().testTag(tag), state,
                         contentPadding = PaddingValues(side, 8.dp, side, frame.bottom), verticalArrangement = Arrangement.spacedBy(spacing),
-                    ) { left(); right?.invoke(this) }
+                    ) { lines(this, 1) { left(); right?.invoke(this) } }
                 }
             }
         }
@@ -419,9 +453,11 @@ fun HomePage(
             Modifier.fillMaxSize().testTag(tag), state,
             contentPadding = PaddingValues(16.dp, bar + 4.dp, 16.dp, frame.bottom), verticalArrangement = Arrangement.spacedBy(spacing),
         ) {
-            item(key = "top") { top() }
-            left()
-            right?.invoke(this)
+            lines(this, 0) {
+                item(key = "top") { top() }
+                left()
+                right?.invoke(this)
+            }
         }
         // Once the page scrolls, its rows fade out under the clock instead of running through it.
         val scrolled by remember(state) { derivedStateOf { state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset > 0 } }

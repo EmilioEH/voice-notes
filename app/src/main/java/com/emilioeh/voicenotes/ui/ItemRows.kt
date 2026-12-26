@@ -107,12 +107,13 @@ fun EntryRow(
     val ink = homeInk
     var menu by remember { mutableStateOf(false) }
     val piece = e is Entry.Piece
+    val spots = LocalSpots.current
     Box {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            Modifier.fillMaxWidth().spot(e.key).clip(RoundedCornerShape(24.dp))
                 .background(if (piece) MaterialTheme.colorScheme.tertiaryContainer else ink.panel)
                 .combinedClickable(
-                    onClick = { vm.navigate(if (piece) Screen.Focus(e.id) else Screen.Detail(e.id)) },
+                    onClick = { spots.tap(e.key); vm.navigate(if (piece) Screen.Focus(e.id) else Screen.Detail(e.id)) },
                     onLongClick = { menu = true },
                 )
                 .testTag(if (piece) "read-row" else "rec-row")
@@ -123,10 +124,7 @@ fun EntryRow(
             Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                 when (e) {
                     is Entry.Piece -> IconRes(R.drawable.ic_headphones, null, Modifier.size(26.dp))
-                    is Entry.Rec -> NoteGlyph(
-                        NoteKind.of(e.people.size, imported = e.item.recording.source != "recorded"),
-                        speakerColor(e.people.firstOrNull()?.speaker ?: 0), 40.dp,
-                    )
+                    is Entry.Rec -> RecordingShape(e.id, e.people.map { it.speaker }, 40.dp)
                 }
             }
             Column(Modifier.weight(1f)) {

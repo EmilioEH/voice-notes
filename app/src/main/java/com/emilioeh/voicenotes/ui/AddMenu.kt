@@ -156,12 +156,7 @@ fun TopAddButton(choices: List<AddChoice>) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(30.dp).rotate(turn))
             }
         }
-        androidx.compose.material3.DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            shape = RoundedCornerShape(24.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
+        GrowMenu(open, onDismissRequest = { open = false }, corner = 24.dp, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             choices.forEachIndexed { i, c ->
                 val accent = look.speakers[(i + 1) % look.speakers.size]
                 androidx.compose.material3.DropdownMenuItem(

@@ -17,6 +17,7 @@ import androidx.core.content.IntentCompat
 import com.emilioeh.voicenotes.ui.AppActions
 import com.emilioeh.voicenotes.ui.AppRoot
 import com.emilioeh.voicenotes.ui.AppViewModel
+import com.emilioeh.voicenotes.ui.Opening
 import com.emilioeh.voicenotes.ui.Screen
 import com.emilioeh.voicenotes.work.RecordingService
 
@@ -75,9 +76,17 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState == null) handleIntent(intent)
 
+        // The opening plays only when the app is opened from its icon, not for a shared file or a shortcut.
+        val opening = Opening.choose(
+            this,
+            fromIcon = savedInstanceState == null && intent?.action == Intent.ACTION_MAIN &&
+                intent?.getBooleanExtra(EXTRA_OPEN_RECORDER, false) != true && !RecordingService.state.value.active,
+        )
+
         setContent {
             AppRoot(
                 vm = vm,
+                opening = opening,
                 actions = AppActions(
                     onRecord = ::requestRecord,
                     onImport = { folderId ->

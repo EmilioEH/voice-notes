@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -182,8 +181,11 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             Spacer(Modifier.height(16.dp))
         }
 
+        // One wait from the end of the question to the first words of the answer, so the shape jumps
+        // on through it instead of starting again at each step.
+        val waiting = s.phase == Phase.HEARING || s.phase == Phase.LOOKING || (s.phase == Phase.ANSWERING && s.lines.isEmpty())
         AnimatedContent(
-            targetState = s.phase,
+            targetState = if (waiting) null else s.phase,
             transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) },
             label = "ask-phase",
             modifier = Modifier.fillMaxWidth(),
@@ -191,8 +193,16 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 when (phase) {
                     Phase.LISTENING -> Listening(s)
-                    Phase.HEARING -> Working("Working out your question")
-                    Phase.LOOKING -> Working("Looking in this piece and its folder")
+                    null -> Working(
+                        when (s.phase) {
+                            Phase.HEARING -> "Working out your question"
+                            Phase.LOOKING -> "Looking in this piece and its folder"
+                            else -> "Thinking about it"
+                        },
+                        going = waiting,
+                        under = if (s.phase == Phase.ANSWERING && s.lines.isEmpty()) readingLine(s.read) else null,
+                    )
+                    Phase.HEARING, Phase.LOOKING -> Unit
                     Phase.ANSWERING, Phase.DONE -> Answer(s) { n -> s.sources.getOrNull(n - 1)?.let(a.openSource) }
                     Phase.IDLE -> Typing(typed, { typed = it }, a)
                 }
@@ -320,21 +330,28 @@ private fun Listening(s: Asker.State) {
     )
 }
 
-/** A short wait, with three bouncing dots in the look's colors. */
+/**
+ * A short wait: the recording's shape jumps with a brush ring sweeping round it, as Cudo's sparkle
+ * does while it thinks. It starts as one petal, and two more pop out as it goes.
+ */
 @Composable
-private fun Working(text: String) {
+private fun Working(text: String, going: Boolean, under: String?) {
     val look = LocalLook.current
-    val t = rememberInfiniteTransition(label = "ask-dots")
-    val p by t.animateFloat(0f, 3f, infiniteRepeatable(tween(1200)), label = "dots")
-    Spacer(Modifier.height(24.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(32.dp)) {
-        for (i in 0 until 3) {
-            val up = (1f - kotlin.math.abs(((p - i + 3f) % 3f) - 0.5f) * 2f).coerceIn(0f, 1f)
-            Canvas(Modifier.offset(y = -(up * 10).dp).size(14.dp)) { drawCircle(look.speakers[i % look.speakers.size]) }
-        }
-    }
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(30.dp))
+    PetalShape(
+        people = remember { listOf(0, 1, 2) }, colors = look.speakers, ring = MaterialTheme.colorScheme.onSurfaceVariant,
+        size = 60.dp, working = going, still = animationsOff(), from = 1, trail = true,
+        modifier = Modifier.testTag("ask-shape"),
+    )
+    Spacer(Modifier.height(26.dp))
     Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("ask-working"))
+    under?.let {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("ask-reading"),
+        )
+    }
     Spacer(Modifier.height(24.dp))
 }
 
@@ -345,19 +362,7 @@ private fun Working(text: String) {
 @Composable
 private fun Answer(s: Asker.State, onSource: (Int) -> Unit) {
     val look = LocalLook.current
-    if (s.lines.isEmpty()) {
-        if (s.phase == Phase.ANSWERING) {
-            Working("Thinking about it")
-            readingLine(s.read)?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.fillMaxWidth().testTag("ask-reading"),
-                )
-            }
-        }
-        return
-    }
+    if (s.lines.isEmpty()) return
     val mark = TextLinkStyles(SpanStyle(color = look.action, fontWeight = FontWeight.Bold, fontSize = 13.sp, baselineShift = BaselineShift(0.35f)))
     val text = buildAnnotatedString {
         s.lines.forEachIndexed { i, line ->

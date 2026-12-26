@@ -22,16 +22,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -39,8 +39,6 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emilioeh.voicenotes.R
@@ -48,7 +46,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 
 /*
@@ -302,15 +299,25 @@ fun barColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
 @Composable
 fun GlowBackdrop(colors: List<Color>, energy: () -> Float, modifier: Modifier = Modifier.fillMaxSize()) {
     if (colors.isEmpty()) return
-    val drift = rememberInfiniteTransition(label = "orbs")
-    val t by drift.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(36_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "drift",
-    )
-    Canvas(modifier) {
-        val e = energy().coerceIn(0f, 1f)
+    val t by rememberDrift()
+    Canvas(modifier) { drawOrbs(colors, t, energy(), size) }
+}
+
+/** Where the orbs are on their slow round, 0 to 2 pi. It only runs frames while something reads it. */
+@Composable
+internal fun rememberDrift(): State<Float> = rememberInfiniteTransition(label = "orbs").animateFloat(
+    initialValue = 0f,
+    targetValue = (2 * PI).toFloat(),
+    animationSpec = infiniteRepeatable(tween(36_000, easing = LinearEasing), RepeatMode.Restart),
+    label = "drift",
+)
+
+/** The orbs behind every page, so a page growing out of a card can show the same ones. */
+internal val LocalDrift = staticCompositionLocalOf<State<Float>> { mutableFloatStateOf(0f) }
+
+internal fun DrawScope.drawOrbs(colors: List<Color>, t: Float, energy: Float, size: Size) {
+    run {
+        val e = energy.coerceIn(0f, 1f)
         val base = min(size.width, size.height)
         // Fixed homes, each orb circling its own a little, at its own pace.
         val homes = listOf(Offset(0.15f, 0.12f), Offset(0.92f, 0.30f), Offset(0.20f, 0.78f), Offset(0.85f, 0.95f), Offset(0.55f, 0.50f))
@@ -331,69 +338,6 @@ fun GlowBackdrop(colors: List<Color>, energy: () -> Float, modifier: Modifier = 
                 radius = r,
                 center = center,
             )
-        }
-    }
-}
-
-// ---------------------------------------------------------------- note shapes
-
-/**
- * Round shapes with bumps, like Material 3 Expressive's cookie, clover and sunburst. The radius
- * goes between (1 - depth) and 1 as the angle goes around; [sharp] above 1 makes pointier bumps.
- */
-class BumpyShape(
-    private val bumps: Int,
-    private val depth: Float,
-    private val sharp: Float = 1f,
-    private val turn: Float = 0f,
-) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = Path()
-        val cx = size.width / 2
-        val cy = size.height / 2
-        val rMax = min(size.width, size.height) / 2
-        val steps = 180
-        for (i in 0..steps) {
-            val a = (2 * PI * i / steps).toFloat()
-            val wave = ((cos(bumps * (a + turn)) + 1f) / 2f).pow(sharp)
-            val r = rMax * (1f - depth + depth * wave)
-            val x = cx + r * cos(a)
-            val y = cy + r * sin(a)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-        return Outline.Generic(path)
-    }
-}
-
-/** A pill lying across the middle of a square. */
-object PillShape : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val h = size.height * 0.62f
-        val top = (size.height - h) / 2
-        return Outline.Rounded(
-            androidx.compose.ui.geometry.RoundRect(
-                0f, top, size.width, top + h,
-                androidx.compose.ui.geometry.CornerRadius(h / 2, h / 2),
-            ),
-        )
-    }
-}
-
-enum class NoteKind(val label: String, val shape: Shape) {
-    MEETING("Meeting", BumpyShape(bumps = 4, depth = 0.30f, sharp = 0.6f, turn = (PI / 4).toFloat())),
-    CONVERSATION("Conversation", PillShape),
-    SOLO("Note", BumpyShape(bumps = 12, depth = 0.20f, sharp = 1.6f)),
-    IMPORTED("Imported", BumpyShape(bumps = 9, depth = 0.08f)),
-    ;
-
-    companion object {
-        /** Until notes are sorted into kinds, the number of people decides the shape. */
-        fun of(speakers: Int, imported: Boolean): NoteKind = when {
-            speakers >= 3 -> MEETING
-            speakers == 2 -> CONVERSATION
-            imported && speakers == 0 -> IMPORTED
-            else -> SOLO
         }
     }
 }

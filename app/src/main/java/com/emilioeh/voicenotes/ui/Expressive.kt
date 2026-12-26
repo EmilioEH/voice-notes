@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -31,7 +32,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -110,17 +114,38 @@ fun ActionPill(
     }
 }
 
-/** The note's shape: a clover for meetings, a pill for a conversation, a sunburst for a note to self. */
+/** The recording being worked on right now, whose shape jumps; null when there's none. */
+val LocalWorkingOn = compositionLocalOf<String?> { null }
+
+/**
+ * A recording's shape: a petal for each person heard, in their color, or an empty ring until anyone is
+ * known (see [PetalMotion]). It jumps while the app works on the recording [id]. With [lands], it's
+ * where the Record button's circle comes down after a recording stops.
+ */
 @Composable
-fun NoteGlyph(kind: NoteKind, color: Color, size: Dp, modifier: Modifier = Modifier, grow: Float = 1f) {
-    Box(
-        modifier
-            .size(size)
-            .graphicsLayer { scaleX = grow; scaleY = grow }
-            .clip(kind.shape)
-            .background(color),
+fun RecordingShape(id: String, people: List<Int>, size: Dp, modifier: Modifier = Modifier, lands: Boolean = false) {
+    val look = LocalLook.current
+    val flight = LocalFlight.current
+    val landing = lands && flight.landed == id
+    PetalShape(
+        people = people,
+        colors = look.speakers,
+        ring = MaterialTheme.colorScheme.onSurfaceVariant,
+        size = size,
+        modifier = (if (lands) modifier.spot("shape:$id") else modifier)
+            .graphicsLayer { alpha = if (lands && flight.id == id) 0f else 1f }
+            .testTag("shape")
+            .semantics { petals = people.size },
+        working = LocalWorkingOn.current == id && !(lands && (flight.id == id || landing)),
+        still = animationsOff(),
+        landing = if (landing) homeInk.record else null,
+        onLanded = { flight.landed = null },
     )
 }
+
+/** For the tests: how many people a shape stands for. */
+val PetalsKey = SemanticsPropertyKey<Int>("Petals")
+private var SemanticsPropertyReceiver.petals by PetalsKey
 
 /** A person in a note, in their speaker color. Tapping renames them when [onClick] is set. */
 @Composable

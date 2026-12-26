@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -88,7 +87,7 @@ private class ListData(
 )
 
 @Composable
-private fun listData(vm: AppViewModel, folderId: String?, query: ListQuery): ListData {
+private fun listData(vm: AppViewModel, folderId: String?, query: ListQuery, page: String): ListData {
     val store = vm.core.store
     val recordings by store.recordings.collectAsStateWithLifecycle()
     val version by store.version.collectAsStateWithLifecycle()
@@ -97,8 +96,11 @@ private fun listData(vm: AppViewModel, folderId: String?, query: ListQuery): Lis
     val current by vm.core.jobs.current.collectAsStateWithLifecycle()
     val queue by vm.core.jobs.queue.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val entries by produceState<List<Entry>?>(null, recordings, version, folders, reads, query, folderId) {
-        value = withContext(Dispatchers.Default) { Library.entries(store, recordings, reads, folders, folderId, query) }
+    // What the page showed last only fits if it was for the same search and filters.
+    remember { if (vm.kept["query:$page"] != query) vm.kept.remove("entries:$page") }
+    val entries by produceKept<List<Entry>?>(vm, "entries:$page", null, recordings, version, folders, reads, query, folderId) {
+        vm.kept["query:$page"] = query
+        withContext(Dispatchers.Default) { Library.entries(store, recordings, reads, folders, folderId, query) }
     }
     val looks = remember(folders) { FolderLooks.of(context, folders.sortedBy { it.createdAt }.map { it.id }) }
     val homes = remember(recordings, reads) { recordings.map { it.folderId } + reads.map { it.folderId } }
@@ -120,7 +122,7 @@ fun LibraryScreen(vm: AppViewModel, actions: AppActions) {
     val key = "library"
     val queries by vm.queries.collectAsStateWithLifecycle()
     val query = queries[key] ?: ListQuery()
-    val d = listData(vm, null, query)
+    val d = listData(vm, null, query, key)
     val ideas by vm.core.folderIdeas.ideas.collectAsStateWithLifecycle()
     val newFolders by vm.core.folderIdeas.newFolders.collectAsStateWithLifecycle()
     val menus = rememberItemMenus(vm)
@@ -186,10 +188,10 @@ private fun ideaFor(vm: AppViewModel, d: ListData, ideas: Map<String, com.emilio
 fun FolderScreen(vm: AppViewModel, folderId: String, actions: AppActions) {
     val queries by vm.queries.collectAsStateWithLifecycle()
     val query = queries[folderId] ?: ListQuery()
-    val d = listData(vm, folderId, query)
+    val d = listData(vm, folderId, query, folderId)
     val folder = d.folders.firstOrNull { it.id == folderId }
     if (folder == null) {
-        LaunchedEffect(Unit) { vm.back() }
+        LaunchedEffect(Unit) { vm.leave { it == Screen.FolderView(folderId) } }
         return
     }
     val menus = rememberItemMenus(vm)
@@ -244,7 +246,7 @@ fun SearchScreen(vm: AppViewModel, folderId: String?) {
     val key = vm.searchKey(folderId)
     val queries by vm.queries.collectAsStateWithLifecycle()
     val query = queries[key] ?: ListQuery()
-    val d = listData(vm, folderId, query)
+    val d = listData(vm, folderId, query, key)
     val menus = rememberItemMenus(vm)
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -415,11 +417,12 @@ private fun LazyListScope.folderTiles(folders: List<Folder>, d: ListData, vm: Ap
     val cells: List<Folder?> = folders + if (last != null) listOf(null) else emptyList()
     cells.chunked(2).forEach { pair ->
         item(key = "tiles-" + (pair[0]?.id ?: "new")) {
+            val spots = LocalSpots.current
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { f ->
                     Box(Modifier.weight(1f).fillMaxHeight()) {
                         if (f == null) last?.invoke()
-                        else FolderTile(f, d.looks[f.id] ?: FolderLooks.all[0], d.items[f.id] ?: 0, d.inside[f.id] ?: 0) { vm.navigate(Screen.FolderView(f.id)) }
+                        else FolderTile(f, d.looks[f.id] ?: FolderLooks.all[0], d.items[f.id] ?: 0, d.inside[f.id] ?: 0) { spots.tap("folder:" + f.id); vm.navigate(Screen.FolderView(f.id)) }
                     }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -435,7 +438,7 @@ private fun FolderTile(f: Folder, look: FolderLook, items: Int, inside: Int, onC
     // White reads well only on violet; the other bright colors take dark words.
     val words = if (!ink.dark && look.hue == Hue.VIOLET) Color.White else MaterialTheme.colorScheme.onSurface
     Box(
-        Modifier.fillMaxWidth().fillMaxHeight().heightIn(min = 124.dp).clip(RoundedCornerShape(24.dp)).background(ground)
+        Modifier.fillMaxWidth().fillMaxHeight().heightIn(min = 124.dp).spot("folder:" + f.id).clip(RoundedCornerShape(24.dp)).background(ground)
             .clickable(role = Role.Button, onClick = onClick).testTag("folder-" + f.name),
     ) {
         MotifArt(look.motif, 76.dp, Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp))
