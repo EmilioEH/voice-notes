@@ -92,14 +92,16 @@ class ListenTest {
 
     private fun waitTag(tag: String, timeoutMs: Long = 30_000) {
         log("step: wait for tag '$tag'")
-        compose.waitUntil(timeoutMs) {
-            runCatching { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
-        }
+        try {
+            compose.waitUntil(timeoutMs) {
+                runCatching { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+            }
+        } catch (t: Throwable) { snap("zz-no-$tag"); throw t }
     }
 
     private fun waitText(text: String, timeoutMs: Long = 30_000) {
         log("step: wait for '$text'")
-        compose.waitUntil(timeoutMs) { seen(text) }
+        try { compose.waitUntil(timeoutMs) { seen(text) } } catch (t: Throwable) { snap("zz-no-text"); throw t }
     }
 
     /** What the reading threads are doing, and the end of the engine log, for when something hangs. */
@@ -122,9 +124,8 @@ class ListenTest {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
-    private fun clearReads() {
-        app.reads.reads.value.forEach { app.reads.delete(it.id) }
-    }
+    /** An empty app: with recordings from other tests on Today, a piece can sit below the screen or under the bar. */
+    private fun clearReads() = E2e.clearAll()
 
     /** Waits until what's heard moves past [from] (a sentence and word), or fails. */
     private fun waitHeardPast(from: Pair<Int, Int>, timeoutMs: Long, what: String) {
