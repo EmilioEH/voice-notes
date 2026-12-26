@@ -1,0 +1,17 @@
+    std::vector<float> har, spec;
+    {
+        mtmd_subctx_kokoro_io io;
+        io.stage    = mtmd_graph_kokoro::STAGE_DEC;
+        io.n_frames = n_frames;
+        io.n_har    = mtmd_graph_kokoro::har_source(model, f0, params->gen_state->rng, har);
+        io.x        = &asr;
+        io.style    = &style_dec;
+        io.f0       = &f0;
+        io.en       = &en;
+        io.har      = &har;
+        io.out0     = &spec;
+        if (!run(io)) {
+            return false;
+        }
+    }
+    mtmd_graph_kokoro::istft(spec, *params->out_audio);

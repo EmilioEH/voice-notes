@@ -1,6 +1,6 @@
 name: Slow start bench
 
-# Where the wait before the first word goes, and what cutting a long sentence does to it and to the sound.
+# Where Kokoro's time goes, before and after our patches, on a server chip and on an ARM chip (like a phone's).
 on:
   push:
     branches: [voice-bench]
@@ -9,12 +9,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: slow-bench
+  cancel-in-progress: true
+
 jobs:
   slow:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        chip: [ubuntu-24.04-arm, ubuntu-latest]
+        patches: [old, new]
+    runs-on: ${{ matrix.chip }}
+    timeout-minutes: 25
     env:
-      B: .github/bench/voices
       S: .github/bench/slow
     steps:
       - uses: actions/checkout@v4
@@ -24,15 +32,21 @@ jobs:
           rev=$(sed -n 's/^set(LLAMA_CPP_REV *"\([0-9a-f]*\)").*/\1/p' app/src/main/cpp/CMakeLists.txt)
           curl -fsSL --retry 5 -o llama.tgz "https://github.com/ggml-org/llama.cpp/archive/$rev.tar.gz"
           mkdir llama && tar xzf llama.tgz -C llama --strip-components=1
-          python3 $B/../slow/stream_patch.py $PWD/llama
-          cat > llama/say.cmake <<'C'
+          P=$PWD/$S/patches; cd llama
+          cmake -P $P/kokoro-blend.cmake; cmake -P $P/kokoro-windows.cmake
+          [ ${{ matrix.patches }} = old ] || for p in $P/ggml-*.cmake $P/kokoro-lstm.cmake; do cmake -P $p; done
+          python3 ../$S/profile_patch.py .
+          cat > say.cmake <<'C'
           add_executable(kokoro_say ${SAY_SRC})
           target_link_libraries(kokoro_say PRIVATE llama-common mtmd llama)
           C
-          echo 'include(say.cmake)' >> llama/CMakeLists.txt
-          cmake -S llama -B build -G Ninja -DSAY_SRC="$PWD/$B/../slow/slow.cpp" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+          echo 'include(say.cmake)' >> CMakeLists.txt
+          cd ..
+          # the same chip features as the app's builds
+          if [ "$(uname -m)" = aarch64 ]; then F="-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16"; else F="-DGGML_AVX=ON -DGGML_F16C=ON -DGGML_AVX2=ON -DGGML_FMA=ON"; fi
+          cmake -S llama -B build -G Ninja -DSAY_SRC="$PWD/$S/slow.cpp" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_APP=OFF \
-            -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=ON -DGGML_OPENMP=OFF >/dev/null
+            -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF $F >/dev/null
           cmake --build build --target kokoro_say | tail -2
           H=https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main
           curl -fsSL --retry 6 --retry-all-errors -o m.gguf $H/Kokoro-82M-F32.gguf
@@ -40,10 +54,4 @@ jobs:
       - name: Measure
         run: |
           X=$(find build -name kokoro_say -type f | head -1)
-          $X m.gguf mm.gguf $S/lines.txt af_heart 4 out_ 0 0 0 0 0 0 40 80 20 40 80 40 60 120 40 80 160 80 2>err.log || { tail -40 err.log; exit 1; }
-          echo "with 2 threads"; $X m.gguf mm.gguf $S/lines.txt af_heart 2 two_ 0 0 0 40 80 20 2>/dev/null
-      - name: Compare
-        run: |
-          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
-          python3 -m pip -q install faster-whisper numpy
-          python3 $S/compare.py 40_80_40
+          for t in 4 1; do $X m.gguf mm.gguf $S/lines.txt af_heart $t out_ 0 0 0 40 80 40 2>err.log || { tail -40 err.log; exit 1; }; done

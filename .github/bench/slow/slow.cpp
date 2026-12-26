@@ -6,13 +6,14 @@
 #include "mtmd.h"
 #include "mtmd-helper.h"
 #include "sampling.h"
+#include "kokoro_windows.h"
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <string>
 #include <vector>
 
-extern int vox_first, vox_next, vox_ctx; extern double vox_prep, vox_firstwin, vox_dec;
+extern "C" void vox_profile(const char *);
 static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 struct Voice {
@@ -52,19 +53,27 @@ struct Voice {
     }
 };
 
+struct Out { std::vector<float> pcm; double t0, first = 0; };
+static bool on_audio(void * u, const float * x, size_t n, size_t) { auto * o = (Out *) u; if (o->pcm.empty()) o->first = now() - o->t0; o->pcm.insert(o->pcm.end(), x, x + n); return true; }
 // usage: slow model mmproj lines voice threads outprefix first next ctx [first next ctx ...]  (frames of 25 ms; 0 0 0 = whole sentence)
 int main(int argc, char ** argv) {
     Voice v; if (!v.load(argv[1], argv[2], atoi(argv[5]))) return 1;
     std::vector<std::string> lines; { std::ifstream in(argv[3]); std::string l; while (std::getline(in, l)) if (!l.empty()) lines.push_back(l); }
-    v.say("Hello there.", argv[4], 1.0f);
+    v.say("Hello there.", argv[4], 1.0f); vox_profile("warm up");
     for (int k = 7; k + 2 < argc; k += 3) {
-        vox_first = atoi(argv[k]); vox_next = atoi(argv[k + 1]); vox_ctx = atoi(argv[k + 2]);
+        const int first = atoi(argv[k]);
+        double speech = 0, made = 0;
         for (size_t i = 0; i < lines.size(); i++) {
-            double t0 = now(); auto pcm = v.say(lines[i], argv[4], 1.0f); double dt = now() - t0;
+            Out o; o.t0 = now();
+            vox_kokoro_windows w; w.first = first; w.next = atoi(argv[k + 1]); w.context = atoi(argv[k + 2]); w.on_audio = on_audio; w.user = &o;
+            vox_kokoro = first ? &w : nullptr;
+            auto pcm = v.say(lines[i], argv[4], 1.0f); vox_kokoro = nullptr; double dt = now() - o.t0;
+            if (first) pcm = o.pcm; else o.first = dt;
             std::string name = std::string(argv[6]) + argv[k] + "_" + argv[k + 1] + "_" + argv[k + 2] + "_" + std::to_string(i) + ".f32";
-            std::ofstream o(name, std::ios::binary); o.write((const char *) pcm.data(), pcm.size() * 4);
-            printf("%2d/%2d/%2d line %zu: speech %6.2f total %6.3f | encoder %.3f prep %.3f first window %.3f decode %.3f | FIRST SOUND %.3f\n", vox_first, vox_next, vox_ctx, i,
-                pcm.size() / 24000.0, dt, dt - vox_prep - vox_dec, vox_prep, vox_firstwin, vox_dec, dt - vox_dec + vox_firstwin); fflush(stdout);
+            std::ofstream f(name, std::ios::binary); f.write((const char *) pcm.data(), pcm.size() * 4);
+            speech += pcm.size() / 24000.0; made += dt;
+            printf("RUN %s threads, %d/%s/%s line %zu: speech %.2f made in %.3f first sound %.3f\n", argv[5], first, argv[k + 1], argv[k + 2], i, pcm.size() / 24000.0, dt, o.first); fflush(stdout);
         }
+        printf("PACE %s threads, %d/%s/%s: %.2f times real time\n", argv[5], first, argv[k + 1], argv[k + 2], speech / made); vox_profile("this way");
     }
 }
