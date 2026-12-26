@@ -210,6 +210,8 @@ class MotionTest : HomeStage() {
                 did += "tap $name"
                 try { compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(at.x.coerceIn(1f, width - 2f), at.y.coerceIn(1f, height - 2f))) } } catch (t: Throwable) { stuck(n, t) }
             }
+            // A tap that got through to a page may have opened a box over it: someone would close that first.
+            org.robolectric.shadows.ShadowDialog.getLatestDialog()?.takeIf { it.isShowing }?.let { did += "closed a box"; it.onBackPressed(); compose.mainClock.advanceTimeBy(100) }
             compose.mainClock.advanceTimeBy(r.nextLong(1, if (n % 10 == 9) 900 else 220), ignoreFrameDuration = true)
             if (n % 7 == 0) Thread.sleep(5)
             if (vm.stack.value != before) moved++
@@ -219,7 +221,8 @@ class MotionTest : HomeStage() {
         assertTrue("only $moved of $tries taps did anything", moved > tries / 5)
         // Whatever it was in the middle of, back out of everything and it's Today, whole, once.
         repeat(12) { vm.back(); compose.mainClock.advanceTimeBy(20) }
-        tap("tab-today")
+        // Not with a tap: the button's own ripple runs on Android's clock, which stands still here.
+        vm.showTab(Tab.TODAY)
         until("Today") { has("todos") && !has("library-list") }
         compose.mainClock.advanceTimeBy(2_000); Thread.sleep(300); compose.mainClock.advanceTimeBy(1_000)
         assertEquals(listOf<Screen>(Screen.Home), vm.stack.value)
