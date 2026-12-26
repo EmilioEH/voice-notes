@@ -418,6 +418,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
         app.reads.reload()
         app.folderIdeas.reload()
         app.connections.reloadAll()
+        app.listener.reload()
     }
 
     /** Brings in the older Vox Motif's copies that aren't here yet. Only reads them. */

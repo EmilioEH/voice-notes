@@ -401,6 +401,13 @@ class Listener(
         prefs.edit().putStringSet(PREF_FAVORITES, _favorites.value).apply()
     }
 
+    /** Takes in the voice, favorites and speed again, after they came back from the saved folder. */
+    fun reload() {
+        _favorites.value = prefs.getStringSet(PREF_FAVORITES, null).orEmpty().toSet()
+        setVoice(Voices.known(prefs.getString(PREF_VOICE, null)))
+        _state.update { it.copy(speed = prefs.getFloat(PREF_SPEED, 1f)) }
+    }
+
     /** The reading voice is on the phone. */
     val voiceThere: Flow<Boolean> = models.installed.map { VOICE_ID in it }.distinctUntilChanged()
 

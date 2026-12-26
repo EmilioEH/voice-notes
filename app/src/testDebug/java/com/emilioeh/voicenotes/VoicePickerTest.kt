@@ -67,6 +67,11 @@ class VoicePickerTest : HomeStage() {
             val p = app.getSharedPreferences("listen", Context.MODE_PRIVATE)
             assertEquals(2, p.getStringSet("listen_favorites", null)?.size)
             assertTrue(p.all.containsValue(vm.core.listener.state.value.voice))
+            // Both come back when his folder brings the choices in on a new phone.
+            p.edit().putStringSet("listen_favorites", setOf(teddy.id)).putString("listen_voice", teddy.id).commit()
+            vm.core.listener.reload()
+            assertEquals(teddy.id, vm.core.listener.state.value.voice)
+            assertEquals(setOf(teddy.id), vm.core.listener.favorites.value)
             tag("voices-characters").performClick()
             until("the characters") { has("voice-Azgorath") }
             whole("$name-characters")
