@@ -7,7 +7,7 @@ exec(src)
 def pace(x):
     for m in model.modules():
         c = getattr(m, "config", None)
-        if c is not None and hasattr(c, "duration_delta"): c.duration_delta = x
+        if c is not None and hasattr(c, "duration_delta"): c.duration_delta = float(x)
 
 # mood of each line of passage2.txt: length against the plain reading, loudness in dB, temperature, pause after in seconds
 MOODS = [(1.10, 0, .5, .8), (1.0, 0, .5, .7), (1.05, 0, .7, .7), (1.22, -3, .3, 1.1), (.93, 1, .8, .7), (.86, 3, .9, .5), (1.12, -2, .7, 1.2), (1.28, -5, .3, .5)]
