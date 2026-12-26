@@ -29,6 +29,7 @@ import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.Voices
 import com.emilioeh.voicenotes.models.ModelCatalog
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule

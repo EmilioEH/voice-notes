@@ -7,6 +7,7 @@ import com.emilioeh.voicenotes.listen.Block
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.Voices
 import com.emilioeh.voicenotes.ui.Screen
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,6 +20,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /** The list of voices, from the player and from settings. */
+@OptIn(ExperimentalRoborazziApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
