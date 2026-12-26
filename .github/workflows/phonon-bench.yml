@@ -1,0 +1,53 @@
+name: Phonon's engine
+
+# How fast Phonon's own engine is on an ARM chip with a phone's features, and how each English voice measures.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/phonon/**, .github/workflows/phonon-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phonon-bench
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: faster-books
+          path: app-code
+      - name: Build the engine and get the model
+        run: |
+          cd app-code/app/src/main/rust/phonon
+          RUSTFLAGS="-C target-cpu=generic -C target-feature=+dotprod,+fp16" cargo build --release --locked --bin say 2>&1 | tail -3
+          cp target/release/say $GITHUB_WORKSPACE/say; cd $GITHUB_WORKSPACE; mkdir -p model voices out
+          H=https://huggingface.co/gradium
+          for f in config.json tokenizer.json model.q8.gguf; do curl -fsSL --retry 6 --retry-all-errors -o model/$f $H/phonon-31m-en/resolve/main/$f; done
+          curl -fsSL --retry 6 -o voices.jsonl $H/phonon-voices/resolve/main/voices.jsonl
+          python3 - <<'P'
+          import json
+          v=[json.loads(l) for l in open("voices.jsonl")]; v=[x for x in v if x["language"]=="en"]; json.dump(v,open("voices.json","w"))
+          open("voices.txt","w").write("".join(f"{x['voice_id']}\tvoices/{x['voice_id']}.safetensors\n" for x in v)); print(len(v))
+          for x in v:
+              if x["locale"] not in ("en-us","en-gb"): print("CHARACTER", json.dumps(x, ensure_ascii=False))
+          P
+          cut -f1 voices.txt | xargs -P8 -I{} curl -fsSL --retry 6 --retry-all-errors -o voices/{}.safetensors $H/phonon-voices/resolve/main/voices/{}.safetensors
+          sha256sum model/* voices/*; ls -l model voices | head -60
+      - name: Speed
+        run: |
+          lscpu | grep "Model name"; grep 6PWnV0Nq4wu7RVBT voices.txt > maeve.txt
+          for t in 1 2 3 4; do echo "THREADS $t"; RAYON_NUM_THREADS=$t /usr/bin/time -f "memory %M KB" ./say model maeve.txt .github/bench/side/passage.txt out 0; done
+          echo PACES; RAYON_NUM_THREADS=4 ./say model maeve.txt .github/bench/side/passage.txt out -0.4 -0.2 0.25 0.5
+      - name: Every voice
+        run: |
+          python3 -m venv env && . env/bin/activate && pip -q install numpy librosa pyloudnorm faster-whisper
+          grep -v 6PWnV0Nq4wu7RVBT voices.txt > rest.txt
+          RAYON_NUM_THREADS=4 ./say model rest.txt .github/bench/side/passage.txt out 0
+          python3 .github/bench/phonon/measure.py out .github/bench/side/passage.txt voices.json
