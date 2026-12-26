@@ -10,13 +10,13 @@ permissions:
   contents: read
 
 jobs:
-  feel:
+  follow:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3]
+        voice: [Teddy, Trevor, Lottie]
     env:
       B: .github/bench/voices
     steps:
@@ -28,4 +28,4 @@ jobs:
           python3 -m pip -q install torch --index-url https://download.pytorch.org/whl/cpu
           python3 -m pip -q install "transformers>=5.21" safetensors sentencepiece numpy librosa faster-whisper
       - name: Read and measure
-        run: python3 $B/feel.py $B/passage2.txt ${{ matrix.part }} 4 2>err.log || { tail -40 err.log; exit 1; }
+        run: python3 $B/follow.py $B/passage2.txt ${{ matrix.voice }} 2>err.log || { tail -40 err.log; exit 1; }
