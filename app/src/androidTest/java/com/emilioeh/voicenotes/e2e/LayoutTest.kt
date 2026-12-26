@@ -212,7 +212,7 @@ class LayoutTest {
         shot("11-$n-f-home-menu")
         compose.onNodeWithText("Models and settings").performClick()
         waitText("Speech")
-        for ((i, tab) in listOf("Speech", "Summaries", "Settings").withIndex()) {
+        for ((i, tab) in listOf("Speech", "Summaries", "Listening", "Settings").withIndex()) {
             compose.onNodeWithText(tab).performClick()
             Thread.sleep(800); compose.waitForIdle()
             shot("11-$n-d$i-models-$tab-top")

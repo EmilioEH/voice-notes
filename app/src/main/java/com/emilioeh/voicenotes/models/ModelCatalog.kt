@@ -164,7 +164,7 @@ object ModelCatalog {
         // voices and audio decoder). Downloaded inside the app when Listen first needs it.
         ModelInfo(
             "kokoro-82m", ModelKind.VOICE, "Kokoro",
-            "Small, fast and clear read-aloud voice. Many voices; speed control.",
+            "Clear and quick, with many voices to pick from while you listen.",
             "ggml-org/Kokoro-82M-GGUF", "Kokoro-82M-F32.gguf",
             61_774_240L + 208_456_512L,
             extraFiles = listOf("mmproj-Kokoro-82M-F16.gguf"),

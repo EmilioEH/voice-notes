@@ -641,6 +641,55 @@ class ListenTest {
         assertTrue("Problems: $problems", problems.isEmpty())
     }
 
+    /** A phone without the voice: the piece says so, settings gets it, and the open piece can play right after. */
+    @Test fun t28_noVoice_getItInSettings_thenPlay() {
+        clearReads()
+        app.models.delete(kokoro())
+        val read = Read(
+            id = "rvoice", url = "", title = "The tide table", site = "", createdAt = System.currentTimeMillis(),
+            blocks = listOf(Block("The tide came in twice that day. Nobody on the pier looked at the clock."), Block("By evening the boats were level with the wall.")),
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        openFromLibrary(read.title)
+        waitTag("get-voice")
+        snap("28-a-no-voice")
+        // Deleted while the piece was open, and offered again, is the same state; now the way he'd look for it.
+        E2e.device.pressBack(); compose.waitForIdle()
+        waitTag("tab-library")
+        compose.onNodeWithTag("overflow").performClick()
+        waitText("Models and settings")
+        compose.onNodeWithText("Models and settings").performClick()
+        waitText("Listening")
+        compose.onNodeWithText("Listening").performClick()
+        waitText("Reading voice")
+        snap("28-b-settings")
+        compose.onNodeWithText("Download").performClick()
+        Thread.sleep(1_500)
+        snap("28-c-downloading")
+        waitFor(300_000, "the voice to download") {
+            app.models.downloads.value[kokoro().id]?.failed?.let { throw AssertionError("Download failed: $it") }
+            kokoro().id in app.models.installed.value
+        }
+        snap("28-d-downloaded")
+        // The same piece, still the one that's open in the player.
+        assertTrue("The open piece didn't notice the voice", app.listener.state.value.let { it.readId == read.id && !it.needsVoice })
+        E2e.device.pressBack(); compose.waitForIdle()
+        openFromLibrary(read.title)
+        waitTag("play")
+        if (!app.listener.state.value.playing) compose.onNodeWithTag("play").performClick()
+        waitHeardPast(0 to 0, 240_000, "the first words after the download")
+        snap("28-e-playing")
+
+        // Deleted while it plays: it stops and offers the voice again, from the big button too.
+        app.models.delete(kokoro())
+        waitTag("get-voice")
+        assertTrue("Still playing without the voice", !app.listener.state.value.playing)
+        compose.onNodeWithTag("play").performClick()
+        waitFor(300_000, "the voice to come back") { !app.listener.state.value.needsVoice }
+        snap("28-f-back")
+    }
+
     /** Mark moment saves the passage; Record note records a thought and links it to the passage. */
     @Test fun t24_momentAndNote() {
         clearReads()

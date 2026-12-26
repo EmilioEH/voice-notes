@@ -26,6 +26,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -56,6 +57,8 @@ data class ListenState(
     val needsVoice: Boolean = false,
     /** Download progress of Kokoro, 0 to 1, while it downloads. */
     val downloading: Float? = null,
+    /** Why Kokoro's download stopped, when it did. */
+    val downloadFailed: String? = null,
     val loadingVoice: Boolean = false,
     /** The page's text is being turned into sentences to say. */
     val preparing: Boolean = false,
@@ -177,6 +180,30 @@ class Listener(
 
     val kokoro get() = models.byId(KOKORO_ID)
 
+    init {
+        // The voice can be downloaded or deleted from settings too, while a piece is open.
+        restScope.launch {
+            combine(models.installed, models.downloads) { there, loads -> there to loads }.collect { followVoice() }
+        }
+    }
+
+    /** Brings the open piece in line with Kokoro being on the phone, on its way or gone. */
+    private fun followVoice() {
+        val there = KOKORO_ID in models.installed.value
+        val p = models.downloads.value[KOKORO_ID].takeIf { !there }
+        val open = _state.value.readId != null
+        val came = there && open && _state.value.needsVoice
+        if (!there && open && _state.value.playing) pause()
+        _state.update {
+            it.copy(
+                needsVoice = if (it.readId != null) !there else it.needsVoice,
+                downloading = if (p != null && p.failed == null) p.fraction ?: 0f else null,
+                downloadFailed = p?.failed,
+            )
+        }
+        if (came) loadVoice()
+    }
+
     // ---------------- opening a page ----------------
 
     /** Opens [readId] for listening (does nothing if it's already open). */
@@ -205,17 +232,19 @@ class Listener(
         pairs = ps
         spokenSec = 0.0; spokenWords = 0
         cursor = r.position.coerceIn(0, maxOf(0, ps.size - 1))
+        val there = KOKORO_ID in models.installed.value // it may have come while the text was prepared
         _state.value = ListenState(
             readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
             paragraphs = blockOf.toList(), headings = blockOf.map { r.blocks.getOrNull(it)?.heading == true },
             pages = if (r.blocks.any { it.page > 0 }) blockOf.map { r.blocks.getOrNull(it)?.page ?: 0 } else emptyList(),
-            needsVoice = !installed, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
+            needsVoice = !there, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
             speed = prefs.getFloat(PREF_SPEED, 1f), voices = loadedVoices,
-            loadingVoice = installed && voiceHandle == 0L,
+            loadingVoice = there && voiceHandle == 0L,
         )
         openedAt = System.currentTimeMillis()
         reads.setPosition(r.id, cursor, ps.size)
-        if (installed) loadVoice()
+        if (there) loadVoice()
+        followVoice() // shows a download that's already going
     }
 
     /** The sentences to say and the block each comes from. A book is prepared in parts, side by side. */
@@ -238,21 +267,8 @@ class Listener(
     /** Downloads Kokoro (about 270 MB) inside the app. */
     fun downloadVoice() {
         val m = kokoro ?: return
-        models.download(m)?.let { err -> _state.update { it.copy(error = err) } }
-        voiceScope.launch {
-            while (isActive) {
-                val p = models.downloads.value[m.id]
-                if (m.id in models.installed.value && p == null) break
-                if (p?.failed != null) {
-                    _state.update { it.copy(downloading = null, error = p.failed) }
-                    return@launch
-                }
-                _state.update { it.copy(downloading = p?.fraction ?: 0f) }
-                delay(300)
-            }
-            _state.update { it.copy(downloading = null, needsVoice = false) }
-            loadVoice()
-        }
+        models.clearFailure(m)
+        models.download(m)?.let { err -> _state.update { it.copy(downloadFailed = err) } }
     }
 
     private fun loadVoice() {
@@ -268,9 +284,13 @@ class Listener(
             val t0 = System.currentTimeMillis()
             val dir = models.dir(m)
             note("loading Kokoro from $dir")
-            val h = TtsNative.nativeLoad(models.file(m).absolutePath, File(dir, m.extraFiles.first()).absolutePath, 2048, settings.current.threads)
+            val (h, why) = try {
+                val h = TtsNative.nativeLoad(models.file(m).absolutePath, File(dir, m.extraFiles.first()).absolutePath, 2048, settings.current.threads)
+                h to if (h == 0L) TtsNative.nativeLoadError().ifBlank { "unknown error" } else ""
+            } catch (t: LinkageError) { // the engine itself isn't there
+                0L to (t.message ?: t.javaClass.simpleName)
+            }
             if (h == 0L) {
-                val why = TtsNative.nativeLoadError().ifBlank { "unknown error" }
                 note("Kokoro failed to load: $why")
                 _state.update { it.copy(loadingVoice = false, error = "Kokoro couldn't load: $why") }
                 return@launch

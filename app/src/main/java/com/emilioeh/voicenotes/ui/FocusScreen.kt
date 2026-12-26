@@ -293,7 +293,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Header(listener, s, f, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
+                            Header(s, f, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
+                            if (s.needsVoice) GetVoice(listener, s, Modifier.widthIn(max = 560.dp).padding(horizontal = 20.dp))
                             Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.widthIn(max = 560.dp))
                         }
                         AnimatedVisibility(
@@ -314,20 +315,25 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "textHeight",
                     )
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Header(listener, s, f, compact = pausedNav, modifier = Modifier.weight(1f).readableWidth())
+                        // Without the voice there's no word to follow: getting it takes the header's place,
+                        // whole, and the text gets what's left.
+                        val get = s.needsVoice && !focus
+                        if (!get) Header(s, f, compact = pausedNav, modifier = Modifier.weight(1f).readableWidth())
+                        if (s.needsVoice) GetVoice(listener, s, Modifier.readableWidth().padding(horizontal = 16.dp).padding(bottom = if (get) 12.dp else 0.dp))
                         val panel = MaterialTheme.colorScheme.surfaceContainer
                         Surface(
                             color = panel.copy(alpha = panel.alpha * (1f - f)),
                             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().then(if (get) Modifier.weight(1f) else Modifier),
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 AnimatedVisibility(
                                     visible = !focus,
+                                    modifier = if (get) Modifier.weight(1f) else Modifier,
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().height(textHeight).readableWidth()) { ReadingPane(listener, s) }
+                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight)).readableWidth()) { ReadingPane(listener, s) }
                                 }
                                 Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
                             }
@@ -335,7 +341,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     }
                 }
                 // Not in a folder yet: the folder it seems to belong in, over the top of the player.
-                if (!focus && reads.firstOrNull { it.id == id }?.folderId == null) {
+                if (!focus && !s.needsVoice && reads.firstOrNull { it.id == id }?.folderId == null) {
                     FolderIdeaBanner(
                         vm, "read:$id", onOther = { moving = true },
                         modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp),
@@ -373,7 +379,7 @@ internal fun FocusWave(t: Float, from: Offset, entering: Boolean, color: Color) 
  * Both always fit: the word takes the room it needs and the voice gets the rest, up to a cap.
  */
 @Composable
-private fun Header(listener: Listener, s: ListenState, f: Float, compact: Boolean, modifier: Modifier = Modifier) {
+private fun Header(s: ListenState, f: Float, compact: Boolean, modifier: Modifier = Modifier) {
     val c by animateFloatAsState(if (compact) 1f else 0f, tween(400), label = "compact")
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         val room = maxHeight
@@ -405,7 +411,6 @@ private fun Header(listener: Listener, s: ListenState, f: Float, compact: Boolea
                 },
             )
             Status(s)
-            if (s.needsVoice) GetVoice(listener, s)
             Spacer(Modifier.height(4.dp))
         }
     }
@@ -521,21 +526,25 @@ private fun Status(s: ListenState) {
     }
 }
 
+/** Offers the reading voice while it isn't on the phone. It takes the height it needs, so nothing in it is cut off. */
 @Composable
-private fun GetVoice(listener: Listener, s: ListenState) {
-    Panel(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun GetVoice(listener: Listener, s: ListenState, modifier: Modifier = Modifier) {
+    Panel(modifier.fillMaxWidth().padding(top = 8.dp).testTag("voice-card")) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Get the reading voice", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Pages are read by Kokoro, a voice that runs on your phone. It's a one-time download of about 270 MB.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
             val p = s.downloading
+            Text(
+                s.downloadFailed ?: "You need it once to press play. It's 270 MB and runs on your phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (s.downloadFailed != null) MaterialTheme.colorScheme.error else Color.Unspecified,
+            )
             if (p != null) {
                 LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth())
-                Text("Downloading… ${(p * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                Text("Downloading… ${(p * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag("voice-progress"))
             } else {
-                Button(onClick = { listener.downloadVoice() }, modifier = Modifier.testTag("get-voice")) { Text("Download Kokoro") }
+                Button(onClick = { listener.downloadVoice() }, modifier = Modifier.testTag("get-voice")) {
+                    Text(if (s.downloadFailed != null) "Try again" else "Download")
+                }
             }
         }
     }
@@ -855,11 +864,12 @@ private fun Controls(
         ) {
             Labeled("Focus", !focus) { FocusButton(focus, f, lerpDp(56.dp, 62.dp, f), onFocus, onFocusCenter) }
             SkipButton(back = true, seconds = 15, size = lerpDp(60.dp, 70.dp, f), enabled = ready, tag = "back") { listener.skip(-15f) }
+            // Without the voice, the big button gets it.
             RoundButton(
-                if (s.playing) R.drawable.ic_pause else R.drawable.ic_play,
-                if (s.playing) "Pause" else "Play",
-                lerpDp(84.dp, 108.dp, f), look.action, look.onAction, enabled = !s.needsVoice, tag = "play",
-            ) { listener.toggle() }
+                if (s.needsVoice) R.drawable.ic_download else if (s.playing) R.drawable.ic_pause else R.drawable.ic_play,
+                if (s.needsVoice) "Download the reading voice" else if (s.playing) "Pause" else "Play",
+                lerpDp(84.dp, 108.dp, f), look.action, look.onAction, enabled = !s.needsVoice || s.downloading == null, tag = "play",
+            ) { if (s.needsVoice) listener.downloadVoice() else listener.toggle() }
             SkipButton(back = false, seconds = 30, size = lerpDp(60.dp, 70.dp, f), enabled = ready, tag = "forward") { listener.skip(30f) }
             Labeled("Speed", !focus) {
                 SpeedButton(s.speed, lerpDp(56.dp, 62.dp, f)) {

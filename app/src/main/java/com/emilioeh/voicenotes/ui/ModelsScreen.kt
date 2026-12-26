@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +37,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -63,11 +66,15 @@ fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             // Clear, so the tabs sit on the same background as the bar above (no dark band on Night Glow).
-            TabRow(selectedTabIndex = tab, containerColor = Color.Transparent) {
-                listOf("Speech", "Summaries", "Settings").forEachIndexed { i, label ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
+            val tabs = @Composable {
+                listOf("Speech", "Summaries", "Listening", "Settings").forEachIndexed { i, label ->
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, maxLines = 1, softWrap = false) })
                 }
             }
+            // With large text the four don't fit side by side, so the row slides.
+            if (LocalDensity.current.fontScale > 1.15f || LocalConfiguration.current.screenWidthDp < 400) {
+                ScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, edgePadding = 0.dp, tabs = tabs)
+            } else TabRow(selectedTabIndex = tab, containerColor = Color.Transparent, tabs = tabs)
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).readableWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -75,6 +82,7 @@ fun ModelsScreen(vm: AppViewModel, initialTab: Int, host: @Composable () -> Unit
                 when (tab) {
                     0 -> ModelList(vm, ModelKind.WHISPER)
                     1 -> ModelList(vm, ModelKind.LLM)
+                    2 -> ListeningTab(vm)
                     else -> SettingsTab(vm)
                 }
             }
@@ -123,12 +131,46 @@ private fun ModelList(vm: AppViewModel, kind: ModelKind) {
     }
 }
 
+/** The voice that reads pages and books aloud. */
 @Composable
-private fun SpeakerSection(vm: AppViewModel) {
+private fun ListeningTab(vm: AppViewModel) {
+    Text("Reading voice", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Reads your books, articles and pages aloud, right on this phone. You need it once, before you can press play.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        "Free space: ${formatBytes(vm.core.models.freeBytes())}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    FixedModels(vm) { it.kind == ModelKind.VOICE }
+}
+
+/** Cards for models that are simply there or not, with nothing to choose between. */
+@Composable
+private fun FixedModels(vm: AppViewModel, which: (ModelInfo) -> Boolean) {
     val mm = vm.core.models
     val models by mm.models.collectAsStateWithLifecycle()
     val installed by mm.installed.collectAsStateWithLifecycle()
     val downloads by mm.downloads.collectAsStateWithLifecycle()
+    models.filter(which).forEach { m ->
+        ModelCard(
+            m = m,
+            installed = m.id in installed,
+            selected = m.id in installed,
+            progress = downloads[m.id],
+            onDownload = { mm.download(m)?.let { vm.message(it) } },
+            onCancel = { mm.cancelDownload(m) },
+            onUse = {},
+            onDelete = { mm.delete(m) },
+            onDismissError = { mm.clearFailure(m) },
+        )
+    }
+}
+
+@Composable
+private fun SpeakerSection(vm: AppViewModel) {
     val s by vm.core.settings.values.collectAsStateWithLifecycle()
 
     Text("While you record", style = MaterialTheme.typography.titleMedium)
@@ -148,19 +190,7 @@ private fun SpeakerSection(vm: AppViewModel) {
             modifier = Modifier.testTag("live-text-switch"),
         )
     }
-    models.filter { it.kind == ModelKind.LIVE }.forEach { m ->
-        ModelCard(
-            m = m,
-            installed = m.id in installed,
-            selected = m.id in installed,
-            progress = downloads[m.id],
-            onDownload = { mm.download(m)?.let { vm.message(it) } },
-            onCancel = { mm.cancelDownload(m) },
-            onUse = {},
-            onDelete = { mm.delete(m) },
-            onDismissError = { mm.clearFailure(m) },
-        )
-    }
+    FixedModels(vm) { it.kind == ModelKind.LIVE }
     HorizontalDivider()
     Text("After you record", style = MaterialTheme.typography.titleMedium)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,19 +214,7 @@ private fun SpeakerSection(vm: AppViewModel) {
         "Labels each part of the transcript with the person speaking, as Speaker 1, Speaker 2 and so on. You can rename them on each recording.",
         style = MaterialTheme.typography.bodyMedium,
     )
-    models.filter { it.kind == ModelKind.SPEAKER }.forEach { m ->
-        ModelCard(
-            m = m,
-            installed = m.id in installed,
-            selected = m.id in installed,
-            progress = downloads[m.id],
-            onDownload = { mm.download(m)?.let { vm.message(it) } },
-            onCancel = { mm.cancelDownload(m) },
-            onUse = {},
-            onDelete = { mm.delete(m) },
-            onDismissError = { mm.clearFailure(m) },
-        )
-    }
+    FixedModels(vm) { it.kind == ModelKind.SPEAKER }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Label speakers with every transcript", style = MaterialTheme.typography.titleSmall)
@@ -310,6 +328,14 @@ private fun SettingsTab(vm: AppViewModel) {
 
     // What happens after a recording, and who said what, come first: they're settings, not models.
     SpeakerSection(vm)
+    HorizontalDivider()
+
+    Text("Search and links", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Search finds what you meant, not only the same words. Links find ideas your recordings and reading share. Each needs its own small model.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    FixedModels(vm) { it.kind == ModelKind.SEARCH }
     HorizontalDivider()
 
     Text("Processing threads: ${s.threads}", style = MaterialTheme.typography.titleSmall)
