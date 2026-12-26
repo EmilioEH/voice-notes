@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   side:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       S: .github/bench/side
@@ -34,7 +34,7 @@ jobs:
           echo 'include(say.cmake)' >> llama/CMakeLists.txt
           cmake -S llama -B build -G Ninja -DSAY_SRC="$PWD/$S/say.cpp" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
             -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_APP=OFF \
-            -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 >/dev/null
+            -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_AVX=ON -DGGML_F16C=ON -DGGML_AVX2=ON -DGGML_FMA=ON >/dev/null
           cmake --build build --target kokoro_say | tail -2
           H=https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main
           curl -fsSL --retry 6 --retry-all-errors -o m.gguf $H/Kokoro-82M-F32.gguf
