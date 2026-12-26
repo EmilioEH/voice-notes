@@ -92,11 +92,17 @@ class ReadStore(context: Context) {
     private val _reads = MutableStateFlow<List<Read>>(emptyList())
     val reads: StateFlow<List<Read>> = _reads.asStateFlow()
 
+    /** Held while a file is written, apart from the store's own lock, so noting a new place never waits for it. */
+    private val files = Any()
+    private val unsaved = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val placeWriter = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "reads-place") }
+
     init { reload() }
 
     /** Reads the saved pieces from the phone, at the start and after they were brought back from a copy. */
     @Synchronized
     fun reload() {
+        flushPositions()
         _reads.value = dir.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
             .mapNotNull { f -> runCatching { Read.fromJson(JSONObject(f.readText())) }.getOrNull() }
             .sortedByDescending { it.createdAt }
@@ -105,21 +111,42 @@ class ReadStore(context: Context) {
     fun get(id: String): Read? = _reads.value.firstOrNull { it.id == id }
 
     @Synchronized
-    fun save(r: Read) {
-        val tmp = File(dir, "${r.id}.json.tmp")
-        tmp.writeText(r.toJson().toString())
-        tmp.renameTo(File(dir, "${r.id}.json"))
+    fun save(r: Read) = synchronized(files) {
+        write(r)
         _reads.value = (listOf(r) + _reads.value.filter { it.id != r.id }).sortedByDescending { it.createdAt }
     }
 
+    private fun write(r: Read) {
+        val tmp = File(dir, "${r.id}.json.tmp")
+        tmp.writeText(r.toJson().toString())
+        tmp.renameTo(File(dir, "${r.id}.json"))
+    }
+
     /** Saves where listening got to. [heard] false when the place was only jumped to, not listened from. */
+    @Synchronized
     fun setPosition(id: String, sentence: Int, total: Int, heard: Boolean = true) {
         val r = get(id) ?: return
         if (r.position == sentence && r.sentences == total) return
         // Moving on in the piece counts as listening to it today.
         val today = java.time.LocalDate.now().toEpochDay()
         val days = if (heard && sentence != r.position && today !in r.heardDays) (r.heardDays + today).takeLast(400) else r.heardDays
-        save(r.copy(position = sentence, sentences = total, heardDays = days))
+        setPlace(r.copy(position = sentence, sentences = total, heardDays = days))
+    }
+
+    /**
+     * A book's file holds all its text, so writing it takes a moment: too long for the player's thread
+     * or a tap. The place counts at once, and the file is written just after, on its own thread.
+     */
+    private fun setPlace(r: Read) {
+        _reads.value = _reads.value.map { if (it.id == r.id) r else it }
+        if (unsaved.add(r.id)) placeWriter.execute { flushPositions() }
+    }
+
+    private fun flushPositions() = synchronized(files) {
+        for (id in unsaved.toList()) {
+            unsaved.remove(id) // first, so a place noted from here on is written again
+            get(id)?.let(::write)
+        }
     }
 
     /** Moves it into a folder, or to home when [folderId] is null. */
@@ -128,7 +155,8 @@ class ReadStore(context: Context) {
         if (r.folderId != folderId) save(r.copy(folderId = folderId))
     }
 
-    fun delete(id: String) {
+    @Synchronized
+    fun delete(id: String) = synchronized(files) {
         File(dir, "$id.json").delete()
         _reads.value = _reads.value.filter { it.id != id }
     }

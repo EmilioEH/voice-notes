@@ -11,6 +11,7 @@
 #include "mtmd.h"
 #include "mtmd-helper.h"
 #include "sampling.h"
+#include "kokoro_windows.h"
 
 #include <algorithm>
 #include <atomic>
@@ -22,6 +23,9 @@
 #include <vector>
 
 namespace {
+
+// Frames of 25 ms worked out on both sides of a window and thrown away, so its edges sound right.
+constexpr int KOKORO_CONTEXT = 40;
 
 struct TtsHandle {
     common_params                 params;
@@ -46,6 +50,54 @@ void set_load_error(const std::string & e) {
     g_load_error = e;
     LOGE("tts: %s", e.c_str());
 }
+
+// Hands a window of sound to Kotlin as it's made (see TtsListener.onAudio).
+struct AudioOut {
+    JNIEnv *    env;
+    jobject     listener;
+    jmethodID   method;
+    TtsHandle * h;
+    size_t      sent = 0;   // samples handed over
+    size_t      before = 0; // samples of the stretches of text finished before this one
+    size_t      stretch = 0;
+};
+
+bool on_window(void * user, const float * samples, size_t n, size_t total) {
+    auto * o = static_cast<AudioOut *>(user);
+    if (o->h->abort) {
+        return false;
+    }
+    jfloatArray arr = o->env->NewFloatArray(static_cast<jsize>(n));
+    if (!arr) {
+        o->env->ExceptionClear();
+        o->h->last_error = "Not enough memory for the sound.";
+        return false;
+    }
+    o->env->SetFloatArrayRegion(arr, 0, static_cast<jsize>(n), samples);
+    o->sent    += n;
+    o->stretch += n;
+    const jboolean go = o->env->CallBooleanMethod(o->listener, o->method, arr, static_cast<jint>(o->before + total));
+    o->env->DeleteLocalRef(arr);
+    if (o->env->ExceptionCheck()) {
+        o->env->ExceptionClear();
+        o->h->last_error = "Handing over the sound failed.";
+        return false;
+    }
+    if (o->stretch >= total) { // a very long sentence is made in more than one stretch
+        o->before += total;
+        o->stretch = 0;
+    }
+    if (!go) {
+        o->h->abort = true;
+    }
+    return go;
+}
+
+// Kokoro reads this on the thread that makes the sound, for as long as this lives.
+struct WindowsGuard {
+    explicit WindowsGuard(vox_kokoro_windows * w) { vox_kokoro = w; }
+    ~WindowsGuard() { vox_kokoro = nullptr; }
+};
 
 bool on_abort(void * user_data) {
     return static_cast<TtsHandle *>(user_data)->abort.load();
@@ -161,12 +213,14 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeVoices(JNIEnv * env, jobject, jl
 }
 
 // Speaks text. Returns mono float PCM at nativeSampleRate(), or null on error or stop
-// (see nativeLastError). listener.onFrames(int) is called as audio frames are made.
+// (see nativeLastError; it's empty after a stop). listener.onFrames(int) is called as audio frames are made.
+// With window > 0 (Kokoro only) the sound goes to listener.onAudio(samples, total) a window at a time
+// instead, window frames of 25 ms each and firstWindow for the first, and an empty array comes back.
 JNIEXPORT jfloatArray JNICALL
 Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
         JNIEnv * env, jobject, jlong jhandle,
         jbyteArray jtext, jstring jvoice, jstring jlang,
-        jfloat speed, jint seed, jint maxFrames, jobject listener) {
+        jfloat speed, jint seed, jint maxFrames, jint firstWindow, jint window, jobject listener) {
     auto * h = reinterpret_cast<TtsHandle *>(jhandle);
     if (!h) {
         return nullptr;
@@ -362,11 +416,33 @@ Java_com_emilioeh_voicenotes_ai_TtsNative_nativeGenerate(
         }
     }
 
+    AudioOut out_to{env, listener, env->GetMethodID(lcls, "onAudio", "([FI)Z"), h};
+    vox_kokoro_windows windows;
+    const bool in_windows = window > 0 && info.type == MTMD_GEN_AUDIO_TYPE_KOKORO;
+    if (in_windows) {
+        windows.first    = std::max(1, static_cast<int>(firstWindow));
+        windows.next     = window;
+        windows.context  = KOKORO_CONTEXT;
+        windows.on_audio = on_window;
+        windows.user     = &out_to;
+    }
+    WindowsGuard windows_guard(in_windows ? &windows : nullptr);
+
     int32_t      sample_rate = 0;
     const char * data        = nullptr;
     size_t       data_len    = 0;
     int64_t      n_samples   = 0;
-    if (h->gen.get_output(&sample_rate, &data, &data_len, &n_samples) != 0 || !data) {
+    const bool made = h->gen.get_output(&sample_rate, &data, &data_len, &n_samples) == 0 && data;
+    if (h->abort) {
+        return nullptr;
+    }
+    if (made && in_windows) {
+        return env->NewFloatArray(0);
+    }
+    if (!made) {
+        if (!h->last_error.empty()) {
+            return nullptr;
+        }
         h->last_error = "The voice made no audio.";
         return nullptr;
     }

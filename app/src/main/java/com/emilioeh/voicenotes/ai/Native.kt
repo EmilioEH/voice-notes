@@ -83,7 +83,13 @@ object EmbedNative {
 
 interface TtsListener {
     /** Audio frames made so far for the current piece of text. */
-    fun onFrames(frames: Int)
+    fun onFrames(frames: Int) {}
+
+    /**
+     * When asked for windows: the next [samples] of about [total] in all. Called on the thread that
+     * makes the sound, which goes on once this returns. False stops the sentence.
+     */
+    fun onAudio(samples: FloatArray, total: Int): Boolean = true
 }
 
 /** On-device read-aloud voices through llama.cpp's libmtmd (Kokoro). */
@@ -102,6 +108,9 @@ object TtsNative {
         speed: Float,
         seed: Int,
         maxFrames: Int,
+        /** With [window] above 0 the sound goes to [TtsListener.onAudio] a window at a time, in frames of 25 ms. */
+        firstWindow: Int,
+        window: Int,
         listener: TtsListener,
     ): FloatArray?
     /** True for a model that copies a voice from a clip instead of shipping voices. */

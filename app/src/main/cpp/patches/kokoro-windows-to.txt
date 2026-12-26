@@ -1,0 +1,59 @@
+    // Vox Motif patch: the sound is made in windows, so its start can play while the rest is made (see kokoro_windows.h).
+    // What is said and how (durations, melody, loudness) is settled above for the whole sentence, so it sounds like one take.
+    std::vector<float> har;
+    mtmd_graph_kokoro::har_source(model, f0, params->gen_state->rng, har);
+    vox_kokoro_windows * win = vox_kokoro;
+    const int n_in   = (int) (asr.size() / n_frames);           // values per frame
+    const int n_rows = (mtmd_graph_kokoro::n_har_of(n_frames) - 1) / n_frames; // harmonic rows per frame
+    const int n_harm = (int) (har.size() / mtmd_graph_kokoro::n_har_of(n_frames));
+    const int n_samples = vox_kokoro_windows::samples_per_frame;
+    std::vector<float> tail; // the last window's sound past its end, to fade into the next one
+    params->out_audio->clear();
+    for (int from = 0; from < n_frames;) {
+        int to = n_frames;
+        if (win && win->on_audio) {
+            const int len = from == 0 ? win->first : win->next;
+            // no short leftover at the end: it joins the window before it
+            to = from + len + len / 2 >= n_frames ? n_frames : from + len;
+        }
+        const int lo = win ? std::max(0, from - win->context) : 0;
+        const int hi = win ? std::min(n_frames, to + win->context) : n_frames;
+        const std::vector<float> w_asr(asr.begin() + (size_t) lo * n_in, asr.begin() + (size_t) hi * n_in);
+        const std::vector<float> w_f0(f0.begin() + 2 * lo, f0.begin() + 2 * hi);
+        const std::vector<float> w_en(en.begin() + 2 * lo, en.begin() + 2 * hi);
+        const std::vector<float> w_har(har.begin() + (size_t) lo * n_rows * n_harm, har.begin() + ((size_t) hi * n_rows + 1) * n_harm);
+        std::vector<float> spec, wav;
+        mtmd_subctx_kokoro_io io;
+        io.stage    = mtmd_graph_kokoro::STAGE_DEC;
+        io.n_frames = hi - lo;
+        io.n_har    = (hi - lo) * n_rows + 1;
+        io.x        = &w_asr;
+        io.style    = &style_dec;
+        io.f0       = &w_f0;
+        io.en       = &w_en;
+        io.har      = &w_har;
+        io.out0     = &spec;
+        if (!run(io)) {
+            return false;
+        }
+        mtmd_graph_kokoro::istft(spec, wav);
+        const size_t cut_from = (size_t) (from - lo) * n_samples, cut_to = std::min(wav.size(), (size_t) (to - lo) * n_samples);
+        std::vector<float> part(wav.begin() + cut_from, wav.begin() + cut_to);
+        // both windows follow the same melody source, so their waves line up where they fade
+        for (size_t i = 0; i < std::min(tail.size(), part.size()); i++) {
+            const float t = (i + 0.5f) / tail.size();
+            part[i] = part[i] * t + tail[i] * (1.0f - t);
+        }
+        tail.assign(wav.begin() + cut_to, wav.begin() + std::min(wav.size(), cut_to + vox_kokoro_windows::fade));
+        from = to;
+        if (win && win->on_audio) {
+            if (!win->on_audio(win->user, part.data(), part.size(), (size_t) n_frames * n_samples)) {
+                return false;
+            }
+        } else {
+            params->out_audio->insert(params->out_audio->end(), part.begin(), part.end());
+        }
+    }
+    if (params->out_audio->empty()) {
+        params->out_audio->assign(1, 0.0f); // handed over above; the caller expects some sound
+    }
