@@ -50,6 +50,8 @@ class ListenTest {
     @Before fun setUp() {
         reset()
         E2e.grant(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+        // The question about a folder is checked elsewhere; run on their own, these tests would meet it first.
+        app.settings.update { copy(folderAsked = true) }
     }
 
     @After fun tearDown() {

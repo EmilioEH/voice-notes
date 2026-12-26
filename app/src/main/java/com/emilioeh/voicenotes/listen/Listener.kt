@@ -135,6 +135,8 @@ class Listener(
         @Volatile var levels = FloatArray(0)
         /** Quiet samples before the first word, passed over when someone is waiting for it. */
         @Volatile var quietStart = 0
+        /** Seconds of speech made in a second, going by its own windows after the first; 0 until there are two. */
+        @Volatile var rate = 0f
     }
 
     @Volatile private var voiceHandle = 0L
@@ -697,6 +699,8 @@ class Listener(
             private set
         private val t0 = System.currentTimeMillis()
         private var peak = 0f
+        private var firstAt = 0L
+        private var firstReady = 0
 
         override fun onAudio(samples: FloatArray, total: Int): Boolean {
             if (e != epoch || !wanted(i)) return false
@@ -717,6 +721,10 @@ class Listener(
                 m.quietStart = quietStart(m.live!!, ready)
                 firstAfter = System.currentTimeMillis() - t0
             }
+            // The first window also holds the work for the whole sentence, so it tells little about the rest.
+            val now = System.currentTimeMillis()
+            if (made == null) { firstAt = now; firstReady = ready }
+            else m.rate = (ready - firstReady) * 1000f / sampleRate / (now - firstAt).coerceAtLeast(1)
             m.ready = ready
             if (made == null) {
                 made = m
@@ -861,7 +869,8 @@ class Listener(
         /** Enough of [m] is there from [at] on to play it to its end while the rest is made. */
         private fun enough(m: Made, at: Int): Boolean {
             if (m.complete) return true
-            val speed = bitPace.coerceAtLeast(0.1f) / 1.2f // a little slower than measured, to be safe
+            // How fast this very sentence comes, or the ones before it; a little slower than measured, to be safe.
+            val speed = (m.rate.takeIf { it > 0f } ?: bitPace).coerceAtLeast(0.1f) / 1.15f
             val rate = sampleRate.toFloat()
             val left = (m.speech - at) / rate
             val have = (m.ready - at) / rate
