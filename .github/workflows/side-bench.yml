@@ -1,0 +1,58 @@
+name: Side by side voices
+
+# The same made-up passage in Kokoro's and Phonon's British women, on one machine. Lives on its own branch.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/side/**, .github/workflows/side-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: side-bench
+  cancel-in-progress: true
+
+jobs:
+  side:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      S: .github/bench/side
+    steps:
+      - uses: actions/checkout@v4
+      - run: lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Build Kokoro's engine
+        run: |
+          rev=$(sed -n 's/^set(LLAMA_CPP_REV *"\([0-9a-f]*\)").*/\1/p' app/src/main/cpp/CMakeLists.txt)
+          curl -fsSL --retry 5 -o llama.tgz "https://github.com/ggml-org/llama.cpp/archive/$rev.tar.gz"
+          mkdir llama && tar xzf llama.tgz -C llama --strip-components=1
+          cat > llama/say.cmake <<'C'
+          add_executable(kokoro_say ${SAY_SRC})
+          target_link_libraries(kokoro_say PRIVATE llama-common mtmd llama)
+          C
+          echo 'include(say.cmake)' >> llama/CMakeLists.txt
+          cmake -S llama -B build -G Ninja -DSAY_SRC="$PWD/$S/say.cpp" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF -DLLAMA_BUILD_TOOLS=OFF -DLLAMA_BUILD_APP=OFF \
+            -DLLAMA_BUILD_MTMD=ON -DMTMD_VIDEO=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 >/dev/null
+          cmake --build build --target kokoro_say | tail -2
+          H=https://huggingface.co/ggml-org/Kokoro-82M-GGUF/resolve/main
+          curl -fsSL --retry 6 --retry-all-errors -o m.gguf $H/Kokoro-82M-F32.gguf
+          curl -fsSL --retry 6 --retry-all-errors -o mm.gguf $H/mmproj-Kokoro-82M-F16.gguf
+      - name: Kokoro reads
+        run: |
+          X=$(find build -name kokoro_say -type f | head -1); : > kokoro.log
+          for v in bf_alice bf_emma bf_isabella bf_lily; do
+            $X m.gguf mm.gguf $S/passage.txt $v 4 k_${v}_ 2>err.log | sed 's/^MADE /MADE k /' >> kokoro.log || { tail -40 err.log; exit 1; }
+            $X m.gguf mm.gguf $S/donut.txt $v 4 d_${v}_ 2>err.log | sed 's/^MADE /MADE d /' >> kokoro.log || { tail -40 err.log; exit 1; }
+          done
+          $X m.gguf mm.gguf $S/donut.txt af_heart 4 x_ 2>err.log >> kokoro.log || true
+          cat kokoro.log; [ $(grep -c "^MADE k" kokoro.log) = 4 ]
+      - name: Get Phonon's tools
+        run: |
+          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python3 -m venv --system-site-packages env && . env/bin/activate
+          pip -q install torch --index-url https://download.pytorch.org/whl/cpu
+          pip -q install "transformers>=5.21" safetensors sentencepiece numpy librosa faster-whisper
+      - name: Phonon reads, and both are measured
+        run: . env/bin/activate; python3 $S/side.py $S 2>err.log || { tail -40 err.log; exit 1; }
