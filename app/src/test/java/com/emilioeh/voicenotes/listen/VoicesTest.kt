@@ -17,8 +17,8 @@ class VoicesTest {
     }
 
     @Test fun theLineHasAFixedOrder() {
-        assertEquals("British, adult, middle voice, lively and steady", named("Maeve").line)
-        val people = Regex("(British|American), (young|young adult|adult|middle-aged), (lower|middle|higher) voice, (calm|lively) and (slow|steady|quick)")
+        assertEquals("British, adult, middle voice, lively", named("Maeve").line)
+        val people = Regex("(British|American), (young|young adult|adult|middle-aged), (lower|middle|higher) voice, (calm|lively)( and slow| and quick)?")
         Voices.all.filter { it.group != Voices.Group.CHARACTERS }.forEach { assertTrue(it.line, people.matches(it.line)) }
     }
 

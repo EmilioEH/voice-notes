@@ -36,6 +36,14 @@ class VoicePickerTest : HomeStage() {
     /** The list is a sheet over the player, so the whole screen is pictured. */
     private fun whole(name: String) = captureScreenRoboImage("$PICTURES/$name.png")
 
+    /** There's no engine for the voice on the computer that draws these, so it says it couldn't load. */
+    private fun quiet() {
+        if (vm.core.models.byId("phonon-31m")!!.id in vm.core.models.installed.value && vm.core.listener.state.value.readId != null)
+            until("the voice to give up") { vm.core.listener.state.value.error != null }
+        vm.core.listener.clearError()
+        compose.waitForIdle()
+    }
+
     private fun picker(name: String, voice: Boolean = true, text: Float = 1f) {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)
         val teddy = Voices.all.first { it.name == "Teddy" }
@@ -43,6 +51,7 @@ class VoicePickerTest : HomeStage() {
         run({ ready(it, voice) }) {
             vm.navigate(Screen.Focus("tide"))
             until("the voice") { has("voice-chip") }
+            quiet()
             tag("voice-chip").performClick()
             until("the list") { has("voice-list") && has("voice-Teddy") }
             if (!voice) tag("try-Teddy").assertIsNotEnabled()
@@ -75,6 +84,7 @@ class VoicePickerTest : HomeStage() {
         run({ ready(it, true) }) {
             vm.navigate(Screen.Models(2))
             until("who reads") { has("pick-voice") }
+            quiet()
             shot("voices-settings")
             tag("pick-voice").performClick()
             until("the list") { has("voice-list") }

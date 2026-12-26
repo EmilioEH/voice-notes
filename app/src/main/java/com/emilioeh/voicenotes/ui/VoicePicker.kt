@@ -2,6 +2,7 @@ package com.emilioeh.voicenotes.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -86,12 +88,12 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
                 Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
             }
             // Straight to a group: the list is long.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 var at = 0
                 groups.forEach { (label, voices) ->
                     val target = at
                     at += voices.size + 1
-                    TabPill(label, selected = list.firstVisibleItemIndex in target until at, tag = "voices-" + label.lowercase(), modifier = Modifier.weight(1f)) {
+                    TabPill(label, selected = list.firstVisibleItemIndex in target until at, tag = "voices-" + label.lowercase(), modifier = Modifier, side = 20.dp) {
                         scope.launch { list.animateScrollToItem(target) }
                     }
                 }

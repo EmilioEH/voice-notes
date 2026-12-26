@@ -81,7 +81,7 @@ internal fun OutlineSheet(vm: AppViewModel, s: ListenState, cum: IntArray, onDis
 }
 
 @Composable
-internal fun TabPill(label: String, selected: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun TabPill(label: String, selected: Boolean, tag: String, modifier: Modifier, side: androidx.compose.ui.unit.Dp = 0.dp, onClick: () -> Unit) {
     val look = LocalLook.current
     Surface(
         onClick = onClick,
@@ -92,7 +92,7 @@ internal fun TabPill(label: String, selected: Boolean, tag: String, modifier: Mo
     ) {
         Text(
             label, style = MaterialTheme.typography.titleSmall, maxLines = 1,
-            modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth(),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = side).fillMaxWidth(),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }

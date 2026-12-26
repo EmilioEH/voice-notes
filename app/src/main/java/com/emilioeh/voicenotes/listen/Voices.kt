@@ -11,10 +11,11 @@ import com.emilioeh.voicenotes.listen.Voices.Group.WOMEN
 object Voices {
     enum class Group(val label: String) { WOMEN("Women"), MEN("Men"), CHARACTERS("Characters") }
     enum class Pitch(val word: String) { LOWER("lower voice"), MIDDLE("middle voice"), HIGHER("higher voice") }
-    enum class Pace(val word: String) { SLOW("slow"), STEADY("steady"), QUICK("quick") }
+    enum class Pace(val word: String) { SLOW(" and slow"), STEADY(""), QUICK(" and quick") }
 
     /**
-     * [line] says what to expect, always in the same order: accent, age, pitch, feel. [gain] brings every
+     * [line] says what to expect, always in the same order: accent, age, pitch, feel. The pace is only
+     * named when it stands out. [gain] brings every
      * voice to about the same loudness, and [hello] is what it says when you try it.
      */
     class Voice(
@@ -22,7 +23,7 @@ object Voices {
         internal val accent: String = "", internal val pitch: Pitch = Pitch.MIDDLE,
     ) {
         constructor(id: String, name: String, group: Group, accent: String, age: String, pitch: Pitch, lively: Boolean, pace: Pace, gain: Float) : this(
-            id, name, group, gain, "$accent, $age, ${pitch.word}, ${if (lively) "lively" else "calm"} and ${pace.word}",
+            id, name, group, gain, "$accent, $age, ${pitch.word}, ${if (lively) "lively" else "calm"}${pace.word}",
             "Hello, I'm $name. I'd be happy to read to you.", accent, pitch,
         )
 
