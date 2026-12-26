@@ -5,8 +5,7 @@ internal object NativeLib {
     init {
         com.emilioeh.voicenotes.diag.CrashReporter.crumb("loading native library")
         System.loadLibrary("voicenotes")
-        val dir = java.io.File(com.emilioeh.voicenotes.VoiceNotesApp.instance.filesDir, "diag").apply { mkdirs() }
-        nativeSetLogFile(java.io.File(dir, "native.log").absolutePath)
+        nativeSetLogFile(com.emilioeh.voicenotes.diag.CrashReporter.engineLog.absolutePath)
     }
 
     external fun nativeSetLogFile(path: String)

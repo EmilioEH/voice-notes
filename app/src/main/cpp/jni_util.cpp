@@ -32,7 +32,8 @@ void append_log_file(const char * level, const char * text) {
     time_t now = time(nullptr);
     struct tm tmv;
     localtime_r(&now, &tmv);
-    strftime(ts, sizeof(ts), "%H:%M:%S", &tmv);
+    // With the day: a report can be about last night (same form as Runs.stamp).
+    strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmv);
     fprintf(f, "%s %s %s", ts, level, text);
     const size_t n = strlen(text);
     if (n == 0 || text[n - 1] != '\n') {

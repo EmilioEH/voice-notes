@@ -51,10 +51,18 @@ class VoiceNotesApp : Application() {
     val folderIdeas by lazy { com.emilioeh.voicenotes.data.FolderIdeas(this) }
 
     /** Reads a saved page aloud with Kokoro. */
-    val listener by lazy { com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads) }
+    val listener by lazy {
+        com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads).also { l ->
+            appScope.launchCatching { l.state.map { it.playing }.distinctUntilChanged().collect { com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it) } }
+        }
+    }
 
     /** Ask a question about what's being heard. */
-    val asker by lazy { com.emilioeh.voicenotes.listen.Asker(this) }
+    val asker by lazy {
+        com.emilioeh.voicenotes.listen.Asker(this).also { a ->
+            appScope.launchCatching { a.state.map { it.busy }.distinctUntilChanged().collect { com.emilioeh.voicenotes.diag.CrashReporter.working("answering a question", it) } }
+        }
+    }
 
     /** The Notra was plugged in while the app is open: the screen brings in new recordings. */
     val notraConnected = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -83,12 +91,16 @@ class VoiceNotesApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: android.app.Activity) {
                 startedActivities++
+                com.emilioeh.voicenotes.diag.CrashReporter.now { copy(onScreen = true) }
                 // Folder ideas found while the app was closed get their names now that it's open.
                 if (startedActivities == 1) runCatching { folderIdeas.nameIfWaiting() }
             }
             override fun onActivityStopped(a: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
-                if (startedActivities == 0) mirror.flush()
+                if (startedActivities == 0) {
+                    com.emilioeh.voicenotes.diag.CrashReporter.now { copy(onScreen = false) }
+                    mirror.flush()
+                }
             }
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
             override fun onActivityResumed(a: android.app.Activity) {}
@@ -97,11 +109,27 @@ class VoiceNotesApp : Application() {
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
         createChannels()
+        noteWhatRuns()
         watchForQuickActions()
         keepIndexUpToDate()
         keepFolderIdeasUpToDate()
         keepConnectionsWaiting()
         keepFolderUpToDate()
+    }
+
+    /** Keeps what the app is up to, so a report about a close can say it and an ordinary close stays quiet. */
+    private fun noteWhatRuns() {
+        val notes = com.emilioeh.voicenotes.diag.CrashReporter
+        appScope.launchCatching { com.emilioeh.voicenotes.work.RecordingService.state.map { it.active }.distinctUntilChanged().collect { on -> notes.now { copy(recording = on) } } }
+        appScope.launchCatching {
+            var last: String? = null
+            jobs.asked.collect { what ->
+                last?.let { notes.working(it, false) }
+                what?.let { notes.working(it, true) }
+                last = what
+            }
+        }
+        appScope.launchCatching { mirror.state.map { it.arriving != null }.distinctUntilChanged().collect { notes.working("bringing in the folder", it) } }
     }
 
     /** Whatever changes in the app is saved to the user's folder a moment later. */

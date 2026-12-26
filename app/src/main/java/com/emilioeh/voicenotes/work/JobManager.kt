@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
@@ -104,6 +106,14 @@ class JobManager(private val context: Context) {
 
     @Volatile private var cancelCurrent = false
 
+    /** The charging job is finding links: nobody asked for it, and it goes on another night. */
+    @Volatile private var byItself = false
+
+    /** What the user would miss if the app closed now, or null. New folder names are found again by themselves too. */
+    val asked: kotlinx.coroutines.flow.Flow<String?> = _current.map { it?.job }.distinctUntilChanged().map { job ->
+        job?.takeIf { !byItself && it !is Job.NameFolders }?.let { "working on: ${describe(it).substringBefore(" (")}" }
+    }
+
     fun transcribe(recordingId: String) = enqueue(Job.Transcribe(ids.getAndIncrement(), recordingId))
 
     /**
@@ -175,6 +185,7 @@ class JobManager(private val context: Context) {
         val job = Job.Connections(ids.getAndIncrement())
         try {
             cancelCurrent = false
+            byItself = true
             llama.giveUp = { cancelCurrent || shouldStop() }
             runConnections(job, { _current.value = it }, shouldStop)
         } catch (t: Throwable) {
@@ -183,6 +194,7 @@ class JobManager(private val context: Context) {
             _current.value = null
             llama.release()
             llama.giveUp = { cancelCurrent }
+            byItself = false
             running.set(false)
         }
         // Anything queued meanwhile still runs.

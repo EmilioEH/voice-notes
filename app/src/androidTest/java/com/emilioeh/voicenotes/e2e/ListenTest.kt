@@ -105,9 +105,7 @@ class ListenTest {
         Thread.getAllStackTraces().filterKeys { it.name.startsWith("listen") || it.name == "main" }.forEach { (t, st) ->
             log("thread ${t.name} ${t.state}: " + st.take(12).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" })
         }
-        val diag = java.io.File(app.filesDir, "diag")
-        runCatching { log("breadcrumb: " + java.io.File(diag, "breadcrumb.txt").readText()) }
-        runCatching { java.io.File(diag, "native.log").readLines().takeLast(40).forEach { log("native: $it") } }
+        com.emilioeh.voicenotes.diag.CrashReporter.diagnostics(app).lines().forEach { log("report: $it") }
         log("state: " + app.listener.state.value.copy(sentences = emptyList()))
     }
 

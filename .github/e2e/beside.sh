@@ -34,4 +34,5 @@ run $NEW t03_freshInstall_bringsItAllBack
 older | diff "$OUT/older-before.txt" - && echo "Still as they were." || result=1
 [ $result = 0 ] || adb logcat -d -s VoiceNotesE2E:V AndroidRuntime:E VoiceNotes:V | tail -60
 cat "$OUT"/t0*.txt | grep -E "^OK|FAIL|Error"
+bash .github/e2e/closes.sh || result=1
 exit $result
