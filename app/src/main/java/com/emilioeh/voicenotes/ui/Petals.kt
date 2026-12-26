@@ -178,7 +178,11 @@ internal class PetalMotion(people: List<Int>) {
         val dt = min(50f, ms) / 1000f
         if (winding >= 0f) {
             winding += dt * 1000f
-            if (winding >= 170f) { winding = -1f; wait = 240f; pop() }
+            if (winding >= 170f) {
+                winding = -1f
+                // The voice it wound up for may have gone again.
+                if (count < target.size) { wait = 240f; pop() } else squeeze.to = 0f
+            }
         } else if (wait > 0f) wait -= dt * 1000f
         else if (count == target.size && more.to != (if (crowd) DOT else 0f)) {
             more.to = if (crowd) DOT else 0f

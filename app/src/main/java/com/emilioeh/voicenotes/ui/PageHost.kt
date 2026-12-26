@@ -18,6 +18,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,8 +107,9 @@ internal class Page(val key: String, val screen: Screen, val card: String?, star
     /** 0 is the card, 1 the whole page. */
     val grow = Animatable(start)
     val out = Animatable(1f)
-    var leaving = false
-    var fading = false
+    // State, so the page's own box hears of it even when nothing else about it changed.
+    var leaving by mutableStateOf(false)
+    var fading by mutableStateOf(false)
     /** Where the page's own area is, and where its card was last seen. */
     var place: LayoutCoordinates? = null
     var from: Rect? = null
@@ -116,7 +118,7 @@ internal class Page(val key: String, val screen: Screen, val card: String?, star
 /** The pages on screen, lowest first: usually one, two while one becomes the other. */
 @androidx.compose.runtime.Stable
 internal class Pages(private val spots: Spots) {
-    var all: List<Page> = emptyList()
+    var all: List<Page> by mutableStateOf(emptyList())
         private set
     private var last: List<Screen> = emptyList()
     /** Goes up when a move ends and a page can go. */

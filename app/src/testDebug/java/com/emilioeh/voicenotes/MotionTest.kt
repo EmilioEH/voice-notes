@@ -88,16 +88,22 @@ class MotionTest : HomeStage() {
 
     private val panel = listOf(0, 50, 100, 150, 200, 260, 350, 600)
     private fun tap(t: String) { compose.onAllNodesWithTag(t, useUnmergedTree = true).onFirst().performClick() }
+    /** A tap on a card's heading: its middle may hold a button or a box to tick. */
+    private fun tapTop(t: String) { compose.onAllNodesWithTag(t, useUnmergedTree = true).onFirst().performTouchInput { click(Offset(24f, 24f)) } }
 
     // ---- pictures
 
     private fun card(name: String, card: String, page: String, tab: Tab = Tab.TODAY) = run({ seed(it); vm.showTab(tab) }) {
         waitTag(card)
         // Once through, so the page has what it shows and the film is of the move alone.
-        tap(card); waitTag(page); vm.back(); waitTag(card)
-        film("$name-open", panel) { tap(card) }
+        val under = vm.stack.value
+        fun open() { tapTop(card); until(page) { vm.stack.value.size > under.size && has(page) } }
+        open(); vm.back(); compose.mainClock.advanceTimeBy(1_000); waitTag(card)
+        film("$name-open", panel) { tapTop(card) }
+        assertEquals("the card opened nothing", under.size + 1, vm.stack.value.size)
         film("$name-back", listOf(0, 30, 60, 100, 140, 180, 220, 300)) { vm.back() }
-        assertEquals(1, vm.stack.value.size.let { if (tab == Tab.LIBRARY) it - 1 else it })
+        assertEquals(under, vm.stack.value)
+        assertEquals("a page was left behind", 1, compose.onAllNodesWithTag("page-title").fetchSemanticsNodes().size)
     }
 
     @Test @Config(qualifiers = "$FOLDED-notnight") fun todosCard() = card("motion-todos-folded-light", "todos", "page-title")
@@ -110,6 +116,7 @@ class MotionTest : HomeStage() {
         waitTag("hero-link")
         tap("tab-library"); waitTag("folder-Garden"); tap("tab-today"); waitTag("hero-link")
         film(name, listOf(0, 50, 100, 150, 200, 260, 350, 500)) { tap("tab-library") }
+        assertEquals("the old page is still there", 1, compose.onAllNodesWithTag("page-title").fetchSemanticsNodes().size)
     }
 
     @Test @Config(qualifiers = "$FOLDED-notnight") fun tabsFolded() = tabs("motion-tabs-folded-light")
@@ -155,6 +162,7 @@ class MotionTest : HomeStage() {
             else if (what == 3 && has("add")) { tap("add"); compose.mainClock.advanceTimeBy(r.nextLong(1, 300)); tap("add") }
             else {
                 val there = safe.flatMap { t -> compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.center } }
+                if (there.isEmpty()) { vm.back(); compose.mainClock.advanceTimeBy(r.nextLong(1, 220), ignoreFrameDuration = true); return@repeat }
                 val at = there[r.nextInt(there.size)]
                 compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(at.x.coerceIn(1f, width - 2f), at.y.coerceIn(1f, height - 2f))) }
             }
@@ -189,7 +197,7 @@ class MotionTest : HomeStage() {
         Settings.Global.putFloat(app.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
         run({ seed(it) }) {
             waitTag("todos")
-            tap("todos"); compose.mainClock.advanceTimeBy(48)
+            tapTop("todos"); compose.mainClock.advanceTimeBy(48)
             assertTrue("Today is still under the page", !has("today-list"))
             assertTrue(has("page-title"))
             vm.back(); compose.mainClock.advanceTimeBy(48)

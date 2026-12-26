@@ -116,7 +116,12 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecorderScreen(vm: AppViewModel, host: @Composable () -> Unit) {
-    val s by RecordingService.state.collectAsStateWithLifecycle()
+    val now by RecordingService.state.collectAsStateWithLifecycle()
+    // While the finished recording's page comes in over it, this one stays as it was at the stop.
+    val stack by vm.stack.collectAsStateWithLifecycle()
+    val held = remember { arrayOf(now) }
+    if (now.active) held[0] = now
+    val s = if (stack.last() == Screen.Recorder) now else held[0]
     val live by LiveSession.state.collectAsStateWithLifecycle()
     val look = LocalLook.current
     val energy by animateFloatAsState(
