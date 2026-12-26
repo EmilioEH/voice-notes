@@ -267,13 +267,13 @@ internal fun Modifier.arrives(a: Arrive?, i: Int): Modifier = if (a == null) thi
 internal class ArrivingList(private val base: LazyListScope, private val arrive: Arrive, private var next: Int) : LazyListScope by base {
     override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
         val i = next++
-        base.item(key, contentType) { Box(Modifier.arrives(arrive, i), propagateMinConstraints = true) { content() } }
+        base.item(key, contentType) { Box(Modifier.arrives(this@ArrivingList.arrive, i), propagateMinConstraints = true) { content() } }
     }
 
     override fun items(count: Int, key: ((index: Int) -> Any)?, contentType: (index: Int) -> Any?, itemContent: @Composable LazyItemScope.(index: Int) -> Unit) {
         val first = next
         next += count
-        base.items(count, key, contentType) { k -> Box(Modifier.arrives(arrive, first + k), propagateMinConstraints = true) { itemContent(k) } }
+        base.items(count, key, contentType) { k -> Box(Modifier.arrives(this@ArrivingList.arrive, first + k), propagateMinConstraints = true) { itemContent(k) } }
     }
 }
 

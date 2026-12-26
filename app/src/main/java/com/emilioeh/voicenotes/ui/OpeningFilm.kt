@@ -32,6 +32,8 @@ internal class OpeningFilm(
     private val ink0: Float,
     private val ink1: Float,
     val end: Float,
+    /** How long before the line sets off its first dot of ink shows. */
+    private val lead: Float = 0.12f,
 ) {
     private class Bar(val x: Float, top: Float, bottom: Float, val color: Color) {
         val mid = (top + bottom) / 2f
@@ -118,7 +120,7 @@ internal class OpeningFilm(
     }
 
     private fun DrawScope.line(t: Float, calm: Float, ground: Color, ink: Color) {
-        val first = ink0 - 0.12f
+        val first = ink0 - lead
         if (t < first) return
         val at = front(t)
         // The ink runs on past its end and comes back.
@@ -179,7 +181,7 @@ internal class OpeningFilm(
         /** Plays the first time after installing or updating. */
         val LONG = OpeningFilm(dot = 0.12f, press = 0.50f, burst = 0.62f, words = listOf(0.86f to 0.75f, 1.08f to 1f, 1.34f to 0.62f), ink0 = 1.62f, ink1 = 2.20f, end = 2.9f)
         /** Plays on later starts. */
-        val SHORT = OpeningFilm(dot = 0.03f, press = 0.17f, burst = 0.25f, words = emptyList(), ink0 = 0.46f, ink1 = 0.90f, end = 1.55f)
+        val SHORT = OpeningFilm(dot = 0.03f, press = 0.17f, burst = 0.25f, words = emptyList(), ink0 = 0.46f, ink1 = 0.90f, end = 1.55f, lead = 0.07f)
 
         private const val WIDE = 7.94f
         private const val LINE = 2.64f

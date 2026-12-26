@@ -127,7 +127,7 @@ internal class Curve(private val xs: FloatArray, private val ys: FloatArray) {
 
 /**
  * The brush line: points from one end to the other, each with its own width, as one filled shape.
- * The round ends are drawn as dots on top (see [brushEnds]).
+ * The round ends are the caller's: a dot on each.
  */
 internal fun brush(points: List<Offset>, width: FloatArray): Path {
     val n = points.size
