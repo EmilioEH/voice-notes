@@ -319,8 +319,9 @@ class Listener(
     }
 
     /**
-     * Stops all work while paused: making the voice ahead, the model for answers and the player's thread. What was already made is kept, and Play starts it all again from here, so a
-     * paused piece uses no processor time in the background.
+     * Stops all work while paused: making the voice ahead, the model for answers and the player's thread.
+     * What was already made is kept, and Play starts it all again from here, so a paused piece uses no
+     * processor time in the background.
      */
     private fun rest() {
         note("resting while paused")
@@ -976,8 +977,8 @@ class Listener(
         private const val REST_AFTER_MS = 60_000L
         /** Seconds of a sentence that have to be there before it starts. */
         private const val FIRST_SEC = 0.3f
-        /** Cores the voice works on: the fast ones on a phone. More only makes it warmer. */
-        private const val THREADS = 4
+        /** Cores the voice works on. Two make speech about ten times faster than it plays; more mostly warm the phone. */
+        private const val THREADS = 2
         private const val PREF_FAVORITES = "listen_favorites"
         private const val PREF_VOICE = "listen_voice"
         private const val PREF_SPEED = "listen_speed"
