@@ -12,7 +12,7 @@ def pace(x):
 # mood of each line of passage2.txt: length against the plain reading, loudness in dB, temperature, pause after in seconds
 MOODS = [(1.10, 0, .5, .8), (1.0, 0, .5, .7), (1.05, 0, .7, .7), (1.22, -3, .3, 1.1), (.93, 1, .8, .7), (.86, 3, .9, .5), (1.12, -2, .7, 1.2), (1.28, -5, .3, .5)]
 assert len(MOODS) == len(lines)
-STEPS = [-2, -1, -.5, -.25, -.1, 0, .1, .25, .5, 1, 2]
+STEPS = [-.4, -.25, -.15, -.07, 0, .1, .2, .3, .5]  # past these the voice drops words or drags
 
 def right(a, l):
     t = " ".join(s.text for s in asr.transcribe(librosa.resample(a, orig_sr=SR, target_sr=16000))[0]); a_, b_ = w(l), w(t)
