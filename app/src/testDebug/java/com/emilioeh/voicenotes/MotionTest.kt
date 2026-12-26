@@ -190,19 +190,22 @@ class MotionTest : HomeStage() {
         val did = ArrayList<String>()
         repeat(tries) { n ->
             val before = vm.stack.value
+            var tapped = ""
             val what = r.nextInt(12)
             if (what < 3) vm.back()
             else if (what == 3 && has("add")) { tap("add"); compose.mainClock.advanceTimeBy(r.nextLong(1, 300)); if (has("add")) tap("add") }
             else {
-                val there = safe.flatMap { t -> compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot.center } }
+                val there = safe.flatMap { t -> compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().map { t to it.boundsInRoot.center } }
                 if (there.isEmpty()) { vm.back(); compose.mainClock.advanceTimeBy(r.nextLong(1, 220), ignoreFrameDuration = true); return@repeat }
-                val at = there[r.nextInt(there.size)]
-                compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(at.x.coerceIn(1f, width - 2f), at.y.coerceIn(1f, height - 2f))) }
+                val (name, at) = there[r.nextInt(there.size)]
+                tapped = name
+                did += "tap $name"
+                try { compose.onAllNodes(isRoot()).onFirst().performTouchInput { click(Offset(at.x.coerceIn(1f, width - 2f), at.y.coerceIn(1f, height - 2f))) } } catch (t: Throwable) { throw AssertionError("tap $n, after ${did.takeLast(14)}", t) }
             }
             compose.mainClock.advanceTimeBy(r.nextLong(1, if (n % 10 == 9) 900 else 220), ignoreFrameDuration = true)
             if (n % 7 == 0) Thread.sleep(5)
             if (vm.stack.value != before) moved++
-            did += vm.stack.value.last().toString().take(24)
+            did += (if (what < 3) "back" else if (tapped.isEmpty()) "+" else "") + " at " + vm.stack.value.last().toString().take(24)
             assertTrue("tap $n left nothing open", vm.stack.value.isNotEmpty())
         }
         assertTrue("only $moved of $tries taps did anything", moved > tries / 5)
