@@ -976,7 +976,7 @@ class Listener(
         private const val AHEAD = 24
         private const val REST_AFTER_MS = 60_000L
         /** Seconds of a sentence that have to be there before it starts. */
-        private const val FIRST_SEC = 0.3f
+        private const val FIRST_SEC = 0.5f
         /** Cores the voice works on. Two make speech about ten times faster than it plays; more mostly warm the phone. */
         private const val THREADS = 2
         private const val PREF_FAVORITES = "listen_favorites"

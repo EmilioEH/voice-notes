@@ -47,16 +47,12 @@ class VoicePickerTest : HomeStage() {
     private fun picker(name: String, voice: Boolean = true, text: Float = 1f) {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)
         val teddy = Voices.all.first { it.name == "Teddy" }
-        app.getSharedPreferences("listen", Context.MODE_PRIVATE).edit().putStringSet("listen_favorites", setOf(teddy.id)).commit()
-        run({ ready(it, voice) }) {
+        run({ c -> ready(c, voice); c.listener.favorites.value.forEach { c.listener.setFavorite(it, false) }; c.listener.setFavorite(teddy.id, true) }) {
             vm.navigate(Screen.Focus("tide"))
             until("the piece") { has("voice-chip") && vm.core.listener.state.value.let { it.readId == "tide" && it.sentences.isNotEmpty() } }
             quiet()
             tag("voice-chip").performClick()
-            try { until("the list") { has("voice-list") && has("voice-Teddy") } } catch (t: Throwable) {
-                whole("$name-stuck")
-                throw AssertionError("chip ${tag("voice-chip").fetchSemanticsNode().boundsInRoot}, sheet ${has("voice-sheet")}, list ${has("voice-list")}, state ${vm.core.listener.state.value.copy(sentences = emptyList(), paragraphs = emptyList(), headings = emptyList())}, screens ${vm.stack.value}", t)
-            }
+            until("the list") { has("voice-list") && has("voice-Teddy") }
             if (!voice) tag("try-Teddy").assertIsNotEnabled()
             whole(name)
             // Straight to the men, then pick one.
@@ -83,14 +79,6 @@ class VoicePickerTest : HomeStage() {
     @Test @Config(qualifiers = "$OPEN-night") fun openDark() = picker("voices-open-dark")
     @Test @Config(qualifiers = "$FOLDED-night") fun noVoiceYet() = picker("voices-novoice", voice = false)
 
-    @Test @Config(qualifiers = "$FOLDED-night") fun again1() = picker("voices-again1")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again2() = picker("voices-again2")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again3() = picker("voices-again3")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again4() = picker("voices-again4")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again5() = picker("voices-again5")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again6() = picker("voices-again6")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again7() = picker("voices-again7")
-    @Test @Config(qualifiers = "$FOLDED-night") fun again8() = picker("voices-again8")
 
     @Test @Config(qualifiers = "$FOLDED-night") fun fromSettings() {
         run({ ready(it, true) }) {
