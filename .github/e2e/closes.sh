@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Closes the app for real the way Android does (signal 9, which needs a root shell), and checks which closes get
-# the "closed unexpectedly" message on the next open. Called by update-check.yml after beside.sh.
+# the "closed unexpectedly" message on the next open. Called at the end of beside.sh.
 set -u
 P=com.emilioeh.voxmotif
 CODE=com.emilioeh.voicenotes
