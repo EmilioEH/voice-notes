@@ -150,11 +150,44 @@ class MotionTest : HomeStage() {
 
     // ---- cut short
 
+    /** Something still asks for frames, so the screen never rests. */
+    private fun busy() = androidx.compose.runtime.Recomposer.runningRecomposers.value.any { it.hasPendingWork }
+
+    private fun rests(where: String) {
+        for (i in 0 until 20) { if (!busy()) return; Thread.sleep(20); compose.mainClock.advanceTimeBy(500) }
+        val tags = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.TestTag), useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] }.distinct()
+        throw AssertionError("$where never rests. On screen: $tags")
+    }
+
+    /** Each page by itself, at rest in the light look, asks for no frames. */
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun pagesRest() = run({ seed(it) }) {
+        waitTag("hero-link"); rests("Today")
+        val bad = ArrayList<String>()
+        fun page(name: String, go: () -> Unit) {
+            go(); compose.mainClock.advanceTimeBy(1_500); Thread.sleep(100); compose.mainClock.advanceTimeBy(500)
+            try { rests(name) } catch (e: AssertionError) { bad += e.message!! }
+            while (vm.stack.value.size > 1) vm.back()
+            compose.mainClock.advanceTimeBy(1_500)
+            try { rests("Today after $name") } catch (e: AssertionError) { bad += e.message!! }
+        }
+        page("the + menu") { tap("add"); compose.mainClock.advanceTimeBy(600); tap("add") }
+        page("To-dos") { tapTop("todos") }
+        page("the recap") { tap("recap-card") }
+        page("the Library") { tap("tab-library") }
+        page("a recording") { vm.navigate(Screen.Detail(vm.core.store.recordings.value.first().id)) }
+        page("a folder") { vm.openFolder(vm.core.folders.folders.value.first { it.name == "Garden" }.id) }
+        page("search") { tap("search"); compose.mainClock.advanceTimeBy(300); vm.back() }
+        page("Links") { tap("tab-links") }
+        assertEquals("", bad.joinToString("\n"))
+    }
+
     private fun taps(seed: Int, tries: Int) = run({ seed(it) }) {
         waitTag("hero-link"); waitTag("todos")
         val r = Random(seed)
         val safe = listOf("tab-today", "tab-library", "tab-links", "tab-today", "todos", "recap-card", "hero-link", "rec-row", "folder-Garden", "folder-Seeds", "search", "work")
         var moved = 0
+        val did = ArrayList<String>()
         repeat(tries) { n ->
             val before = vm.stack.value
             val what = r.nextInt(12)
@@ -169,6 +202,7 @@ class MotionTest : HomeStage() {
             compose.mainClock.advanceTimeBy(r.nextLong(1, if (n % 10 == 9) 900 else 220), ignoreFrameDuration = true)
             if (n % 7 == 0) Thread.sleep(5)
             if (vm.stack.value != before) moved++
+            did += vm.stack.value.last().toString().take(24)
             assertTrue("tap $n left nothing open", vm.stack.value.isNotEmpty())
         }
         assertTrue("only $moved of $tries taps did anything", moved > tries / 5)
@@ -183,10 +217,7 @@ class MotionTest : HomeStage() {
         compose.mainClock.advanceTimeBy(700)
         val b = BitmapFactory.decodeFile(frame("taps$seed", 1, false).path)
         assertEquals("something is still moving", 0, differ(a, b))
-        // Nothing asks for another frame, or this would never come back.
-        compose.mainClock.autoAdvance = true
-        compose.waitForIdle()
-        compose.mainClock.autoAdvance = false
+        rests("Today after ${did.takeLast(25)}")
     }
 
     @Test @Config(qualifiers = "$FOLDED-notnight") fun tapsFolded() = taps(1, 300)
