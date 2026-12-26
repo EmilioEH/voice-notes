@@ -4,10 +4,11 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.PlaybackParams
 import android.os.Build
 import com.emilioeh.voicenotes.ai.LlamaEngine
-import com.emilioeh.voicenotes.ai.TtsListener
-import com.emilioeh.voicenotes.ai.TtsNative
+import com.emilioeh.voicenotes.ai.Phonon
+import com.emilioeh.voicenotes.ai.PhononListener
 import com.emilioeh.voicenotes.ai.VoiceScript
 import com.emilioeh.voicenotes.data.Settings
 import com.emilioeh.voicenotes.diag.CrashReporter
@@ -24,10 +25,13 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -53,26 +57,22 @@ data class ListenState(
     /** Loudness of what's heard now, 0 to 1, for the voice visualization. */
     val level: Float = 0f,
     val finished: Boolean = false,
-    /** Kokoro isn't on the phone yet. */
+    /** The reading voice isn't on the phone yet. */
     val needsVoice: Boolean = false,
-    /** Download progress of Kokoro, 0 to 1, while it downloads. */
+    /** How far the reading voice's download is, 0 to 1, while it downloads. */
     val downloading: Float? = null,
-    /** Why Kokoro's download stopped, when it did. */
+    /** Why that download stopped, when it did. */
     val downloadFailed: String? = null,
     val loadingVoice: Boolean = false,
     /** The page's text is being turned into sentences to say. */
     val preparing: Boolean = false,
-    val voices: List<String> = emptyList(),
-    val voice: String = DEFAULT_VOICE,
+    /** Who reads, by id (see [Voices]). */
+    val voice: String = Voices.DEFAULT,
+    /** The voice saying who it is, from the list of voices. */
+    val trying: String? = null,
     val speed: Float = 1f,
-    /** The script step (tone, pace and pauses from the summary model) is marking sentences. */
-    val scriptOn: Boolean = false,
-    /** Why the script step isn't used, when it isn't. */
-    val scriptNote: String? = null,
     /** Sentences made ahead of what's heard. */
     val ahead: Int = 0,
-    /** Sentences the script step has marked so far. */
-    val marked: Int = 0,
     val error: String? = null,
     /** The page paragraph each sentence comes from, so the reading view can lay sentences out as paragraphs. */
     val paragraphs: List<Int> = emptyList(),
@@ -80,28 +80,26 @@ data class ListenState(
     val headings: List<Boolean> = emptyList(),
     /** The PDF page each sentence is on, from 1; empty when the piece has no pages. */
     val pages: List<Int> = emptyList(),
-    /** Seconds of speech per word, measured from what the voice has made (0 until it has made some). */
+    /** Seconds of speech per word at normal speed, measured from what the voice has made (0 until it has made some). */
     val measuredSecPerWord: Float = 0f,
 ) {
     val words: List<String> get() = sentences.getOrNull(sentence)?.let { splitWords(it) }.orEmpty()
 
-    /** Seconds of speech per word: measured once the voice has spoken a little, otherwise 150 words a minute. */
-    val secPerWord: Float get() = if (measuredSecPerWord > 0f) measuredSecPerWord else 0.4f / speed.coerceAtLeast(0.25f)
+    /** Seconds of listening per word: measured once the voice has spoken a little, otherwise 150 words a minute. */
+    val secPerWord: Float get() = (if (measuredSecPerWord > 0f) measuredSecPerWord else 0.4f) / speed.coerceAtLeast(0.25f)
 
     companion object {
-        const val DEFAULT_VOICE = "af_heart"
         fun splitWords(s: String) = s.split(Regex("\\s+")).filter { it.isNotBlank() }
     }
 }
 
 /**
- * Reads a saved page aloud with Kokoro: it makes each sentence's audio a little ahead of the
- * listener, plays it as soon as it's ready, and knows which word is being heard. The script
- * step runs beside it: the summary model marks tone, pace and pauses a batch of sentences ahead,
- * and a sentence the script hasn't reached in time is read plainly, so listening starts at once.
+ * Reads a saved page aloud with Phonon: it makes each sentence's sound a little ahead of the listener,
+ * plays it while it's still being made, and knows which word is being heard.
  *
- * One page is open at a time. Kokoro, the summary model and the speaker each have their own
- * thread, because a loaded model isn't thread safe and making audio must never wait on playback.
+ * One page is open at a time. The voice, the model that answers questions and the speaker each have
+ * their own thread, because a loaded model isn't thread safe and making sound must never wait on
+ * playing it. No large model works while a page is being read (see BigModel.reading).
  */
 class Listener(
     private val context: Context,
@@ -112,23 +110,24 @@ class Listener(
     private val voiceThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "listen-voice").apply { priority = Thread.MAX_PRIORITY }
     }.asCoroutineDispatcher()
-    private val scriptThread = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "listen-script")
+    private val answerThread = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "listen-answer")
     }.asCoroutineDispatcher()
     private val voiceScope = CoroutineScope(SupervisorJob() + voiceThread)
-    private val scriptScope = CoroutineScope(SupervisorJob() + scriptThread)
+    private val answerScope = CoroutineScope(SupervisorJob() + answerThread)
 
     /** An answer is being spoken: making the piece's audio ahead waits, so the answer comes quickly. */
     @Volatile private var asideBusy = false
-    /** A question is being answered with the summary model: the script step waits its turn. */
+    /** A question is being answered with the summary model: making the piece's sound ahead waits. */
     @Volatile private var askHold = false
 
     private val _state = MutableStateFlow(ListenState())
     val state: StateFlow<ListenState> = _state.asStateFlow()
 
     /**
-     * A sentence's sound. It can be played while it's still being made: [ready] samples of [live] are
-     * there so far. Once [complete], it's kept in [file] and [ready] counts the pause after it too.
+     * A sentence's sound, without the quiet around it. It can be played while it's still being made:
+     * [ready] samples of [live] are there so far. Once [complete], it's kept in [file] and [ready]
+     * counts the pause after it too.
      */
     private class Made(@Volatile var speech: Int, @Volatile var live: FloatArray?) {
         @Volatile var ready = 0
@@ -136,61 +135,54 @@ class Listener(
         @Volatile var file: File? = null
         /** Loudness of every 20 ms, 0 to 1. */
         @Volatile var levels = FloatArray(0)
-        /** Quiet samples before the first word, passed over when someone is waiting for it. */
-        @Volatile var quietStart = 0
-        /** Seconds of speech made in a second, going by its own windows after the first; 0 until there are two. */
-        @Volatile var rate = 0f
     }
 
-    @Volatile private var voiceHandle = 0L
+    @Volatile private var phonon: Phonon? = null
     private var sampleRate = 24_000
     private var pairs: List<Pair<String, Boolean>> = emptyList()
     /** The page's paragraph each sentence comes from. */
     private var blockOf = IntArray(0)
     private val made = ConcurrentHashMap<Int, Made>()
-    private val lines = ConcurrentHashMap<Int, VoiceScript.Line>()
     @Volatile private var epoch = 0
     @Volatile private var cursor = 0
     /** The sentence whose sound is being made, or -1. */
     @Volatile private var making = -1
-    /** The summary model is marking sentences now. */
-    @Volatile private var marking = false
-    /** Seconds of speech the voice makes in a second on this phone, measured as it goes: whole sentences, and bit by bit. */
+    /** Seconds of speech the voice makes in a second on this phone, measured as it goes. */
     @Volatile private var pace = 0f
-    @Volatile private var bitPace = 0f
     /** When the listener asked for sound (a press of play, a skip), until it's heard; for the log. */
     @Volatile private var asked: Asked? = null
     private class Asked(val what: String, val at: Long)
     private var openedAt = 0L
-    /** Speech made so far at this voice and speed, to tell how long the rest will take. */
+    /** Speech made so far with this voice, to tell how long the rest will take. */
     private var spokenSec = 0.0
     private var spokenWords = 0
     private var genJob: Job? = null
-    /** Rests the voice, the script step and the player a minute after a pause (see [rest]). */
+    /** Rests the voice and the player a minute after a pause (see [rest]). */
     private var restJob: Job? = null
     private val restScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var scriptJob: Job? = null
-    private val director = LlamaEngine("listening").also { e ->
-        // Stop waiting for the job engine once the script step was stopped and no question waits.
-        e.giveUp = { scriptJob?.isActive != true && !askHold }
+    private val director = LlamaEngine(LlamaEngine.LISTENING).also { e ->
+        // Stop waiting for the job engine once no question waits.
+        e.giveUp = { !askHold }
     }
     private var player: SentencePlayer? = null
     private val cacheRoot = File(context.cacheDir, "listen")
     private val prefs = context.getSharedPreferences("listen", Context.MODE_PRIVATE)
 
-    val kokoro get() = models.byId(KOKORO_ID)
+    /** The reading voice: Phonon, with every voice in [Voices]. */
+    val voiceModel get() = models.byId(VOICE_ID)
 
     init {
+        _state.update { it.copy(voice = Voices.known(prefs.getString(PREF_VOICE, null))) }
         // The voice can be downloaded or deleted from settings too, while a piece is open.
         restScope.launch {
             combine(models.installed, models.downloads) { there, loads -> there to loads }.collect { followVoice() }
         }
     }
 
-    /** Brings the open piece in line with Kokoro being on the phone, on its way or gone. */
+    /** Brings the open piece in line with the voice being on the phone, on its way or gone. */
     private fun followVoice() {
-        val there = KOKORO_ID in models.installed.value
-        val p = models.downloads.value[KOKORO_ID].takeIf { !there }
+        val there = VOICE_ID in models.installed.value
+        val p = models.downloads.value[VOICE_ID].takeIf { !there }
         val open = _state.value.readId != null
         val came = there && open && _state.value.needsVoice
         if (!there && open && _state.value.playing) pause()
@@ -208,7 +200,6 @@ class Listener(
 
     /** Opens [readId] for listening (does nothing if it's already open). */
     @Volatile private var opening: String? = null
-    @Volatile private var loadedVoices: List<String> = emptyList()
 
     /** Opens a saved page for listening. The text is prepared off the main thread: a long page takes a while. */
     suspend fun open(readId: String) {
@@ -216,10 +207,10 @@ class Listener(
         val r = reads.get(readId) ?: run { note("open: no saved page $readId"); return }
         close()
         opening = readId
-        _state.value = ListenState(title = r.title, preparing = true, voices = loadedVoices)
+        _state.value = ListenState(title = r.title, preparing = true, voice = _state.value.voice)
         val t0 = System.currentTimeMillis()
         asked = Asked("opening", t0)
-        val installed = kokoro?.let { it.id in models.installed.value } == true
+        val installed = VOICE_ID in models.installed.value
         // The voice loads while the text is prepared.
         if (installed) loadVoice()
         val ps = withContext(Dispatchers.Default) {
@@ -232,14 +223,13 @@ class Listener(
         pairs = ps
         spokenSec = 0.0; spokenWords = 0
         cursor = r.position.coerceIn(0, maxOf(0, ps.size - 1))
-        val there = KOKORO_ID in models.installed.value // it may have come while the text was prepared
+        val there = VOICE_ID in models.installed.value // it may have come while the text was prepared
         _state.value = ListenState(
             readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
             paragraphs = blockOf.toList(), headings = blockOf.map { r.blocks.getOrNull(it)?.heading == true },
             pages = if (r.blocks.any { it.page > 0 }) blockOf.map { r.blocks.getOrNull(it)?.page ?: 0 } else emptyList(),
-            needsVoice = !there, voice = prefs.getString(PREF_VOICE, ListenState.DEFAULT_VOICE) ?: ListenState.DEFAULT_VOICE,
-            speed = prefs.getFloat(PREF_SPEED, 1f), voices = loadedVoices,
-            loadingVoice = there && voiceHandle == 0L,
+            needsVoice = !there, voice = _state.value.voice,
+            speed = prefs.getFloat(PREF_SPEED, 1f), loadingVoice = there && phonon == null,
         )
         openedAt = System.currentTimeMillis()
         reads.setPosition(r.id, cursor, ps.size)
@@ -264,48 +254,32 @@ class Listener(
         parts.flatMap { it.second } to parts.flatMap { (bi, ss) -> List(ss.size) { bi } }.toIntArray()
     }
 
-    /** Downloads Kokoro (about 270 MB) inside the app. */
+    /** Downloads the reading voice inside the app. */
     fun downloadVoice() {
-        val m = kokoro ?: return
+        val m = voiceModel ?: return
         models.clearFailure(m)
         models.download(m)?.let { err -> _state.update { it.copy(downloadFailed = err) } }
     }
 
     private fun loadVoice() {
-        if (voiceHandle != 0L) return
-        val m = kokoro ?: return
+        if (phonon != null) return
+        val m = voiceModel ?: return
         _state.update { it.copy(loadingVoice = true, error = null) }
         voiceScope.launch {
             // Asked for twice, as when a piece opens and plays at once: the first one did it.
-            if (voiceHandle != 0L) {
-                _state.update { it.copy(loadingVoice = false, voices = loadedVoices) }
+            if (phonon == null) try {
+                val t0 = System.currentTimeMillis()
+                val p = Phonon.open(models.dir(m), THREADS.coerceAtMost(settings.current.threads))
+                sampleRate = p.sampleRate
+                phonon = p
+                note("Phonon loaded in ${System.currentTimeMillis() - t0} ms, $sampleRate Hz")
+            } catch (t: Throwable) { // a LinkageError too: then the engine itself isn't there
+                val why = t.message ?: t.javaClass.simpleName
+                note("Phonon failed to load: $why")
+                _state.update { it.copy(loadingVoice = false, error = "The reading voice couldn't load: $why") }
                 return@launch
             }
-            val t0 = System.currentTimeMillis()
-            val dir = models.dir(m)
-            note("loading Kokoro from $dir")
-            val (h, why) = try {
-                val h = TtsNative.nativeLoad(models.file(m).absolutePath, File(dir, m.extraFiles.first()).absolutePath, 2048, settings.current.threads)
-                h to if (h == 0L) TtsNative.nativeLoadError().ifBlank { "unknown error" } else ""
-            } catch (t: LinkageError) { // the engine itself isn't there
-                0L to (t.message ?: t.javaClass.simpleName)
-            }
-            if (h == 0L) {
-                note("Kokoro failed to load: $why")
-                _state.update { it.copy(loadingVoice = false, error = "Kokoro couldn't load: $why") }
-                return@launch
-            }
-            voiceHandle = h
-            sampleRate = TtsNative.nativeSampleRate(h)
-            val voices = TtsNative.nativeVoices(h).toList()
-            loadedVoices = voices
-            _state.update { s ->
-                s.copy(
-                    loadingVoice = false, voices = voices,
-                    voice = if (s.voice in voices) s.voice else voices.firstOrNull { it == ListenState.DEFAULT_VOICE } ?: voices.firstOrNull() ?: s.voice,
-                )
-            }
-            note("Kokoro loaded in ${System.currentTimeMillis() - t0} ms, ${voices.size} voices, $sampleRate Hz")
+            _state.update { it.copy(loadingVoice = false) }
         }
     }
 
@@ -319,7 +293,7 @@ class Listener(
         restJob?.cancel(); restJob = null
         val now = System.currentTimeMillis()
         if (!s.playing && (asked == null || now - openedAt > 1_500)) asked = Asked("play", now)
-        if (voiceHandle == 0L) loadVoice()
+        if (phonon == null) loadVoice()
         _state.update { it.copy(playing = true, finished = false, error = null) }
         startMaking()
         val p = player ?: SentencePlayer().also { player = it; it.start(cursor) }
@@ -345,8 +319,7 @@ class Listener(
     }
 
     /**
-     * Stops all work while paused: making the voice ahead, the script step (which frees its model) and
-     * the player's thread. What was already made is kept, and Play starts it all again from here, so a
+     * Stops all work while paused: making the voice ahead, the model for answers and the player's thread. What was already made is kept, and Play starts it all again from here, so a
      * paused piece uses no processor time in the background.
      */
     private fun rest() {
@@ -354,15 +327,12 @@ class Listener(
         player?.stop()
         player = null
         genJob?.cancel(); genJob = null
-        scriptJob?.cancel(); scriptJob = null
         director.abort()
-        scriptScope.launch { director.release() }
+        answerScope.launch { director.release() }
         // The reading voice goes too, so a paused piece holds no model while the app is in the background.
-        voiceHandle.takeIf { it != 0L }?.let { TtsNative.nativeAbort(it) }
+        phonon?.stop()
         voiceScope.launch {
-            val h = voiceHandle
-            voiceHandle = 0L
-            if (h != 0L) TtsNative.nativeFree(h)
+            freeVoice()
             // Play pressed just as it rested: load the voice again.
             if (_state.value.playing) loadVoice()
         }
@@ -387,10 +357,7 @@ class Listener(
         if (_state.value.playing) asked = Asked("skip", System.currentTimeMillis())
         player?.seek(cursor)
         // Work for the old place stops, so the new one starts right away.
-        if (!made.containsKey(cursor)) {
-            if (making >= 0 && making != cursor) voiceHandle.takeIf { it != 0L }?.let { TtsNative.nativeAbort(it) }
-            if (marking) director.abort()
-        }
+        if (!made.containsKey(cursor) && making >= 0 && making != cursor) phonon?.stop()
         _state.value.readId?.let { reads.setPosition(it, cursor, pairs.size) }
     }
 
@@ -417,25 +384,84 @@ class Listener(
     }
 
     fun setVoice(v: String) {
+        if (v == _state.value.voice) return
         prefs.edit().putString(PREF_VOICE, v).apply()
         _state.update { it.copy(voice = v) }
         remake()
+        note("voice: ${Voices.byId(v)?.name ?: v}")
     }
 
+    private val _favorites = MutableStateFlow(prefs.getStringSet(PREF_FAVORITES, null).orEmpty().toSet())
+    /** The voices kept at the top of the list. */
+    val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
+
+    fun setFavorite(voice: String, on: Boolean) {
+        _favorites.update { if (on) it + voice else it - voice }
+        prefs.edit().putStringSet(PREF_FAVORITES, _favorites.value).apply()
+    }
+
+    /** The reading voice is on the phone. */
+    val voiceThere: Flow<Boolean> = models.installed.map { VOICE_ID in it }.distinctUntilChanged()
+
+    /** Reading faster or slower stretches the sound while it plays, so what was made stays good. */
     fun setSpeed(x: Float) {
         prefs.edit().putFloat(PREF_SPEED, x).apply()
         _state.update { it.copy(speed = x) }
-        remake()
     }
 
-    /** The voice or speed changed: what was made ahead no longer fits. */
+    /** The voice changed: what was made ahead no longer fits. */
     private fun remake() {
         epoch++
+        phonon?.stop()
         spokenSec = 0.0; spokenWords = 0
         _state.update { it.copy(measuredSecPerWord = 0f) }
         made.clear()
         cacheRoot.listFiles()?.forEach { it.deleteRecursively() }
         if (player != null) player?.seek(cursor)
+    }
+
+    private var tryJob: Job? = null
+
+    /** Lets [voice] say who it is, for the list of voices; the same one again stops it. A piece being read waits meanwhile. */
+    fun tryVoice(voice: Voices.Voice) {
+        val again = _state.value.trying == voice.id
+        val resume = _state.value.playing || tryResume
+        val before = tryJob
+        before?.cancel()
+        phonon?.stop()
+        if (again) { endTry(resume); return }
+        if (_state.value.playing) pause()
+        tryResume = resume
+        _state.update { it.copy(trying = voice.id, error = null) }
+        tryJob = restScope.launch {
+            before?.join()
+            try {
+                val say = Channel<String>(1).apply { send(voice.hello); close() }
+                speakAside(say, voice.id) {}
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                note("${voice.name} couldn't be tried: $t")
+            }
+            if (isActive) endTry(tryResume)
+        }
+    }
+
+    /** The piece was being read when a voice was tried, so it goes on afterwards. */
+    @Volatile private var tryResume = false
+
+    private fun endTry(resume: Boolean) {
+        tryResume = false
+        _state.update { it.copy(trying = null) }
+        if (resume) play() else restLater()
+    }
+
+    /** The list of voices closed: a voice still talking stops. */
+    fun stopTrying() {
+        if (_state.value.trying == null) return
+        tryJob?.cancel()
+        phonon?.stop()
+        endTry(tryResume)
     }
 
     fun clearError() = _state.update { it.copy(error = null) }
@@ -470,23 +496,18 @@ class Listener(
         player?.stop()
         player = null
         genJob?.cancel(); genJob = null
-        scriptJob?.cancel(); scriptJob = null
         director.abort()
-        voiceHandle.takeIf { it != 0L }?.let { TtsNative.nativeAbort(it) }
+        phonon?.stop()
         made.clear()
-        lines.clear()
-        scriptScope.launch { director.release() }
+        answerScope.launch { director.release() }
         _state.update { it.copy(playing = false, waiting = false, readId = null) }
     }
 
-    /** Frees Kokoro too, e.g. before deleting it. */
-    fun unloadVoice() {
-        close()
-        voiceScope.launch {
-            val h = voiceHandle
-            voiceHandle = 0L
-            if (h != 0L) TtsNative.nativeFree(h)
-        }
+    /** Frees the voice. Only on its own thread. */
+    private fun freeVoice() {
+        val p = phonon ?: return
+        phonon = null
+        p.free()
     }
 
     // ---------------- asking about what's heard ----------------
@@ -506,24 +527,17 @@ class Listener(
     val canAnswer: Boolean get() = models.selected(ModelKind.LLM) != null
 
     /**
-     * Runs [block] with the summary model loaded, on the thread that owns it. The script step waits
-     * meanwhile and finds the model still loaded afterwards. Null when there's no summary model.
+     * Runs [block] with the summary model loaded, on the thread that owns it. It stays loaded for the
+     * next question. Null when there's no summary model.
      */
     suspend fun <T> withAnswerModel(block: (LlamaEngine) -> T): T? {
         val llm = models.selected(ModelKind.LLM) ?: return null
         askHold = true
         try {
-            return withContext(scriptThread) {
-                // Same settings as the script step, so neither has to load the model again.
-                val shared = maxOf(2, settings.current.threads / 2)
-                director.load(models.file(llm).absolutePath, 4096, shared)
+            return withContext(answerThread) {
                 // The voice waits while a question is answered, so the answer can have all the cores.
-                director.setThreads(maxOf(shared, settings.current.threads))
-                try {
-                    block(director)
-                } finally {
-                    director.setThreads(shared)
-                }
+                director.load(models.file(llm).absolutePath, 4096, maxOf(2, settings.current.threads))
+                block(director)
             }
         } finally {
             askHold = false
@@ -533,17 +547,17 @@ class Listener(
     /** Stops an answer being written. */
     fun stopAnswer() = director.abort()
 
-    /** Waits (up to [timeoutMs]) for Kokoro to be loaded, loading it if it's on the phone. False if it can't be. */
+    /** Waits (up to [timeoutMs]) for the voice to be loaded, loading it if it's on the phone. False if it can't be. */
     suspend fun voiceReady(timeoutMs: Long = 30_000): Boolean {
-        if (voiceHandle != 0L) return true
-        if (kokoro?.let { it.id in models.installed.value } != true) return false
+        if (phonon != null) return true
+        if (VOICE_ID !in models.installed.value) return false
         loadVoice()
         val until = System.currentTimeMillis() + timeoutMs
-        while (voiceHandle == 0L && System.currentTimeMillis() < until) {
+        while (phonon == null && System.currentTimeMillis() < until) {
             if (_state.value.error != null && !_state.value.loadingVoice) return false
-            delay(100)
+            delay(50)
         }
-        return voiceHandle != 0L
+        return phonon != null
     }
 
     /**
@@ -563,15 +577,15 @@ class Listener(
                     for (sentence in text) {
                         val spoken = Speakable.speak(sentence).trim()
                         if (spoken.isEmpty()) continue
-                        val out = TtsNative.nativeGenerate(
-                            voiceHandle, spoken.toByteArray(Charsets.UTF_8), voice, "", speed, 1234, 0, 0, 0,
-                            object : TtsListener {},
-                        )
-                        if (out == null) {
-                            note("answer sentence failed: ${TtsNative.nativeLastError(voiceHandle)}")
+                        val sound = Trim(sampleRate, Voices.gain(voice))
+                        try {
+                            phonon!!.speak(spoken, voice) { sound.add(it); isActive }
+                        } catch (t: Throwable) {
+                            note("answer sentence failed: $t")
                             continue
                         }
-                        pcm.send(out)
+                        if (!isActive) break
+                        pcm.send(sound.whole())
                     }
                 } finally {
                     pcm.close()
@@ -579,7 +593,7 @@ class Listener(
             }
             withContext(Dispatchers.IO) {
                 val rate = sampleRate
-                val track = speechTrack(rate)
+                val track = speechTrack(rate).also { it.speed(speed) }
                 var written = 0L
                 try {
                     track.play()
@@ -618,31 +632,6 @@ class Listener(
 
     private fun startMaking() {
         if (genJob?.isActive != true) genJob = voiceScope.launch { makeLoop() }
-        if (scriptJob?.isActive != true) scriptJob = scriptScope.launch { scriptLoop() }
-    }
-
-    /** Seconds of finished sound from the listener's place on, without a gap. */
-    private fun aheadSec(): Float {
-        val cur = cursor
-        var n = 0L
-        for (i in cur until pairs.size) {
-            val m = made[i] ?: break
-            if (!m.complete) break
-            n += m.ready
-        }
-        // What was already heard of this sentence doesn't count.
-        if (made[cur]?.complete == true) n -= player?.heardOffset ?: 0
-        return n.coerceAtLeast(0) / sampleRate.toFloat()
-    }
-
-    /** Seconds of sound ready before the script step may take part of the phone's power, or be waited for. Tests change it. */
-    @Volatile internal var cushionSec = 12f
-
-    /** Enough sound is ready for the script step to use the phone too without the reading running dry. */
-    private fun comfortable(): Boolean {
-        if (aheadSec() >= cushionSec) return true
-        val cur = cursor
-        return (cur until minOf(pairs.size, cur + AHEAD)).all { made[it]?.complete == true }
     }
 
     /** Sentence [i] is still worth making: it's the one waited for, or that one is there already. */
@@ -652,9 +641,10 @@ class Listener(
     }
 
     private suspend fun kotlinx.coroutines.CoroutineScope.makeLoop() {
-        while (voiceHandle == 0L && isActive) delay(20)
-        if (pace <= 0f) { pace = prefs.getFloat(PREF_PACE, 1f); bitPace = prefs.getFloat(PREF_BIT_PACE, 0.7f) }
+        while (phonon == null && isActive) delay(20)
+        if (pace <= 0f) pace = prefs.getFloat(PREF_PACE, 2f)
         val dir = File(cacheRoot, _state.value.readId ?: "x").apply { mkdirs() }
+        val tally = Tally()
         while (isActive) {
             // Making the piece's voice ahead waits while a question is answered or its answer spoken,
             // so the answer gets the phone's full power.
@@ -663,88 +653,104 @@ class Listener(
             val i = (cur until minOf(pairs.size, cur + AHEAD)).firstOrNull { !made.containsKey(it) }
             _state.update { it.copy(ahead = (cur until pairs.size).takeWhile { made.containsKey(it) }.count()) }
             if (i == null) { delay(60); continue }
-            var line = lines[i]
-            if (line == null) {
-                // Wait for the script a moment, unless the listener is about to run out of sound.
-                if (_state.value.scriptOn && i > cur && comfortable()) { delay(80); continue }
-                line = VoiceScript.line(pairs[i])
-            }
+            val p = phonon ?: break
             val e = epoch
             val t0 = System.currentTimeMillis()
-            val s = _state.value
-            val voice = if (line.tone != VoiceScript.Tone.NEUTRAL) VoiceScript.kokoroVoice(s.voice, line.tone, s.voices) else s.voice
-            val text = VoiceScript.spoken(line)
             val sound = Recording(i, e)
-            // Someone waits for it, or will before it's done: hand it over bit by bit. With time to spare
-            // it's made in one go, which is less work and sounds the most even.
-            val takes = ListenState.splitWords(pairs[i].first).size * s.secPerWord / pace.coerceAtLeast(0.1f)
-            val soon = i == cur || aheadSec() < takes * 1.3f
             making = i
-            val done = if (!wanted(i)) null else TtsNative.nativeGenerate(
-                voiceHandle, text.toByteArray(Charsets.UTF_8), voice, "", VoiceScript.speed(line, s.speed), 1234, 0,
-                if (soon) FIRST_WINDOW else WHOLE, if (soon) WINDOW else WHOLE, sound,
-            )
+            var whole = false
+            val failed = try {
+                if (wanted(i)) whole = p.speak(pairs[i].first, _state.value.voice, listener = sound)
+                null
+            } catch (t: Throwable) {
+                t.message ?: t.javaClass.simpleName
+            }
             making = -1
             if (!isActive) { sound.drop(); break }
-            if (e != epoch) { sound.drop(); continue } // voice or speed changed while making it
-            if (done == null) {
+            if (failed != null) {
                 sound.drop()
-                val why = TtsNative.nativeLastError(voiceHandle)
-                if (why.isBlank()) continue // stopped for a skip
-                note("sentence $i failed: $why")
+                note("sentence $i failed: $failed")
                 // Leave a short silence so reading goes on past a sentence the voice can't say.
                 made[i] = finish(dir, e, i, Made(sampleRate / 4, FloatArray(sampleRate / 4)).apply { ready = speech }, 0)
                 continue
             }
-            val m = sound.made ?: continue
-            finish(dir, e, i, m, sampleRate * line.pause.ms / 1000)
-            val took = System.currentTimeMillis() - t0
+            // Stopped for a skip or another voice.
+            if (!whole || e != epoch) { sound.drop(); continue }
+            val m = sound.finished() ?: continue
+            finish(dir, e, i, m, sampleRate * VoiceScript.line(pairs[i]).pause.ms / 1000)
+            val took = (System.currentTimeMillis() - t0).coerceAtLeast(1)
             spokenSec += m.speech.toDouble() / sampleRate
             spokenWords += ListenState.splitWords(pairs[i].first).size
             if (spokenWords >= 8) _state.update { it.copy(measuredSecPerWord = (spokenSec / spokenWords).toFloat()) }
-            if (m.speech > sampleRate) {
-                val now = m.speech * 1000f / sampleRate / took.coerceAtLeast(1)
-                if (soon) bitPace = bitPace * 0.6f + now * 0.4f else pace = pace * 0.6f + now * 0.4f
-                prefs.edit().putFloat(PREF_PACE, pace).putFloat(PREF_BIT_PACE, bitPace).apply()
+            val ms = sound.samples * 1000L / sampleRate
+            if (ms > 1000) {
+                pace = pace * 0.6f + ms.toFloat() / took * 0.4f
+                prefs.edit().putFloat(PREF_PACE, pace).apply()
             }
-            if (i < cur + 3) note("sentence $i: ${m.speech * 1000L / sampleRate} ms of speech in $took ms, the first of it after ${sound.firstAfter} ms${if (lines.containsKey(i)) " (scripted)" else ""}")
+            tally.add(i, ms, took, sound.firstAfter, i < cur + 2)
         }
     }
 
+    /**
+     * How fast the voice is on this phone, for the engine log: the sentences someone waits for one by one,
+     * and the rest summed up, so an hour of listening still fits in it.
+     */
+    private inner class Tally {
+        private var n = 0
+        private var speech = 0L
+        private var work = 0L
+        private var slowest = Float.MAX_VALUE
+        private var slowestAt = 0
+
+        fun add(i: Int, ms: Long, took: Long, firstAfter: Long, close: Boolean) {
+            val times = ms.toFloat() / took
+            if (close) note("sentence $i: ${ms} ms of speech in $took ms (${"%.1f".format(times)}x), the first of it after $firstAfter ms; ${beside()}")
+            n++; speech += ms; work += took
+            if (ms > 1000 && times < slowest) { slowest = times; slowestAt = i }
+            if (n < 50) return
+            note("$n sentences up to $i: ${speech / 1000} s of speech in ${work / 1000} s (${"%.1f".format(speech.toFloat() / work.coerceAtLeast(1))}x), slowest ${"%.1f".format(slowest)}x at $slowestAt; waits so far $waits, ${waitedMs} ms; ${beside()}")
+            n = 0; speech = 0; work = 0; slowest = Float.MAX_VALUE
+        }
+    }
+
+    /** What else the phone is doing for this app, and how warm it is, for the log. */
+    private fun beside(): String {
+        val warm = if (Build.VERSION.SDK_INT >= 29) context.getSystemService(android.os.PowerManager::class.java)?.currentThermalStatus ?: 0 else 0
+        val others = CrashReporter.busyWith().filter { it != "reading aloud" }
+        return "beside it: " + others.ifEmpty { listOf("nothing") }.joinToString(", ") + if (warm > 0) ", phone warm ($warm)" else ""
+    }
+
+    /** Times the sound ran out in the middle of listening, and for how long in all. */
+    @Volatile private var waits = 0
+    @Volatile private var waitedMs = 0L
+
     /** Takes in a sentence's sound as the voice makes it, so it can be heard before it's whole. */
-    private inner class Recording(private val i: Int, private val e: Int) : TtsListener {
-        var made: Made? = null
-            private set
+    private inner class Recording(private val i: Int, private val e: Int) : PhononListener {
+        private var made: Made? = null
         var firstAfter = 0L
             private set
+        /** All the samples the voice made, the quiet around them too. */
+        var samples = 0
+            private set
         private val t0 = System.currentTimeMillis()
-        private var peak = 0f
-        private var firstAt = 0L
-        private var firstReady = 0
+        private val trim = Trim(sampleRate, Voices.gain(_state.value.voice))
+        private val guess = (ListenState.splitWords(pairs[i].first).size * _state.value.let { it.secPerWord * it.speed } * sampleRate).toInt()
 
-        override fun onAudio(samples: FloatArray, total: Int): Boolean {
-            if (e != epoch || !wanted(i)) return false
-            val m = made ?: Made(total, FloatArray(maxOf(total, samples.size)))
-            val room = maxOf(total, m.ready + samples.size)
-            if (m.live!!.size < room) m.live = m.live!!.copyOf(room)
-            samples.copyInto(m.live!!, m.ready)
-            val ready = m.ready + samples.size
-            m.speech = maxOf(total, ready)
+        override fun onAudio(samples: FloatArray): Boolean {
+            if (e != epoch || !wanted(i) || genJob?.isActive == false) return false
+            this.samples += samples.size
+            trim.add(samples)
+            val ready = trim.ready
+            if (ready == 0) return true
+            val m = made ?: Made(guess, null).also { firstAfter = System.currentTimeMillis() - t0 }
             // Loudness follows the loudest moment so far, from this sentence or the ones before it.
             val win = sampleRate / 50
             val levels = m.levels.copyOf(ready / win)
-            for (w in m.levels.size until levels.size) levels[w] = loudness(m.live!!, w * win, (w + 1) * win)
+            for (w in m.levels.size until levels.size) levels[w] = loudness(trim.sound, w * win, (w + 1) * win)
             m.levels = levels
-            peak = maxOf(peak, levels.maxOrNull() ?: 0f)
-            loudest = maxOf(loudest * 0.98f, peak)
-            if (made == null) {
-                m.quietStart = quietStart(m.live!!, ready)
-                firstAfter = System.currentTimeMillis() - t0
-            }
-            // The first window also holds the work for the whole sentence, so it tells little about the rest.
-            val now = System.currentTimeMillis()
-            if (made == null) { firstAt = now; firstReady = ready }
-            else m.rate = (ready - firstReady) * 1000f / sampleRate / (now - firstAt).coerceAtLeast(1)
+            loudest = maxOf(loudest * 0.98f, levels.maxOrNull() ?: 0f)
+            m.live = trim.sound
+            m.speech = maxOf(guess, ready)
             m.ready = ready
             if (made == null) {
                 made = m
@@ -753,6 +759,9 @@ class Listener(
             return true
         }
 
+        /** The whole sentence, once it's all there. */
+        fun finished(): Made? = made?.also { it.live = trim.sound; it.ready = trim.ready }
+
         /** Stopped halfway: what's there is forgotten, and it's made again when it's needed. */
         fun drop() { made?.let { this@Listener.made.remove(i, it) } }
     }
@@ -760,25 +769,11 @@ class Listener(
     /** The loudest 20 ms lately, so a sentence that's still being made shows a steady level. */
     @Volatile private var loudest = 0f
 
-    private fun loudness(pcm: FloatArray, from: Int, to: Int): Float {
-        var sum = 0.0
-        for (k in from until to) sum += pcm[k] * pcm[k]
-        return Math.sqrt(sum / (to - from)).toFloat()
-    }
-
-    /** Samples of near silence at the start, less a short lead-in so the first sound isn't clipped. */
-    private fun quietStart(pcm: FloatArray, n: Int): Int {
-        val win = sampleRate / 100
-        var w = 0
-        while ((w + 1) * win <= n && loudness(pcm, w * win, (w + 1) * win) < 0.004f) w++
-        return (w * win - sampleRate / 20).coerceIn(0, sampleRate / 2)
-    }
-
     /** The whole sentence is made: adds the pause after it and keeps it in a file instead of in memory. */
     private fun finish(dir: File, e: Int, i: Int, m: Made, gap: Int): Made {
         val speech = m.ready
         val total = speech + gap
-        // A voice or speed change clears the cache while a sentence is being made: make the folder again.
+        // A voice change clears the cache while a sentence is being made: make the folder again.
         dir.mkdirs()
         val f = File(dir, "${e}_$i.f32")
         val bb = ByteBuffer.allocate(total * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -790,50 +785,6 @@ class Listener(
         m.complete = true
         m.live = null // the player goes on from the file, at the same place
         return m
-    }
-
-    private suspend fun kotlinx.coroutines.CoroutineScope.scriptLoop() {
-        val llm = models.selected(ModelKind.LLM)
-        if (llm == null) {
-            _state.update { it.copy(scriptOn = false, scriptNote = "Reading without the script step: no summary model is on the phone.") }
-            return
-        }
-        _state.update { it.copy(scriptOn = true, scriptNote = null) }
-        try {
-            // The first words come first: loading and running this model beside the voice slows both.
-            _state.update { it.copy(scriptOn = false) }
-            while (isActive && (askHold || !comfortable())) delay(150)
-            if (!isActive) return
-            _state.update { it.copy(scriptOn = true) }
-            note("script step: loading ${llm.id}")
-            director.load(models.file(llm).absolutePath, 4096, maxOf(2, settings.current.threads / 2))
-            note("script step: loaded")
-            var first = true
-            while (isActive) {
-                if (askHold || !comfortable()) { delay(150); continue }
-                val cur = cursor
-                val start = (cur until pairs.size).firstOrNull { !lines.containsKey(it) && !made.containsKey(it) }
-                if (start == null || start - cur > SCRIPT_AHEAD) { delay(300); continue }
-                val size = if (first) 4 else 10
-                val idx = (start until minOf(pairs.size, start + size)).takeWhile { !lines.containsKey(it) }
-                val t0 = System.currentTimeMillis()
-                marking = true
-                val marked = try { VoiceScript.mark(director, pairs, idx) } finally { marking = false }
-                if (marked == null) {
-                    if (!isActive) break
-                    continue // stopped for a skip: it goes on from there once there's sound again
-                }
-                note("script step: marked ${idx.size} sentences in ${System.currentTimeMillis() - t0} ms")
-                lines.putAll(marked)
-                _state.update { it.copy(marked = lines.size) }
-                first = false
-            }
-        } catch (t: Throwable) {
-            note("script step stopped: $t")
-            _state.update { it.copy(scriptOn = false, scriptNote = "The script step stopped (${t.message ?: t.javaClass.simpleName}); reading plainly.") }
-        } finally {
-            director.release()
-        }
     }
 
     // ---------------- playback ----------------
@@ -875,8 +826,6 @@ class Listener(
      * writes, pauses and releases it). It reports which sentence and sample is being heard.
      */
     private inner class SentencePlayer {
-        /** Set after a jump: the quiet before the first word is passed over, since someone is waiting for it. */
-        private var fresh = true
         @Volatile var paused = true
         @Volatile private var stopped = false
         @Volatile private var seekTo: Int? = null
@@ -889,13 +838,12 @@ class Listener(
         /** Enough of [m] is there from [at] on to play it to its end while the rest is made. */
         private fun enough(m: Made, at: Int): Boolean {
             if (m.complete) return true
-            // How fast this very sentence comes, or the ones before it; a little slower than measured, to be safe.
-            val speed = (m.rate.takeIf { it > 0f } ?: bitPace).coerceAtLeast(0.1f) / 1.15f
+            // Seconds made for each second heard, a little less than measured, to be safe.
+            val speed = pace.coerceAtLeast(0.1f) / 1.25f / _state.value.speed
             val rate = sampleRate.toFloat()
             val left = (m.speech - at) / rate
             val have = (m.ready - at) / rate
-            // The next window must arrive before this runs out, and so must all the ones after it.
-            return have >= minOf(left, WINDOW * 0.025f / speed) && have >= left - left * speed
+            return have >= minOf(left, FIRST_SEC) && have >= left - left * speed
         }
 
         fun start(from: Int) {
@@ -910,7 +858,9 @@ class Listener(
             if (::thread.isInitialized) thread.interrupt()
         }
 
-        private fun newTrack(rate: Int): AudioTrack = speechTrack(rate)
+        private fun newTrack(rate: Int): AudioTrack = speechTrack(rate).also { it.speed(_state.value.speed); trackSpeed = _state.value.speed }
+
+        private var trackSpeed = 1f
 
         private fun run() {
             var track: AudioTrack? = null
@@ -923,6 +873,8 @@ class Listener(
             var lastSentence = -1
             // False until enough of a sentence is there to say it without stopping halfway.
             var flowing = false
+            // When the sound ran out in the middle of listening, for the log.
+            var dryAt = 0L
             try {
                 while (!stopped) {
                     seekTo?.let { s ->
@@ -930,12 +882,14 @@ class Listener(
                         track?.let { t -> runCatching { t.pause() }; runCatching { t.flush() }; runCatching { t.release() } }
                         track = null
                         written = 0; segs.clear(); wSentence = s; wOffset = 0; buf = null
-                        heardOffset = 0; fresh = true; flowing = false
+                        heardOffset = 0; flowing = false; dryAt = 0L
                         onHeard(s, 0, waiting = false, ended = false)
                     }
                     val t = track ?: newTrack(sampleRate).also { track = it }
+                    _state.value.speed.let { if (it != trackSpeed) { t.speed(it); trackSpeed = it } }
                     if (paused) {
                         if (t.playState == AudioTrack.PLAYSTATE_PLAYING) t.pause()
+                        dryAt = 0L
                         Thread.sleep(30)
                         continue
                     }
@@ -949,6 +903,7 @@ class Listener(
                     if (starving) flowing = false
                     // Nothing to hear until more of the sentence is made.
                     val held = wSentence < pairs.size && starving && (m == null || !enough(m, wOffset))
+                    if (held && written > 0 && dryAt == 0L) dryAt = System.currentTimeMillis()
                     if (seg != null && !(held && head == 0L)) {
                         heardOffset = seg.offset + (head - seg.frame).toInt()
                         val ended = wSentence >= pairs.size && starving
@@ -967,7 +922,12 @@ class Listener(
                     if (wSentence >= pairs.size) { Thread.sleep(30); continue }
                     if (m == null || !flowing && !enough(m, wOffset)) { Thread.sleep(15); continue }
                     flowing = true
-                    if (fresh) { fresh = false; wOffset = m.quietStart }
+                    if (dryAt > 0L) {
+                        val ms = System.currentTimeMillis() - dryAt
+                        dryAt = 0L
+                        waits++; waitedMs += ms
+                        note("ran out of sound for $ms ms before sentence $wSentence, ${if (wOffset > 0) "partway" else "at its start"}; ${beside()}")
+                    }
                     val b: FloatArray
                     val end: Int
                     if (m.complete) {
@@ -1010,21 +970,18 @@ class Listener(
     }
 
     companion object {
-        const val KOKORO_ID = "kokoro-82m"
+        const val VOICE_ID = "phonon-31m"
         /** Sentences made ahead of the listener. */
         private const val AHEAD = 24
         private const val REST_AFTER_MS = 60_000L
-        /** Kokoro hands over its sound in windows this long, in frames of 25 ms; the first is short to start soon. */
-        private const val FIRST_WINDOW = 40
-        private const val WINDOW = 80
-        /** Longer than any sentence. */
-        private const val WHOLE = 100_000
-        /** How far the script step runs ahead of the listener. */
-        private const val SCRIPT_AHEAD = 60
+        /** Seconds of a sentence that have to be there before it starts. */
+        private const val FIRST_SEC = 0.3f
+        /** Cores the voice works on: the fast ones on a phone. More only makes it warmer. */
+        private const val THREADS = 4
+        private const val PREF_FAVORITES = "listen_favorites"
         private const val PREF_VOICE = "listen_voice"
         private const val PREF_SPEED = "listen_speed"
-        private const val PREF_PACE = "listen_pace"
-        private const val PREF_BIT_PACE = "listen_bit_pace"
+        private const val PREF_PACE = "listen_pace_phonon"
     }
 }
 
@@ -1045,4 +1002,63 @@ internal fun speechTrack(rate: Int): AudioTrack {
         .build()
         // Sound starts once a twentieth of a second is in, rather than a full buffer.
         .also { if (Build.VERSION.SDK_INT >= 31) runCatching { it.setStartThresholdInFrames(rate / 20) } }
+}
+
+/** Plays at [x] times the speed, with the voice as high as before. */
+internal fun AudioTrack.speed(x: Float) {
+    runCatching { playbackParams = PlaybackParams().setSpeed(x).setPitch(1f).setAudioFallbackMode(PlaybackParams.AUDIO_FALLBACK_MODE_DEFAULT) }
+}
+
+private fun loudness(pcm: FloatArray, from: Int, to: Int): Float {
+    var sum = 0.0
+    for (k in from until to) sum += pcm[k] * pcm[k]
+    return Math.sqrt(sum / (to - from)).toFloat()
+}
+
+/**
+ * A sentence's sound without the quiet before and after it, filled bit by bit. A pause inside the
+ * sentence counts once the voice has gone on after it, so the quiet at the end never does.
+ */
+internal class Trim(rate: Int, private val gain: Float) {
+    private val win = rate / 100
+    private val edge = rate / 25 // 40 ms, so no first or last sound is clipped
+    private var all = FloatArray(rate * 4)
+    private var n = 0
+    private var checked = 0
+    private var start = -1
+    private var last = 0
+    /** The sound from the first word on; [ready] samples of it count. */
+    @Volatile var sound = FloatArray(0)
+        private set
+    @Volatile var ready = 0
+        private set
+    private var copied = 0
+
+    fun add(piece: FloatArray) {
+        if (all.size < n + piece.size) all = all.copyOf(maxOf(all.size * 2, n + piece.size))
+        for (k in piece.indices) all[n + k] = (piece[k] * gain).coerceIn(-1f, 1f)
+        n += piece.size
+        var end = -1
+        while (checked + win <= n) {
+            if (loudness(all, checked, checked + win) >= QUIET) {
+                if (start < 0) start = maxOf(0, checked - edge)
+                end = checked + win
+            }
+            checked += win
+        }
+        if (start < 0) return
+        if (sound.size < n - start) sound = sound.copyOf(maxOf(all.size, n - start))
+        // Samples already handed over never change, so playing them while more arrive is safe.
+        all.copyInto(sound, copied, start + copied, n)
+        copied = n - start
+        if (end > 0) last = end
+        ready = minOf(last + 2 * edge, n) - start
+    }
+
+    fun whole(): FloatArray = sound.copyOf(ready)
+
+    private companion object {
+        /** Softer than this is quiet, 0 to 1. */
+        const val QUIET = 0.004f
+    }
 }

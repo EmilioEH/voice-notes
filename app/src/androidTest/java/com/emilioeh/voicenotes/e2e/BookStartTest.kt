@@ -74,7 +74,7 @@ class BookStartTest {
     }
 
     private fun run(label: String) {
-        E2e.installModel(ModelCatalog.builtIn.first { it.id == "kokoro-82m" })
+        E2e.installModel(ModelCatalog.builtIn.first { it.id == "phonon-31m" })
         app.models.rescan()
         app.reads.reads.value.forEach { app.reads.delete(it.id) }
         val f = File(app.cacheDir, "long-ferry.epub").also { book(it) }
@@ -111,7 +111,7 @@ class BookStartTest {
             was = w; last = now
         }
         val s = state
-        log("BOOKSTART $label: then of 90 s, ${quiet / 1000} s waiting in $stops stops; reached sentence ${s.sentence}, ${s.ahead} ahead, ${s.marked} marked, script ${s.scriptOn} ${s.scriptNote ?: ""}")
+        log("BOOKSTART $label: then of 90 s, ${quiet / 1000} s waiting in $stops stops; reached sentence ${s.sentence}, ${s.ahead} ahead")
         assertTrue("The reading didn't move on", s.sentence > 1204 || s.word > 0)
         // The place in the book is kept.
         app.listener.pause()
@@ -123,9 +123,9 @@ class BookStartTest {
 
     @Test fun t01_bookStart_voiceOnly() = run("voice only")
 
-    /** The real case: the summary model is on the phone, so the script step runs too. */
-    @Test fun t02_bookStart_withScript() {
+    /** The real case: the summary model is on the phone too. It must not run while a book is read. */
+    @Test fun t02_bookStart_withSummaryModel() {
         E2e.installModel(ModelCatalog.builtIn.first { it.id == "qwen35-2b" })
-        run("with script")
+        run("with summary model")
     }
 }

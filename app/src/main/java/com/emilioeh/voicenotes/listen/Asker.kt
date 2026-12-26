@@ -449,8 +449,8 @@ class Asker(private val app: VoiceNotesApp) {
         val spoken = _state.value.spoken
         _state.update { it.copy(phase = Phase.ANSWERING) }
         val title = _state.value.title
-        val voices = listener.state.value.voices
-        val voice = AskPrompt.answerVoice(listener.state.value.voice, voices)
+        // Someone else answers, so an answer never sounds like the piece itself.
+        val voice = Voices.other(listener.state.value.voice)
         val toSay = Channel<String>(Channel.UNLIMITED)
         var spoke = spoken
         val t0 = System.currentTimeMillis()

@@ -58,27 +58,22 @@ impl Phonon {
     }
 
     /// Speaks `text`, calling `heard` with each piece of sound. `pace` runs from about -0.4 (quick) to
-    /// 0.5 (slow). Returns the samples made; fewer than the whole sentence when `heard` says to stop
-    /// (false) or `stop` is called.
+    /// 0.5 (slow). Returns whether the sentence is whole: not when `heard` says to stop (false) or `stop`
+    /// is called.
     pub fn speak(
         &self, text: &str, voice: &str, pace: f32, temperature: f32, seed: u64, heard: &mut dyn FnMut(&[f32]) -> bool,
-    ) -> Result<usize, String> {
+    ) -> Result<bool, String> {
         let mut e = self.lock();
         self.stop.store(false, Ordering::SeqCst);
         let at = e.ready(voice, pace, temperature)?;
-        let mut made = 0;
         // Letting go of the stream stops the work.
         for piece in e.ready[at].session.stream_seeded(text, seed).map_err(|e| e.to_string())? {
             let piece = piece.map_err(|e| e.to_string())?;
-            if self.stop.load(Ordering::SeqCst) {
-                break;
-            }
-            made += piece.len();
-            if !piece.is_empty() && !heard(&piece) {
-                break;
+            if self.stop.load(Ordering::SeqCst) || !piece.is_empty() && !heard(&piece) {
+                return Ok(false);
             }
         }
-        Ok(made)
+        Ok(true)
     }
 
     /// Stops the sentence being made, if any.

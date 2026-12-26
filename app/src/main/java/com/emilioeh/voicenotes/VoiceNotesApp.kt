@@ -50,10 +50,13 @@ class VoiceNotesApp : Application() {
     /** The folder each item on Home seems to belong in. */
     val folderIdeas by lazy { com.emilioeh.voicenotes.data.FolderIdeas(this) }
 
-    /** Reads a saved page aloud with Kokoro. */
+    /** Reads a saved page aloud. */
     val listener by lazy {
         com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads).also { l ->
-            appScope.launchCatching { l.state.map { it.playing }.distinctUntilChanged().collect { com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it) } }
+            appScope.launchCatching { l.state.map { it.playing }.distinctUntilChanged().collect {
+                com.emilioeh.voicenotes.ai.BigModel.reading = it
+                com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it)
+            } }
         }
     }
 
@@ -93,7 +96,7 @@ class VoiceNotesApp : Application() {
                 startedActivities++
                 com.emilioeh.voicenotes.diag.CrashReporter.now { copy(onScreen = true) }
                 // Folder ideas found while the app was closed get their names now that it's open.
-                if (startedActivities == 1) runCatching { folderIdeas.nameIfWaiting() }
+                if (startedActivities == 1 && !com.emilioeh.voicenotes.ai.BigModel.reading) runCatching { folderIdeas.nameIfWaiting() }
             }
             override fun onActivityStopped(a: android.app.Activity) {
                 startedActivities = (startedActivities - 1).coerceAtLeast(0)
@@ -138,6 +141,7 @@ class VoiceNotesApp : Application() {
             kotlinx.coroutines.flow.merge(
                 store.version, folders.folders, reads.reads, settings.values, recaps.version,
                 connections.links, connections.choiceCount, connections.facts.counts,
+                listener.favorites, listener.state.map { it.voice to it.speed }.distinctUntilChanged(),
             ).collect { mirror.touch() }
         }
     }
@@ -208,11 +212,11 @@ class VoiceNotesApp : Application() {
                     if (jobs.current.value != null || k.status.value.running) return@collect
                     val now = System.currentTimeMillis()
                     if (k.isCharging) {
-                        k.indexPending(shouldStop = { jobs.current.value != null })
+                        k.indexPending(shouldStop = { jobs.current.value != null || com.emilioeh.voicenotes.ai.BigModel.reading })
                     } else {
                         k.indexPending(
                             which = { now - it.createdAt < com.emilioeh.voicenotes.data.KnowledgeIndex.RECENT_MS && it.words <= com.emilioeh.voicenotes.data.KnowledgeIndex.SMALL_WORDS },
-                            shouldStop = { jobs.current.value != null },
+                            shouldStop = { jobs.current.value != null || com.emilioeh.voicenotes.ai.BigModel.reading },
                         )
                     }
                 }

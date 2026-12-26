@@ -232,13 +232,6 @@ class AskPartsTest {
         assertTrue(t.contains("Passage 1 (this piece):\nOnly 40 students took part."))
     }
 
-    @Test fun answersUseAnotherVoiceWithTheSameAccent() {
-        val voices = listOf("af_heart", "af_bella", "am_michael", "bf_emma", "bm_george")
-        assertEquals("af_bella", AskPrompt.answerVoice("af_heart", voices))
-        assertEquals("bf_emma", AskPrompt.answerVoice("bm_george", voices))
-        assertEquals("af_heart", AskPrompt.answerVoice("af_heart", listOf("af_heart")))
-    }
-
     @Test fun sourceLabelsNameChapterAndPageNotThisPiece() {
         assertEquals("Chapter 3", AskPrompt.chapterName("3"))
         assertEquals("Chapter IV", AskPrompt.chapterName("iv."))

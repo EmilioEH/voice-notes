@@ -85,8 +85,8 @@ class JobManager(private val context: Context) {
     private val llama = LlamaEngine("the job engine").also { e ->
         e.giveUp = { cancelCurrent }
         e.onWait = {
-            com.emilioeh.voicenotes.diag.CrashReporter.crumb("job engine waits for ${com.emilioeh.voicenotes.ai.BigModel.holder ?: "another"} to free its model")
-            _current.value?.let { p -> _current.value = p.copy(phase = "Waiting for listening to free the model") }
+            val why = if (com.emilioeh.voicenotes.ai.BigModel.reading) "Waiting until you pause what's being read" else "Waiting for listening to free the model"
+            _current.value?.let { p -> _current.value = p.copy(phase = why) }
         }
     }
     private val diarizer = SpeakerDiarizer()

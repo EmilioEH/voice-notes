@@ -51,13 +51,13 @@ pub extern "system" fn Java_com_emilioeh_voicenotes_ai_PhononNative_nativeSample
     unsafe { phonon(h) }.sample_rate as jint
 }
 
-/// The samples made, or -1 when it failed (see `nativeWhy`).
+/// 1 when the sentence is whole, 0 when it was stopped, -1 when it failed (see `nativeWhy`).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_emilioeh_voicenotes_ai_PhononNative_nativeSpeak(
     mut env: JNIEnv, _: JClass, h: jlong, words: JString, voice: JString, pace: jfloat, temperature: jfloat, seed: jlong, listener: JObject,
 ) -> jint {
     let (words, voice) = (text(&mut env, &words), text(&mut env, &voice));
-    let made = careful(|| {
+    let whole = careful(|| {
         unsafe { phonon(h) }.speak(&words, &voice, pace, temperature, seed as u64, &mut |piece| {
             let Ok(array) = env.new_float_array(piece.len() as i32) else { return false };
             if env.set_float_array_region(&array, 0, piece).is_err() {
@@ -69,7 +69,7 @@ pub extern "system" fn Java_com_emilioeh_voicenotes_ai_PhononNative_nativeSpeak(
             go_on.unwrap_or(false)
         })
     });
-    made.map_or(-1, |n| n as jint)
+    whole.map_or(-1, |w| w as jint)
 }
 
 #[unsafe(no_mangle)]

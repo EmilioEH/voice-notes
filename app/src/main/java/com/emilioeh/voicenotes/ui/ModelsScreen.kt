@@ -32,6 +32,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,7 +45,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.ai.WhisperNative
+import com.emilioeh.voicenotes.listen.Voices
 import com.emilioeh.voicenotes.models.DownloadProgress
+import com.emilioeh.voicenotes.models.ModelCatalog
 import com.emilioeh.voicenotes.models.ModelInfo
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.models.ModelManager.Companion.formatBytes
@@ -144,7 +147,24 @@ private fun ListeningTab(vm: AppViewModel) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    FixedModels(vm) { it.kind == ModelKind.VOICE }
+    val installed by vm.core.models.installed.collectAsStateWithLifecycle()
+    FixedModels(vm) { it.kind == ModelKind.VOICE && (it.id != ModelCatalog.OLD_VOICE_ID || it.id in installed) }
+    val s by vm.core.listener.state.collectAsStateWithLifecycle()
+    var picking by remember { mutableStateOf(false) }
+    val voice = Voices.byId(s.voice) ?: return
+    Text("Who reads to you", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+    Card(onClick = { picking = true }, modifier = Modifier.testTag("pick-voice")) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            VoiceDot(40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(voice.name, style = MaterialTheme.typography.titleMedium)
+                Text(voice.line, style = MaterialTheme.typography.bodyMedium)
+            }
+            Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+    if (picking) VoiceSheet(vm.core.listener) { picking = false }
 }
 
 /** Cards for models that are simply there or not, with nothing to choose between. */
@@ -158,11 +178,11 @@ private fun FixedModels(vm: AppViewModel, which: (ModelInfo) -> Boolean) {
         ModelCard(
             m = m,
             installed = m.id in installed,
-            selected = m.id in installed,
+            selected = m.id in installed && m.id != ModelCatalog.OLD_VOICE_ID,
             progress = downloads[m.id],
             onDownload = { mm.download(m)?.let { vm.message(it) } },
             onCancel = { mm.cancelDownload(m) },
-            onUse = {},
+            onUse = null,
             onDelete = { mm.delete(m) },
             onDismissError = { mm.clearFailure(m) },
         )
@@ -273,7 +293,8 @@ private fun ModelCard(
     progress: DownloadProgress?,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
-    onUse: () -> Unit,
+    /** Null when there's nothing to choose: it's simply there or not. */
+    onUse: (() -> Unit)?,
     onDelete: () -> Unit,
     onDismissError: () -> Unit,
 ) {
@@ -311,7 +332,7 @@ private fun ModelCard(
                 }
                 installed -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (selected) Text("In use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    else Button(onClick = onUse) { Text("Use this") }
+                    else if (onUse != null) Button(onClick = onUse) { Text("Use this") }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = onDelete) { Text("Delete") }
                 }

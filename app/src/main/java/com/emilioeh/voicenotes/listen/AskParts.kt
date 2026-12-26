@@ -393,16 +393,4 @@ object AskPrompt {
             append("):\n").append(p.text.trim()).append("\n\n")
         }
     }.trim()
-
-    /** A different Kokoro voice for answers, so an answer never sounds like the piece itself. */
-    fun answerVoice(reading: String, voices: List<String>): String {
-        val prefix = reading.take(3)
-        // Known good voices first: the same accent and gender, then the same accent, then any.
-        val sameAccent = listOf("af_bella", "af_nicole", "af_sarah", "am_michael", "am_adam", "bf_emma", "bf_isabella", "bm_george", "bm_lewis")
-            .filter { it.startsWith(prefix) }
-        val any = listOf("af_bella", "af_sarah", "am_michael")
-        val accent = reading.take(1)
-        val sameCountry = voices.filter { it.startsWith(accent) && it.length > 3 && it[2] == '_' }
-        return (sameAccent + sameCountry + any).firstOrNull { it != reading && it in voices } ?: reading
-    }
 }

@@ -81,7 +81,7 @@ internal fun OutlineSheet(vm: AppViewModel, s: ListenState, cum: IntArray, onDis
 }
 
 @Composable
-private fun TabPill(label: String, selected: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun TabPill(label: String, selected: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val look = LocalLook.current
     Surface(
         onClick = onClick,

@@ -49,6 +49,9 @@ jobs:
       - name: Get sherpa-onnx and ONNX Runtime
         run: .github/get-native.sh
 
+      - name: Build the reading voice's engine
+        run: .github/get-voice.sh x86_64
+
       - name: Build app and tests for the emulator (x86_64)
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest -Pe2eAbi=x86_64
 

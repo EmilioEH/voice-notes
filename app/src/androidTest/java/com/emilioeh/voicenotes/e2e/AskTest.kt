@@ -143,7 +143,7 @@ class AskTest {
     }
 
     @Test fun t01_askWhileListening_answersFromThePieceThenItsFolder() {
-        E2e.installModel(ModelCatalog.builtIn.first { it.id == "kokoro-82m" })
+        E2e.installModel(ModelCatalog.builtIn.first { it.id == "phonon-31m" })
         val llm = ModelCatalog.builtIn.first { it.id == "qwen35-2b" }
         E2e.installModel(llm)
         E2e.installModel(app.models.byId(ModelCatalog.SEARCH_ID)!!)

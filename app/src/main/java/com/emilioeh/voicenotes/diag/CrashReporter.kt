@@ -96,6 +96,10 @@ object CrashReporter {
         now { copy(work = ongoing.toList()) }
     }
 
+    /** What the app is doing now, for a note about how fast something went. */
+    @Synchronized
+    fun busyWith(): List<String> = ongoing.toList() + listOfNotNull("recording".takeIf { state.recording }, state.model?.let { "$it in memory" })
+
     /** A report the person can send even when nothing crashed: recent closes, what the app did last and the engine log. */
     fun diagnostics(context: Context): String = buildString {
         append(header(context)).append("Now: ").append(state.describe()).append('\n')

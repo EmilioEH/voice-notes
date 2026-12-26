@@ -28,7 +28,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
 class NoVoiceTest : HomeStage() {
-    private fun voiceFiles(c: VoiceNotesApp) = c.models.byId("kokoro-82m")!!.let { m -> m.allFiles.map { File(c.models.dir(m), it) } }
+    private fun voiceFiles(c: VoiceNotesApp) = c.models.byId("phonon-31m")!!.let { m -> m.allFiles.map { File(c.models.dir(m), it) } }
 
     private fun book(c: VoiceNotesApp) {
         seed(c, link = false)
@@ -41,7 +41,7 @@ class NoVoiceTest : HomeStage() {
     @Suppress("UNCHECKED_CAST")
     private fun download(c: VoiceNotesApp, p: DownloadProgress?) {
         val f = c.models.javaClass.getDeclaredField("_downloads").apply { isAccessible = true }.get(c.models) as MutableStateFlow<Map<String, DownloadProgress>>
-        f.value = if (p == null) emptyMap() else mapOf("kokoro-82m" to p)
+        f.value = if (p == null) emptyMap() else mapOf("phonon-31m" to p)
     }
 
     /** [t] is on screen, all of it. */
@@ -61,7 +61,7 @@ class NoVoiceTest : HomeStage() {
             listOf("voice-card", "get-voice", "play", "progress", "focus-toggle").forEach(::whole)
             tag("play").assertIsEnabled()
             // On its way: how far it is, whole too.
-            download(vm.core, DownloadProgress(97_000_000, 270_230_752))
+            download(vm.core, DownloadProgress(27_000_000, 75_552_665))
             until("the progress") { has("voice-progress") }
             whole("voice-progress")
             shot("$name-loading")

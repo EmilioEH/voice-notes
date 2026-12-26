@@ -68,14 +68,29 @@ class WhisperEngine {
 
 /**
  * Only one large language model may be in the phone's memory at once. The app has two engines that can hold
- * one, the job engine (notes, recaps, folder names, links) and the listening engine (the script step and
- * answers), and two at once can make Android close the app. Each engine takes this gate before it loads a
+ * one, the job engine (notes, recaps, folder names, links) and the listening engine (its answers),
+ * and two at once can make Android close the app. Each engine takes this gate before it loads a
  * model and gives it back when it frees it, so the second one waits until the first is done.
  */
 object BigModel {
     private val gate = java.util.concurrent.Semaphore(1, true)
     @Volatile var holder: String? = null
         private set
+
+    /** A page is being read aloud: large models rest, so the voice never runs out of the phone's power. */
+    @Volatile var reading = false
+
+    /** Waits until nothing is read aloud; false if [giveUp] says to stop waiting first. */
+    fun waitForQuiet(who: String, giveUp: () -> Boolean, onWait: () -> Unit = {}): Boolean {
+        if (!reading) return true
+        com.emilioeh.voicenotes.diag.CrashReporter.crumb("$who rests while a page is read aloud")
+        onWait()
+        while (reading) {
+            if (giveUp()) return false
+            Thread.sleep(250)
+        }
+        return true
+    }
 
     /** Waits for the gate; false if [giveUp] says to stop waiting first. */
     fun acquire(who: String, giveUp: () -> Boolean, onWait: () -> Unit): Boolean {
@@ -120,6 +135,7 @@ class LlamaEngine(private val name: String) {
             // Switching models keeps the gate: this engine still holds the only large model.
             freeModel()
         }
+        if (name != LISTENING && !BigModel.waitForQuiet(name, giveUp, onWait)) throw GaveUp()
         if (!holdsGate) {
             if (!BigModel.acquire(name, giveUp, onWait)) throw GaveUp()
             holdsGate = true
@@ -137,6 +153,11 @@ class LlamaEngine(private val name: String) {
             handle = h
             loadedKey = key
         }
+    }
+
+    /** Lets a page being read aloud have the phone. The listening engine answers questions, and then the page is paused. */
+    private fun rest() {
+        if (name != LISTENING) BigModel.waitForQuiet(name, { cancelled || giveUp() })
     }
 
     val contextSize: Int get() = if (handle != 0L) LlamaNative.nativeContextSize(handle) else 0
@@ -173,8 +194,8 @@ class LlamaEngine(private val name: String) {
             maxTokens,
             temperature,
             object : GenerateListener {
-                override fun onPromptProgress(done: Int, total: Int) = promptCb(done, total)
-                override fun onText(bytes: ByteArray) = textCb(String(bytes, Charsets.UTF_8))
+                override fun onPromptProgress(done: Int, total: Int) { promptCb(done, total); rest() }
+                override fun onText(bytes: ByteArray) { textCb(String(bytes, Charsets.UTF_8)); rest() }
             },
         ) ?: throw IllegalStateException(LlamaNative.nativeLastError(h).ifBlank { "Generation failed" })
         if (cancelled) return null
@@ -214,5 +235,10 @@ class LlamaEngine(private val name: String) {
             holdsGate = false
             BigModel.release(name)
         }
+    }
+
+    companion object {
+        /** The engine that answers questions about what's being heard. */
+        const val LISTENING = "listening"
     }
 }

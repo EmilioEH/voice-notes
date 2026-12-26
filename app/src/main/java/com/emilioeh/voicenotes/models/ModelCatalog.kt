@@ -1,5 +1,7 @@
 package com.emilioeh.voicenotes.models
 
+import com.emilioeh.voicenotes.ai.Phonon
+import com.emilioeh.voicenotes.listen.Voices
 import org.json.JSONObject
 
 enum class ModelKind(val folder: String) { WHISPER("whisper"), LLM("llm"), SPEAKER("speaker"), VOICE("voice"), SEARCH("search"), LIVE("live") }
@@ -55,6 +57,7 @@ object ModelCatalog {
     private const val WHISPER_REPO = "ggerganov/whisper.cpp"
     const val ENGLISH_SPEECH_ID = "parakeet-tdt-v2"
     const val MULTILINGUAL_SPEECH_ID = "parakeet-tdt-v3"
+    const val OLD_VOICE_ID = "kokoro-82m"
     const val SPEAKER_ID = "speaker-labels"
     /** English voice model for speaker labels, picked by the AMI meeting benchmark (.github/bench). */
     const val SPEAKER_EMBEDDING = "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
@@ -160,11 +163,23 @@ object ModelCatalog {
             fileRepos = mapOf(SPEAKER_EMBEDDING to "csukuangfj/speaker-embedding-models"),
         ),
 
-        // The read-aloud voice, run by llama.cpp's libmtmd (a backbone plus an mmproj with the
-        // voices and audio decoder). Downloaded inside the app when Listen first needs it.
+        // The voice that reads aloud, run by its maker's own engine (app/src/main/rust/phonon). Each of the
+        // voices to pick from is a small file of its own. Downloaded inside the app when it's first needed.
         ModelInfo(
-            "kokoro-82m", ModelKind.VOICE, "Kokoro",
-            "Clear and quick, with many voices to pick from while you listen.",
+            "phonon-31m", ModelKind.VOICE, "Phonon",
+            "Reads aloud with a lifelike voice. Comes with ${Voices.all.size} voices to pick from.",
+            "gradium/phonon-31m-en", "model.q8.gguf",
+            64_512_352L + 4_634 + 277_967 + Voices.all.size * 256_136L,
+            recommended = true,
+            extraFiles = listOf("config.json", "tokenizer.json") + Voices.all.map { Phonon.voiceFile(it.id) },
+            subdir = "phonon-31m",
+            fileRepos = Voices.all.associate { Phonon.voiceFile(it.id) to "gradium/phonon-voices" },
+        ),
+
+        // The voice before Phonon. Nothing uses it now; it's listed only while it's on the phone, to delete it.
+        ModelInfo(
+            OLD_VOICE_ID, ModelKind.VOICE, "Kokoro",
+            "The reading voice before Phonon. The app doesn't use it any more, so you can delete it.",
             "ggml-org/Kokoro-82M-GGUF", "Kokoro-82M-F32.gguf",
             61_774_240L + 208_456_512L,
             extraFiles = listOf("mmproj-Kokoro-82M-F16.gguf"),

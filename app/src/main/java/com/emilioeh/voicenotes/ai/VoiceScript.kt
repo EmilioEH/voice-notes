@@ -2,9 +2,7 @@ package com.emilioeh.voicenotes.ai
 
 /**
  * The "script step" for read-aloud: the on-device summary model reads the passage and marks
- * each sentence's tone, pace and the pause after it. Kokoro then acts on the marks: it reads
- * each sentence at its own speed, leaves the pauses, and blends a little of a second Kokoro
- * voice into the chosen one to colour the tone. The words themselves stay as written.
+ * each sentence's tone, pace and the pause after it. The words themselves stay as written.
  */
 object VoiceScript {
 
@@ -84,66 +82,4 @@ object VoiceScript {
         val (tone, pace, pause) = mark ?: Triple(Tone.NEUTRAL, Pace.NORMAL, Pause.SHORT)
         return Line(s.first, tone, pace, if (s.second && pause != Pause.LONG) Pause.LONG else pause)
     }
-
-    /**
-     * Kokoro voice for a line: the chosen voice with a little of a partner voice that has the
-     * tone, picked from the same accent and gender where one exists.
-     */
-    fun kokoroVoice(base: String, tone: Tone, voices: List<String>): String {
-        val prefix = base.take(3) // e.g. "af_", "am_", "bf_", "bm_"
-        val partners: List<String> = when (prefix) {
-            "af_" -> when (tone) {
-                Tone.BRIGHT -> listOf("af_bella", "af_nova", "af_jessica")
-                Tone.SOFT -> listOf("af_nicole", "af_sky", "af_river")
-                Tone.SERIOUS -> listOf("af_kore", "af_sarah", "af_alloy")
-                Tone.TENSE -> listOf("af_jessica", "af_sarah", "af_nova")
-                Tone.WARM -> listOf("af_heart", "af_bella", "af_aoede")
-                Tone.NEUTRAL -> emptyList()
-            }
-            "am_" -> when (tone) {
-                Tone.BRIGHT -> listOf("am_puck", "am_eric", "am_liam")
-                Tone.SOFT -> listOf("am_echo", "am_michael", "am_adam")
-                Tone.SERIOUS -> listOf("am_onyx", "am_fenrir", "am_michael")
-                Tone.TENSE -> listOf("am_fenrir", "am_eric", "am_onyx")
-                Tone.WARM -> listOf("am_michael", "am_adam", "am_liam")
-                Tone.NEUTRAL -> emptyList()
-            }
-            "bf_" -> when (tone) {
-                Tone.BRIGHT -> listOf("bf_alice", "bf_isabella")
-                Tone.SOFT -> listOf("bf_lily", "bf_emma")
-                Tone.SERIOUS -> listOf("bf_emma", "bf_isabella")
-                Tone.TENSE -> listOf("bf_isabella", "bf_alice")
-                Tone.WARM -> listOf("bf_emma", "bf_lily")
-                Tone.NEUTRAL -> emptyList()
-            }
-            "bm_" -> when (tone) {
-                Tone.BRIGHT -> listOf("bm_fable", "bm_lewis")
-                Tone.SOFT -> listOf("bm_daniel", "bm_fable")
-                Tone.SERIOUS -> listOf("bm_george", "bm_lewis")
-                Tone.TENSE -> listOf("bm_lewis", "bm_george")
-                Tone.WARM -> listOf("bm_fable", "bm_daniel")
-                Tone.NEUTRAL -> emptyList()
-            }
-            else -> emptyList()
-        }
-        val partner = partners.firstOrNull { it != base && it in voices } ?: return base
-        return "$base*0.7+$partner*0.3"
-    }
-
-    /** Speed for a line: its pace, nudged by tone, on top of the speed the listener chose. */
-    fun speed(line: Line, chosen: Float): Float {
-        val toneNudge = when (line.tone) {
-            Tone.BRIGHT -> 1.04f
-            Tone.TENSE -> 1.05f
-            Tone.SOFT -> 0.94f
-            Tone.SERIOUS -> 0.96f
-            Tone.WARM -> 0.98f
-            Tone.NEUTRAL -> 1.0f
-        }
-        return (chosen * line.pace.speed * toneNudge).coerceIn(0.6f, 1.6f)
-    }
-
-    /** A bright line ending in a full stop reads livelier with an exclamation mark; nothing else changes. */
-    fun spoken(line: Line): String =
-        if (line.tone == Tone.BRIGHT && line.text.endsWith('.') && !line.text.endsWith("..")) line.text.dropLast(1) + "!" else line.text
 }

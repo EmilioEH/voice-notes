@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import com.emilioeh.voicenotes.VoiceNotesApp
+import com.emilioeh.voicenotes.ai.BigModel
 import com.emilioeh.voicenotes.diag.CrashReporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,8 +32,8 @@ class IndexJobService : JobService() {
         job = scope.launch {
             var left = 0
             try {
-                // Never beside a recording: the phone's memory goes to the live text then.
-                val busy = { stopped || RecordingService.recording }
+                // Never beside a recording, when the phone's memory goes to the live text, or while a page is read aloud.
+                val busy = { stopped || RecordingService.recording || BigModel.reading }
                 left = app.knowledge.indexPending(shouldStop = busy)
                 if (!busy()) app.folderIdeas.nameIfWaiting()
                 // Then connections, the heavier model work, while the phone is still charging.
@@ -48,7 +49,7 @@ class IndexJobService : JobService() {
             } finally {
                 CrashReporter.now { copy(charging = false) }
                 CrashReporter.crumb("work while charging: ended" + if (stopped) ", stopped by Android" else "")
-                if (!stopped) jobFinished(params, left > 0 || RecordingService.recording)
+                if (!stopped) jobFinished(params, left > 0 || RecordingService.recording || BigModel.reading)
             }
         }
         return true

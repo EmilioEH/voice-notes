@@ -130,6 +130,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.ListenState
 import com.emilioeh.voicenotes.listen.Listener
+import com.emilioeh.voicenotes.listen.Voices
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -534,7 +535,7 @@ private fun GetVoice(listener: Listener, s: ListenState, modifier: Modifier = Mo
             Text("Get the reading voice", style = MaterialTheme.typography.titleMedium)
             val p = s.downloading
             Text(
-                s.downloadFailed ?: "You need it once to press play. It's 270 MB and runs on your phone.",
+                s.downloadFailed ?: "You need it once to press play. It's 76 MB and runs on your phone.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (s.downloadFailed != null) MaterialTheme.colorScheme.error else Color.Unspecified,
             )
@@ -887,15 +888,9 @@ private fun Controls(
         ) {
             Labeled("Note", !focus) { SmallRound(R.drawable.ic_mic, "Record note", lerpDp(52.dp, 80.dp, f), ready, "record-note") { vm.recordNote() } }
             AnimatedVisibility(!focus, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-                VoiceChip(s) { listener.setVoice(it) }
+                VoiceChip(listener, s)
             }
             Labeled("Mark", !focus) { SmallRound(R.drawable.ic_bookmark, "Mark moment", lerpDp(52.dp, 80.dp, f), ready, "mark") { vm.markMoment() } }
-        }
-        s.scriptNote?.takeIf { !focus }?.let {
-            Text(
-                it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 8.dp),
-            )
         }
     }
 
@@ -1072,33 +1067,26 @@ internal fun Labeled(label: String, show: Boolean, content: @Composable () -> Un
     }
 }
 
-/** The voice as a pill with a colored dot; tap for the list. */
+/** Who reads, as a pill with a colored dot; tap for everyone who can. */
 @Composable
-private fun VoiceChip(s: ListenState, onPick: (String) -> Unit) {
-    val look = LocalLook.current
+private fun VoiceChip(listener: Listener, s: ListenState) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        Surface(
-            onClick = { open = true },
-            enabled = s.voices.isNotEmpty(),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.heightIn(min = 48.dp).testTag("voice-chip").semantics { contentDescription = "Voice: ${voiceName(s.voice)}" },
-        ) {
-            Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val sp = look.speakers
-                Box(Modifier.size(30.dp).background(Brush.linearGradient(listOf(sp[2 % sp.size], sp[3 % sp.size], sp[0])), CircleShape))
-                Spacer(Modifier.width(10.dp))
-                Text(voiceName(s.voice).substringBefore(" ("), style = MaterialTheme.typography.titleMedium)
-            }
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            s.voices.filter { it.take(3) in setOf("af_", "am_", "bf_", "bm_") }.forEach { v ->
-                DropdownMenuItem(text = { Text(voiceName(v)) }, onClick = { open = false; onPick(v) })
-            }
+    val name = Voices.byId(s.voice)?.name.orEmpty()
+    Surface(
+        onClick = { open = true },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("voice-chip").semantics { contentDescription = "Voice: $name" },
+    ) {
+        Row(Modifier.padding(start = 8.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            VoiceDot()
+            Spacer(Modifier.width(10.dp))
+            // A character's name can be long ("The Thing Under the Stairs").
+            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
         }
     }
+    if (open) VoiceSheet(listener) { open = false }
 }
 
 /**
@@ -1159,13 +1147,4 @@ private fun OutlinePill(s: ListenState, big: Float, words: Boolean, onClick: () 
             }
         }
     }
-}
-
-/** "af_heart" reads as "Heart (US woman)". */
-private fun voiceName(v: String): String {
-    val who = when (v.take(3)) {
-        "af_" -> "US woman"; "am_" -> "US man"; "bf_" -> "UK woman"; "bm_" -> "UK man"; else -> null
-    }
-    val name = v.substringAfter('_').replaceFirstChar { it.uppercase() }
-    return if (who != null) "$name ($who)" else v
 }

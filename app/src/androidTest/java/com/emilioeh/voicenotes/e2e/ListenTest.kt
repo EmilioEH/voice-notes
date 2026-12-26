@@ -26,6 +26,7 @@ import com.emilioeh.voicenotes.e2e.E2e.shell
 import com.emilioeh.voicenotes.e2e.E2e.shot
 import com.emilioeh.voicenotes.listen.Block
 import com.emilioeh.voicenotes.listen.Read
+import com.emilioeh.voicenotes.listen.Voices
 import com.emilioeh.voicenotes.models.ModelCatalog
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -123,7 +124,7 @@ class ListenTest {
         log("state: " + app.listener.state.value.copy(sentences = emptyList()))
     }
 
-    private fun kokoro() = ModelCatalog.builtIn.first { it.id == "kokoro-82m" }
+    private fun phonon() = ModelCatalog.builtIn.first { it.id == "phonon-31m" }
 
     private fun share(text: String, subject: String? = null): Intent =
         Intent(E2e.instr.targetContext, MainActivity::class.java).apply {
@@ -146,14 +147,11 @@ class ListenTest {
         }
     }
 
-    /** Share a real web page, read it aloud with Kokoro, and use the buttons. */
+    /** Share a real web page, read it aloud with Phonon, and use the buttons. */
     @Test fun t20_shareLink_listenInFocusMode() {
         clearReads()
-        E2e.installModel(kokoro())
+        E2e.installModel(phonon())
         app.models.rescan()
-        // Read plainly first: the script step is checked on its own in t21.
-        val llmIds = app.models.installed.value.filter { id -> ModelCatalog.builtIn.any { it.id == id && it.kind.name == "LLM" } }
-        log("summary models on the phone: $llmIds")
 
         scenario = ActivityScenario.launch(share("Worth a listen https://en.wikipedia.org/wiki/Sleep", "Sleep - Wikipedia"))
         // A shared link opens straight in the player.
@@ -171,12 +169,12 @@ class ListenTest {
         assertTrue("Wikipedia menu left in", !all.contains("Jump to content"))
         snap("20-a-player-opened")
         compose.waitForIdle()
-        // Kokoro on the 2-core emulator is several times slower than real time: give it room.
+        // The 2-core emulator is slow: give it room.
         // The voice loads while the text is prepared, so either can be ready first.
-        waitFor(180_000, "the voice to load") { app.listener.state.value.let { it.voices.isNotEmpty() && it.sentences.isNotEmpty() || it.error != null } }
+        waitFor(180_000, "the voice to load") { app.listener.state.value.let { it.sentences.isNotEmpty() || it.error != null } }
         app.listener.state.value.error?.let { throw AssertionError("Listener error: $it") }
         val s0 = app.listener.state.value
-        log("voices: ${s0.voices.size}, voice ${s0.voice}, ${s0.sentences.size} sentences; first: ${s0.sentences.take(3)}")
+        log("voice ${s0.voice}, ${s0.sentences.size} sentences; first: ${s0.sentences.take(3)}")
         assertTrue("Not playing after Listen", s0.playing)
         waitHeardPast(0 to 0, 240_000, "the first words to be heard")
         Thread.sleep(1_500)
@@ -214,41 +212,54 @@ class ListenTest {
         snap("20-d-home-mixed")
     }
 
-    /** With the summary model on the phone, the script step marks tone and pauses ahead of the voice. */
-    @Test fun t21_scriptStep() {
+    /** The list of voices in the player: hear one, pick one, keep a favorite; the piece goes on in the new voice. */
+    @Test fun t21_pickAVoice() {
         clearReads()
-        E2e.installModel(kokoro())
-        E2e.installModel(ModelCatalog.builtIn.first { it.id == "qwen35-2b" })
+        E2e.installModel(phonon())
         app.models.rescan()
-        // The test phone makes sound slower than it plays, so it never gets the head start the script step waits for.
-        app.listener.cushionSec = 0f
-        val text = "The results surprised everyone. Sales grew by 40% in 2025, the best year so far! " +
+        app.listener.setVoice(Voices.DEFAULT)
+        val text = "The results surprised everyone. Sales grew by forty percent, the best year so far! " +
             "But the team was worried. Costs rose too, and nobody knew why. " +
-            "Then Maria found the answer. It was a billing mistake from March."
-        scenario = ActivityScenario.launch(share(text, "Script test"))
+            "Then Maria found the answer. It was a billing mistake from March. ".repeat(12)
+        scenario = ActivityScenario.launch(share(text, "Voice test"))
         waitTag("play", 30_000)
+        waitHeardPast(0 to 0, 240_000, "the first words")
+        val teddy = Voices.all.first { it.name == "Teddy" }
+        compose.onNodeWithTag("voice-chip").performClick()
+        waitTag("voice-list")
+        snap("21-a-voices")
+        compose.onNodeWithTag("voices-men").performClick()
         compose.waitForIdle()
-        // The listener works on its own threads from here: poll its state without driving the
-        // compose clock for ten minutes (that clashed with drawing while the summary model ran).
-        E2e.waitFor(600_000, "the script step to mark sentences") {
-            val s = app.listener.state.value
-            s.error?.let { throw AssertionError("Listener error: $it") }
-            if (s.scriptNote != null) throw AssertionError("Script step off: ${s.scriptNote}")
-            s.marked >= 4
-        }
-        val s = app.listener.state.value
-        log("script step on: ${s.scriptOn}, marked ${s.marked} of ${s.sentences.size}")
-        E2e.waitFor(300_000, "the first words with the script step") {
-            app.listener.state.value.let { it.sentence > 0 || it.word > 0 }
-        }
-        snap("21-focus-script")
-        app.listener.cushionSec = 12f
+        waitTag("voice-Teddy")
+        compose.onNodeWithTag("try-Teddy").performClick()
+        // The piece waits while Teddy says who he is, then goes on.
+        E2e.waitFor(20_000, "Teddy to talk") { app.listener.state.value.let { it.trying == teddy.id && !it.playing } }
+        E2e.waitFor(60_000, "the piece to go on") { app.listener.state.value.let { it.trying == null && it.playing } }
+        assertEquals(Voices.DEFAULT, app.listener.state.value.voice)
+        compose.onNodeWithTag("favorite-Teddy").performClick()
+        compose.onNodeWithTag("voice-Teddy").performClick()
+        compose.waitForIdle()
+        snap("21-b-teddy")
+        assertEquals(teddy.id, app.listener.state.value.voice)
+        assertTrue("Not a favorite", teddy.id in app.listener.favorites.value)
+        E2e.device.pressBack(); compose.waitForIdle()
+        val at = app.listener.state.value.let { it.sentence to it.word }
+        waitHeardPast(at, 120_000, "Teddy to read on")
+        // Faster is heard at once: nothing is made again.
+        app.listener.setSpeed(1.5f)
+        val then = app.listener.state.value.let { it.sentence to it.word }
+        waitHeardPast(then, 60_000, "reading faster")
+        snap("21-c-reading")
+        app.listener.setSpeed(1f)
+        app.listener.setFavorite(teddy.id, false)
+        app.listener.setVoice(Voices.DEFAULT)
+        app.listener.pause()
     }
 
     /** The + menu: Paste text makes a reading page that plays. */
     @Test fun t25_pasteText() {
         clearReads()
-        E2e.installModel(kokoro())
+        E2e.installModel(phonon())
         scenario = ActivityScenario.launch(E2e.openIntent(null))
         compose.waitUntil(20_000) { runCatching { compose.onAllNodesWithTag("add").fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false) }
         compose.onNodeWithTag("add").performClick()
@@ -277,7 +288,7 @@ class ListenTest {
     /** The outline: contents opened where you are, search that jumps, and the sentence kept in the middle. */
     @Test fun t26_outline() {
         clearReads()
-        E2e.installModel(kokoro())
+        E2e.installModel(phonon())
         val body = (1..12).map { k -> "Paragraph $k talks about sleep and light at night. It has a second sentence for length, number $k." }
         val read = Read(
             id = "routline", url = "https://example.com/outline", title = "A long piece with chapters",
@@ -429,7 +440,7 @@ class ListenTest {
     /** Reading page and focus mode in each look and size. */
     @Test fun t22_layouts() {
         clearReads()
-        E2e.installModel(kokoro())
+        E2e.installModel(phonon())
         val read = Read(
             id = "rlayout", url = "https://example.com/sleep", title = "Why we sleep less in cities, and what helps",
             site = "example.com", createdAt = System.currentTimeMillis(),
@@ -644,7 +655,7 @@ class ListenTest {
     /** A phone without the voice: the piece says so, settings gets it, and the open piece can play right after. */
     @Test fun t28_noVoice_getItInSettings_thenPlay() {
         clearReads()
-        app.models.delete(kokoro())
+        app.models.delete(phonon())
         val read = Read(
             id = "rvoice", url = "", title = "The tide table", site = "", createdAt = System.currentTimeMillis(),
             blocks = listOf(Block("The tide came in twice that day. Nobody on the pier looked at the clock."), Block("By evening the boats were level with the wall.")),
@@ -668,8 +679,8 @@ class ListenTest {
         Thread.sleep(1_500)
         snap("28-c-downloading")
         waitFor(300_000, "the voice to download") {
-            app.models.downloads.value[kokoro().id]?.failed?.let { throw AssertionError("Download failed: $it") }
-            kokoro().id in app.models.installed.value
+            app.models.downloads.value[phonon().id]?.failed?.let { throw AssertionError("Download failed: $it") }
+            phonon().id in app.models.installed.value
         }
         snap("28-d-downloaded")
         // The same piece, still the one that's open in the player.
@@ -682,7 +693,7 @@ class ListenTest {
         snap("28-e-playing")
 
         // Deleted while it plays: it stops and offers the voice again, from the big button too.
-        app.models.delete(kokoro())
+        app.models.delete(phonon())
         waitTag("get-voice")
         assertTrue("Still playing without the voice", !app.listener.state.value.playing)
         compose.onNodeWithTag("play").performClick()
@@ -693,7 +704,7 @@ class ListenTest {
     /** Mark moment saves the passage; Record note records a thought and links it to the passage. */
     @Test fun t24_momentAndNote() {
         clearReads()
-        E2e.installModel(kokoro())
+        E2e.installModel(phonon())
         app.models.rescan()
         val read = Read(
             id = "rmoment", url = "https://example.com/naps", title = "A short nap helps more than coffee",
