@@ -4,6 +4,7 @@ import android.content.Intent
 import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Until
 import com.emilioeh.voicenotes.MainActivity
 import com.emilioeh.voicenotes.e2e.E2e.app
@@ -56,7 +57,14 @@ class MotionTest {
         val bar = listOf("Today", "Library", "Links").map { t -> device.wait(Until.findObject(By.text(t)), 10_000).visibleBounds }
         val w = device.displayWidth
         val h = device.displayHeight
-        repeat(150) {
+        // Don't let the test tool wait for the screen to go quiet before each tap.
+        val tool = Configurator.getInstance()
+        val patient = tool.waitForIdleTimeout
+        tool.waitForIdleTimeout = 0
+        var steps = 0
+        val until = System.currentTimeMillis() + 90_000
+        while (steps < 150 && System.currentTimeMillis() < until) {
+            steps++
             when (r.nextInt(5)) {
                 0, 1 -> bar[r.nextInt(3)].let { b: Rect -> device.click(b.centerX(), b.centerY()) }
                 2 -> device.click(w / 2, (h * (0.45f + 0.3f * r.nextFloat())).toInt()) // a card or a row
@@ -64,6 +72,8 @@ class MotionTest {
             }
             Thread.sleep(r.nextLong(0, 160))
         }
+        tool.waitForIdleTimeout = patient
+        E2e.log("$steps quick steps")
         // Back to Today from wherever that ended.
         repeat(8) {
             if (device.findObject(By.text("Library")) == null || device.findObject(By.desc("Back")) != null) { device.pressBack(); Thread.sleep(500) }
