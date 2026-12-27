@@ -1,0 +1,232 @@
+# name or word, then how it's said, in the CMU dictionary's sounds. "=" marks a second sound of an ordinary word.
+=lead L EH1 D
+=wind W AY1 N D
+=bow B AW1
+=row R AW1
+=sow S AW1
+=wound W AW1 N D
+=minute M AY0 N UW1 T
+=read R IY1 D
+=bass B AE1 S
+=dove D AH1 V
+=desert D IH0 Z ER1 T
+=content K AH0 N T EH1 N T
+=slough S L AH1 F
+Siobhan SH IH0 V AO1 N
+Niamh N IY1 V
+Saoirse S ER1 SH AH0
+Aoife IY1 F AH0
+Caoimhe K IY1 V AH0
+Eoin OW1 IH0 N
+Oisin AH0 SH IY1 N
+Cillian K IH1 L IY0 AH0 N
+Sinead SH IH0 N EY1 D
+Padraig P AO1 D R IH0 G
+Tadhg T AY1 G
+Aisling AE1 SH L IH0 NG
+Roisin R OW0 SH IY1 N
+Grainne G R AO1 N Y AH0
+Ciara K IH1 R AH0
+Mairead M AH0 R EY1 D
+Hermione HH ER0 M AY1 AH0 N IY0
+Persephone P ER0 S EH1 F AH0 N IY0
+Hephaestus HH AH0 F EH1 S T AH0 S
+Aeschylus EH1 S K AH0 L AH0 S
+Calliope K AH0 L AY1 AH0 P IY0
+Aphrodite AE2 F R AH0 D AY1 T IY0
+Penelope P AH0 N EH1 L AH0 P IY0
+Antigone AE0 N T IH1 G AH0 N IY0
+Eurydice Y ER0 IH1 D IH0 S IY0
+Psyche S AY1 K IY0
+Charon K EH1 R AH0 N
+Circe S ER1 S IY0
+Scylla S IH1 L AH0
+Charybdis K AH0 R IH1 B D IH0 S
+Achilles AH0 K IH1 L IY0 Z
+Odysseus OW0 D IH1 S IY0 AH0 S
+Ulysses Y UW0 L IH1 S IY0 Z
+Aeneas IH0 N IY1 AH0 S
+Aeneid IH0 N IY1 IH0 D
+Telemachus T AH0 L EH1 M AH0 K AH0 S
+Menelaus M EH2 N AH0 L EY1 AH0 S
+Clytemnestra K L AY2 T AH0 M N EH1 S T R AH0
+Agamemnon AE2 G AH0 M EH1 M N AA0 N
+Euripides Y ER0 IH1 P IH0 D IY0 Z
+Sophocles S AA1 F AH0 K L IY0 Z
+Thucydides TH UW0 S IH1 D IH0 D IY0 Z
+Socrates S AA1 K R AH0 T IY0 Z
+Aristophanes EH2 R IH0 S T AA1 F AH0 N IY0 Z
+Hercules HH ER1 K Y AH0 L IY0 Z
+Demeter D IH0 M IY1 T ER0
+Artemis AA1 R T AH0 M IH0 S
+Hades HH EY1 D IY0 Z
+Chronos K R OW1 N AH0 S
+Chiron K AY1 R AH0 N
+Medea M AH0 D IY1 AH0
+Dionysus D AY2 AH0 N AY1 S AH0 S
+Ptolemy T AA1 L AH0 M IY0
+Goethe G ER1 T AH0
+Nietzsche N IY1 CH AH0
+Schopenhauer SH OW1 P AH0 N HH AW2 ER0
+Freud F R OY1 D
+Jung Y UH1 NG
+Kierkegaard K IH1 R K AH0 G AA2 R D
+Camus K AH0 M UW1
+Sartre S AA1 R T R AH0
+Proust P R UW1 S T
+Rousseau R UW0 S OW1
+Voltaire V OW0 L T EH1 R
+Descartes D EY0 K AA1 R T
+Montaigne M AA0 N T EY1 N
+Rimbaud R AE0 M B OW1
+Flaubert F L OW0 B EH1 R
+Maupassant M OW1 P AH0 S AA2 N
+Balzac B AO1 L Z AE0 K
+Dumas D UW0 M AA1
+Dostoevsky D AO2 S T AH0 Y EH1 F S K IY0
+Tolstoy T OW1 L S T OY2
+Chekhov CH EH1 K AO0 F
+Raskolnikov R AH0 S K OW1 L N IH0 K AO0 F
+Tchaikovsky CH AY0 K AO1 F S K IY0
+Solzhenitsyn S OW2 L ZH AH0 N IY1 T S IH0 N
+Kafka K AA1 F K AH0
+Borges B AO1 R HH EH0 S
+Joaquin W AA0 K IY1 N
+Jorge HH AO1 R HH EY0
+Xavier Z EY1 V Y ER0
+Ximena HH IH0 M EH1 N AH0
+Xiomara S IY2 OW0 M AA1 R AH0
+Quixote K IY0 HH OW1 T IY0
+Beauchamp B IY1 CH AH0 M
+Cholmondeley CH AH1 M L IY0
+Llewellyn L UW0 EH1 L IH0 N
+Lloyd L OY1 D
+Rhys R IY1 S
+Rhiannon R IY0 AE1 N AH0 N
+Geoffrey JH EH1 F R IY0
+Isolde IH0 S OW1 L D AH0
+Guinevere G W IH1 N AH0 V IH2 R
+Yvonne IH0 V AA1 N
+Yvette IH0 V EH1 T
+Genevieve JH EH1 N AH0 V IY2 V
+Anais AA2 N AA0 IY1 S
+Renee R AH0 N EY1
+Desiree D EH2 Z ER0 EY1
+Chloe K L OW1 IY0
+Zoe Z OW1 IY0
+Phoebe F IY1 B IY0
+Daphne D AE1 F N IY0
+Naomi N EY0 OW1 M IY0
+Imogen IH1 M AH0 JH AH0 N
+Thisbe TH IH1 Z B IY0
+Leigh L IY1
+Sean SH AO1 N
+Seamus SH EY1 M AH0 S
+Giovanni JH IY0 AH0 V AA1 N IY0
+Giuseppe JH UW0 S EH1 P IY0
+Nguyen W IH1 N
+Bjorn B Y AO1 R N
+Daenerys D AH0 N EH1 R IH0 S
+Cersei S ER1 S IY0
+Targaryen T AA0 R G EH1 R IY0 AH0 N
+Tyrion T IH1 R IY0 AH0 N
+Dumbledore D AH1 M B AH0 L D AO2 R
+Voldemort V OW1 L D AH0 M AO2 R T
+Gandalf G AE1 N D AA0 L F
+Eowyn EY1 OW0 W IH0 N
+Legolas L EH1 G AH0 L AH0 S
+Katniss K AE1 T N IH0 S
+Peeta P IY1 T AH0
+Atreides AH0 T R EY1 AH0 D IY0 Z
+Harkonnen HH AA1 R K AH0 N AH0 N
+Versailles V ER0 S AY1
+Worcester W UH1 S T ER0
+Worcestershire W UH1 S T ER0 SH ER0
+Leicester L EH1 S T ER0
+Gloucester G L AO1 S T ER0
+Greenwich G R EH1 N IH0 CH
+Thames T EH1 M Z
+Edinburgh EH1 D AH0 N B ER0 OW0
+Reykjavik R EY1 K Y AH0 V IH2 K
+Yosemite Y OW0 S EH1 M IH0 T IY0
+Illinois IH2 L AH0 N OY1
+Des_Moines D AH0 M OY1 N
+Tucson T UW1 S AA0 N
+Albuquerque AE1 L B AH0 K ER2 K IY0
+La_Jolla L AH0 HH OY1 AH0
+Marseille M AA0 R S EY1
+Lyon L IY0 OW1 N
+Champs-Elysees SH AA2 N Z EY2 L IY0 Z EY1
+Louvre L UW1 V R AH0
+Seine S EY1 N
+Rhine R AY1 N
+Phuket P UW0 K EH1 T
+Qatar K AH0 T AA1 R
+Beijing B EY2 JH IH1 NG
+Oaxaca W AH0 HH AA1 K AH0
+gaol JH EY1 L
+boatswain B OW1 S AH0 N
+coxswain K AA1 K S AH0 N
+forecastle F OW1 K S AH0 L
+gunwale G AH1 N AH0 L
+victuals V IH1 T AH0 L Z
+draught D R AE1 F T
+draughts D R AE1 F T S
+ennui AA0 N W IY1
+melee M EY1 L EY0
+debris D AH0 B R IY1
+coup K UW1
+corps K AO1 R
+colonel K ER1 N AH0 L
+quay K IY1
+epitome IH0 P IH1 T AH0 M IY0
+hyperbole HH AY0 P ER1 B AH0 L IY0
+synecdoche S IH0 N EH1 K D AH0 K IY0
+macabre M AH0 K AA1 B
+awry AH0 R AY1
+segue S EH1 G W EY2
+bourgeois B UH0 R ZH W AA1
+bourgeoisie B UH2 R ZH W AA0 Z IY1
+fiance F IY2 AA0 N S EY1
+soiree S W AA0 R EY1
+bouquet B UW0 K EY1
+ricochet R IH1 K AH0 SH EY2
+chaise SH EY1 Z
+ballet B AE0 L EY1
+croissant K R AH0 S AA1 N T
+hors_d'oeuvre AO0 R D ER1 V
+quinoa K IY1 N W AA0
+gnocchi N Y OW1 K IY0
+bruschetta B R UW0 SH EH1 T AH0
+charcuterie SH AA0 R K UW2 T ER0 IY1
+niche N IH1 CH
+cache K AE1 SH
+cachet K AE0 SH EY1
+chasm K AE1 Z AH0 M
+choir K W AY1 ER0
+chough CH AH1 F
+lough L AA1 K
+isthmus IH1 S M AH0 S
+indict IH0 N D AY1 T
+viscount V AY1 K AW2 N T
+marquess M AA1 R K W IH0 S
+marquis M AA0 R K IY1
+lieutenant L UW0 T EH1 N AH0 N T
+subpoena S AH0 P IY1 N AH0
+sergeant S AA1 R JH AH0 N T
+salmon S AE1 M AH0 N
+yacht Y AA1 T
+wont W OW1 N T
+wizened W IH1 Z AH0 N D
+sidhe SH IY1
+banshee B AE1 N SH IY0
+seance S EY1 AA0 N S
+plough P L AW1
+bough B AW1
+cough K AO1 F
+hiccough HH IH1 K AH0 P
+sword S AO1 R D
+tortoise T AO1 R T AH0 S
+Celtic K EH1 L T IH0 K
+Pharaoh F EH1 R OW0
+Nausicaa N AO0 S IH1 K EY0 AH0
