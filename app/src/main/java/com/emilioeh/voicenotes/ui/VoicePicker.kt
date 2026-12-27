@@ -71,6 +71,7 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
     val there by listener.voiceThere.collectAsStateWithLifecycle(false)
     val added by listener.shelf.added.collectAsStateWithLifecycle()
     var adding by rememberSaveable { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<Voices.Voice?>(null) }
     // Where a voice sits doesn't change under your finger: a new favorite moves up the next time this opens.
     val top = remember { favorites }
     val groups = remember(added) {
@@ -85,6 +86,10 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("voice-sheet")) {
         if (adding) {
             MoreVoices(listener, there) { listener.stopTrying(); listener.clearError(); adding = false }
+            return@ModalBottomSheet
+        }
+        renaming?.let { v ->
+            NameVoice(listener, "Rename ${v.name}", v, "Save", onBack = { listener.stopTrying(); renaming = null }) { listener.stopTrying(); listener.shelf.rename(v.id, it); renaming = null }
             return@ModalBottomSheet
         }
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)) {
@@ -125,7 +130,7 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
                         VoiceRow(
                             v, chosen = v.id == s.voice, talking = v.id == s.trying, canTalk = there, favorite = v.id in favorites,
                             onTry = { listener.tryVoice(v) }, onPick = { listener.setVoice(v.id) }, onFavorite = { listener.setFavorite(v.id, it) },
-                            menu = if (v.group == Voices.Group.ADDED && label != "Favorites") { { AddedMenu(listener, v) } } else null,
+                            menu = if (v.group == Voices.Group.ADDED && label != "Favorites") { { AddedMenu(listener, v) { listener.stopTrying(); renaming = v } } } else null,
                         )
                     }
                 }

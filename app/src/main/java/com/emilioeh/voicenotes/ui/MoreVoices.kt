@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -83,6 +84,12 @@ internal fun MoreVoices(listener: Listener, there: Boolean, onBack: () -> Unit) 
     val handed by pickedForTest.collectAsStateWithLifecycle()
     LaunchedEffect(handed) { handed?.let { pickedForTest.value = null; take(it) } }
 
+    naming?.let { v ->
+        NameVoice(listener, "Name this voice", v, "Add", onBack = { listener.stopTrying(); naming = null }) { name ->
+            listener.stopTrying(); listener.keepVoice(v, name); naming = null; onBack()
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).testTag("more-voices")) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.testTag("more-back")) { BackButton(onBack) }
@@ -152,19 +159,6 @@ internal fun MoreVoices(listener: Listener, there: Boolean, onBack: () -> Unit) 
             }
         }
     }
-
-    naming?.let { v ->
-        NameDialog(
-            "Name this voice", v.name, "Add",
-            extra = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HearButton(v, talking = v.id == s.trying, canTalk = true) { listener.tryVoice(v) }
-                    Text("Hear it")
-                }
-            },
-            onDismiss = { listener.stopTrying(); naming = null },
-        ) { name -> listener.stopTrying(); listener.keepVoice(v, name); naming = null; onBack() }
-    }
 }
 
 @Composable
@@ -187,18 +181,16 @@ private fun ShopRow(v: Voices.Voice, talking: Boolean, canTalk: Boolean, added: 
 
 /** Rename or remove a voice the person added. */
 @Composable
-internal fun AddedMenu(listener: Listener, v: Voices.Voice) {
+internal fun AddedMenu(listener: Listener, v: Voices.Voice, onRename: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("more-${v.name}")) { Icon(Icons.Filled.MoreVert, "Rename or remove ${v.name}") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Rename") }, onClick = { open = false; renaming = true }, modifier = Modifier.testTag("menu-rename"))
+            DropdownMenuItem(text = { Text("Rename") }, onClick = { open = false; onRename() }, modifier = Modifier.testTag("menu-rename"))
             DropdownMenuItem(text = { Text("Remove") }, onClick = { open = false; removing = true }, modifier = Modifier.testTag("menu-remove"))
         }
     }
-    if (renaming) NameDialog("Rename ${v.name}", v.name, "Save", onDismiss = { renaming = false }) { listener.shelf.rename(v.id, it); renaming = false }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text("Remove ${v.name}?") },
@@ -208,21 +200,24 @@ internal fun AddedMenu(listener: Listener, v: Voices.Voice) {
     )
 }
 
+/** A name for a new voice, or a new one for an added voice. In the sheet itself, so the keyboard has room. */
 @Composable
-private fun NameDialog(title: String, name: String, yes: String, extra: (@Composable () -> Unit)? = null, onDismiss: () -> Unit, onName: (String) -> Unit) {
-    var text by remember { mutableStateOf(name) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                extra?.invoke()
-                OutlinedTextField(text, { text = it.take(40) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth().testTag("voice-name"))
-            }
-        },
-        confirmButton = { TextButton(onClick = { onName(text) }, enabled = text.isNotBlank(), modifier = Modifier.testTag("voice-name-ok")) { Text(yes) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
+internal fun NameVoice(listener: Listener, title: String, v: Voices.Voice, yes: String, onBack: () -> Unit, onName: (String) -> Unit) {
+    val s by listener.state.collectAsStateWithLifecycle()
+    var text by rememberSaveable(v.id) { mutableStateOf(v.name) }
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            HearButton(v, talking = v.id == s.trying, canTalk = true) { listener.tryVoice(v) }
+            Text(v.line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        OutlinedTextField(text, { text = it.take(40) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth().testTag("voice-name"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            TextButton(onClick = onBack, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
+            FilledTonalButton(onClick = { onName(text) }, enabled = text.isNotBlank(), modifier = Modifier.heightIn(min = 48.dp).testTag("voice-name-ok")) { Text(yes) }
+        }
+    }
 }
 
 private const val FILE = "file"
