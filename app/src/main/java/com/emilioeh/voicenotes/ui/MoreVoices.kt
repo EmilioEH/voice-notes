@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.Listener
+import com.emilioeh.voicenotes.listen.VoiceShelf
 import com.emilioeh.voicenotes.listen.Voices
 import kotlinx.coroutines.launch
 
@@ -84,11 +85,11 @@ internal fun MoreVoices(listener: Listener, there: Boolean, onBack: () -> Unit) 
 
     Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f).testTag("more-voices")) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            BackButton(onBack)
+            Box(Modifier.testTag("more-back")) { BackButton(onBack) }
             Text("Add voices", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
         }
         Text(
-            if (there) "Made for other languages, but they read English too. Play one to hear it, then add it." else "Download the reading voice first, and you can hear and add these.",
+            if (there && VoiceShelf.ENGLISH_ONLY) "New English voices from the same maker show up here. Play one to hear it, then add it." else if (there) "Made for other languages, but they read English too. Play one to hear it, then add it." else "Download the reading voice first, and you can hear and add these.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
@@ -142,6 +143,7 @@ internal fun MoreVoices(listener: Listener, there: Boolean, onBack: () -> Unit) 
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
                         Text("Getting the list")
                     }
+                    if (!shop.loading && shop.note == null && shop.languages.isEmpty()) Text("No new voices right now. Check again another day.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     shop.note?.let {
                         Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).testTag("list-note"))
                         TextButton(onClick = { scope.launch { listener.shelf.browse() } }, modifier = Modifier.testTag("list-again")) { Text("Try again") }

@@ -109,7 +109,7 @@ class VoiceShelf(private val context: Context) {
 
     private fun byLanguage(text: String): List<Pair<String, List<Voices.Voice>>> {
         val mine = Voices.all.map { it.id }.toSet()
-        return parse(text, traits).filter { it.first.id !in mine }.groupBy({ it.second }, { it.first }).toList()
+        return parse(text, traits).filter { it.first.id !in mine && (!ENGLISH_ONLY || it.second == "English") }.groupBy({ it.second }, { it.first }).toList()
             .map { (lang, vs) -> lang to vs.sortedBy { it.name } }.sortedBy { it.first }
     }
 
@@ -157,6 +157,8 @@ class VoiceShelf(private val context: Context) {
 
     companion object {
         const val DIR = "voices"
+        /** Offer only the maker's English voices, or those made for other languages too. */
+        const val ENGLISH_ONLY = false
         const val NOT_A_VOICE = "That file isn’t a Phonon voice. On the maker’s site, open a voice’s menu and pick Download for Phonon."
         private const val REPO = "https://huggingface.co/gradium/phonon-voices/resolve/main/"
         private const val LIST = REPO + "voices.jsonl"

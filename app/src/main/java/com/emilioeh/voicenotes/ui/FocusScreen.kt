@@ -289,12 +289,22 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 val wide = maxWidth >= 600.dp && maxWidth > maxHeight
                 val pausedNav = !focus && !s.playing && s.sentences.isNotEmpty()
                 val half = maxWidth / 2
+                // Whether to look for links in a long piece. It has its own place above the word being said, and
+                // the text underneath makes room until it's answered.
+                val piece = reads.firstOrNull { it.id == id }
+                val asking = !focus && !s.needsVoice && asksForLinks(vm, piece)
+                val question: @Composable () -> Unit = {
+                    AnimatedVisibility(asking, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        if (piece != null) LinksQuestion(vm, piece, Modifier.padding(horizontal = if (wide) 4.dp else 16.dp, vertical = 4.dp).widthIn(max = 560.dp))
+                    }
+                }
                 if (wide) {
                     Row(Modifier.fillMaxSize()) {
                         Column(
                             Modifier.weight(1f).fillMaxHeight().padding(horizontal = 16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            question()
                             Header(s, f, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
                             if (s.needsVoice) GetVoice(listener, s, Modifier.widthIn(max = 560.dp).padding(horizontal = 20.dp))
                             Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.widthIn(max = 560.dp))
@@ -313,14 +323,20 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     }
                 } else {
                     val textHeight by animateDpAsState(
-                        if (pausedNav) maxHeight * 0.50f else maxHeight * 0.34f,
+                        when {
+                            // With big text the question is tall: the word stays, the text waits for the answer.
+                            asking -> if (LocalDensity.current.fontScale > 1.2f) 0.dp else maxHeight * 0.17f
+                            pausedNav -> maxHeight * 0.50f
+                            else -> maxHeight * 0.34f
+                        },
                         spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "textHeight",
                     )
                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                         // Without the voice there's no word to follow: getting it takes the header's place,
                         // whole, and the text gets what's left.
                         val get = s.needsVoice && !focus
-                        if (!get) Header(s, f, compact = pausedNav, modifier = Modifier.weight(1f).readableWidth())
+                        question()
+                        if (!get) Header(s, f, compact = pausedNav && !asking, modifier = Modifier.weight(1f).readableWidth())
                         if (s.needsVoice) GetVoice(listener, s, Modifier.readableWidth().padding(horizontal = 16.dp).padding(bottom = if (get) 12.dp else 0.dp))
                         val panel = MaterialTheme.colorScheme.surfaceContainer
                         Surface(
@@ -335,19 +351,15 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight)).readableWidth()) { ReadingPane(listener, s) }
+                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s) }
                                 }
                                 Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
                             }
                         }
                     }
                 }
-                // Over the top of the player: whether to look for links in a long piece, or else the folder a
-                // piece that's in none seems to belong in.
-                val piece = reads.firstOrNull { it.id == id }
-                if (!focus && !s.needsVoice && asksForLinks(vm, piece)) {
-                    LinksQuestion(vm, piece!!, Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp))
-                } else if (!focus && !s.needsVoice && piece?.folderId == null) {
+                // Over the top of the player: the folder a piece that's in none seems to belong in.
+                if (!asking && !focus && !s.needsVoice && piece?.folderId == null) {
                     FolderIdeaBanner(
                         vm, "read:$id", onOther = { moving = true },
                         modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp),

@@ -1,8 +1,6 @@
 package com.emilioeh.voicenotes
 
 import android.net.Uri
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.emilioeh.voicenotes.listen.Block
@@ -81,7 +79,7 @@ class MoreVoicesTest : HomeStage() {
             until("Aino") { has("remove-Aino") }
             whole("morevoices-$name-browse")
             compose.mainClock.advanceTimeBy(500)
-            compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+            tag("more-back").performClick()
             until("the added voice") { has("voice-Aino") }
             tag("voice-Aino").performClick()
             until("Aino reads") { vm.core.listener.state.value.voice == "fi0000001" }

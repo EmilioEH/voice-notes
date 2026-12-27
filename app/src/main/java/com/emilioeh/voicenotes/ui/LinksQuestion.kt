@@ -55,7 +55,6 @@ fun asksForLinks(vm: AppViewModel, read: Read?): Boolean {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LinksQuestion(vm: AppViewModel, read: Read, modifier: Modifier = Modifier, named: Boolean = false) {
-    // Solid, since in the player it lies over the voice's dots.
     val back = MaterialTheme.colorScheme.surfaceContainerHighest.compositeOver(LocalLook.current.canvas)
     Panel(modifier.fillMaxWidth().testTag("links-question"), color = back) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

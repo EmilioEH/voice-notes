@@ -135,6 +135,9 @@ class LongPiecesTest : HomeStage() {
                 val n = tag(t).fetchSemanticsNode()
                 assertTrue("$t is cut off", n.boundsInRoot.height >= n.size.height - 1 && n.boundsInRoot.width >= n.size.width - 1)
             }
+            // It has its own place: neither the voice nor the word being said is under it.
+            fun box(t: String) = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().let { androidx.compose.ui.geometry.Rect(it.positionInRoot, androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat())) }
+            for (t in listOf("voice", "word")) assertTrue("$t starts at ${box(t).top}, the question ends at ${box("links-question").bottom}", box(t).top >= box("links-question").bottom - 1)
             shot("$name-player")
             // The Links page asks too, and names it.
             vm.back()
