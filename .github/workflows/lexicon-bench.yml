@@ -1,0 +1,46 @@
+name: Common words the voice says wrong
+
+# Goes through the most used English words for the ones the reading voice gets wrong, with a spelling that fixes each.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/words/lexicon.py, .github/workflows/lexicon-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lexicon-bench
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: faster-books
+          path: app-code
+      - name: Build the engine and get the model
+        run: |
+          (cd app-code/app/src/main/rust/phonon && RUSTFLAGS="-C target-cpu=generic -C target-feature=+dotprod,+fp16" cargo build --release --locked --bin say 2>&1 | tail -3 && cp target/release/say $GITHUB_WORKSPACE/say)
+          mkdir -p model; H=https://huggingface.co/gradium
+          for f in config.json tokenizer.json model.q8.gguf; do curl -fsSL --retry 6 --retry-all-errors -o model/$f $H/phonon-31m-en/resolve/main/$f; done
+          curl -fsSL --retry 6 -o voices.jsonl $H/phonon-voices/resolve/main/voices.jsonl
+          python3 -c "
+          import json
+          v={x['name']:x for x in map(json.loads, open('voices.jsonl')) if x['language']=='en'}
+          print(*[f\"{v[n]['voice_id']}\t{v[n]['filename']}\" for n in ('Teddy','Maeve')], sep='\n')" > voices.txt
+          cut -f2 voices.txt | xargs -I{} curl -fsSL --create-dirs --retry 6 --retry-all-errors -o {} $H/phonon-voices/resolve/main/{}
+      - name: Say and listen
+        run: |
+          python3 -m venv env && . env/bin/activate && pip -q install numpy librosa phonemizer transformers torch cmudict wordfreq --extra-index-url https://download.pytorch.org/whl/cpu
+          (sudo apt-get update -qq; sudo apt-get install -y -qq espeak-ng) >/dev/null
+          python3 .github/bench/words/lexicon.py ${{ matrix.part }} 10 20000
