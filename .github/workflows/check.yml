@@ -23,6 +23,9 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Branches keep what they downloaded too, so a busy library server doesn't fail the next check.
+          cache-read-only: false
       - name: Get sherpa-onnx and ONNX Runtime
         run: .github/get-native.sh
       - name: Get the search model's word list (for the tokenizer check)
