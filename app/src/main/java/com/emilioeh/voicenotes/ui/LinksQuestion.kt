@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -54,7 +55,9 @@ fun asksForLinks(vm: AppViewModel, read: Read?): Boolean {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LinksQuestion(vm: AppViewModel, read: Read, modifier: Modifier = Modifier, named: Boolean = false) {
-    Panel(modifier.fillMaxWidth().testTag("links-question")) {
+    // Solid, since in the player it lies over the voice's dots.
+    val back = MaterialTheme.colorScheme.surfaceContainerHighest.compositeOver(LocalLook.current.canvas)
+    Panel(modifier.fillMaxWidth().testTag("links-question"), color = back) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconRes(R.drawable.ic_link, null, Modifier.size(20.dp))

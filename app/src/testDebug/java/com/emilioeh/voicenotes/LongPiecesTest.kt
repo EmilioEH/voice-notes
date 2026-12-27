@@ -126,7 +126,7 @@ class LongPiecesTest : HomeStage() {
         app.getSharedPreferences("listen", Context.MODE_PRIVATE).edit().putBoolean("focus_mode", false).commit()
         run({ ready(it, piece("tide", 12_000)) }) {
             vm.navigate(Screen.Focus("tide"))
-            until("the question") { has("links-question") }
+            until("the question") { has("links-question") && vm.core.listener.state.value.sentences.isNotEmpty() }
             // There's no engine for the voice on the computer that draws these.
             until("the voice to give up") { vm.core.listener.state.value.error != null }
             vm.core.listener.clearError()

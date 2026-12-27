@@ -46,7 +46,8 @@ object WhisperNative {
 object LlamaNative {
     init { NativeLib.ensureLoaded() }
 
-    external fun nativeLoad(modelPath: String, nCtx: Int, threads: Int): Long
+    /** [light] keeps the app's own memory small, for background work; it's about a quarter slower. */
+    external fun nativeLoad(modelPath: String, nCtx: Int, threads: Int, light: Boolean): Long
     external fun nativeContextSize(handle: Long): Int
     external fun nativeCountTokens(handle: Long, text: ByteArray): Int
     external fun nativeGenerate(

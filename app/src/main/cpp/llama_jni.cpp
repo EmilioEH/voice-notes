@@ -136,12 +136,17 @@ void fill_batch(llama_batch_ext * batch, const llama_token * tokens, int32_t n, 
 extern "C" {
 
 JNIEXPORT jlong JNICALL
-Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeLoad(JNIEnv * env, jobject, jstring jpath, jint nCtx, jint threads) {
+Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeLoad(JNIEnv * env, jobject, jstring jpath, jint nCtx, jint threads, jboolean light) {
     install_native_logging();
     const std::string path = jstring_to_string(env, jpath);
 
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = 0;
+    // Light: for work in the background, where Android closes the app when memory runs short. The weights are
+    // read straight from the file, which Android can let go of and read again, instead of from a rearranged copy
+    // that's a quarter faster. On an ARM server with Gemma 4 E2B the app's own memory went from 1.5 GB to 0.2 GB
+    // (voice-bench, memory-bench.yml).
+    mparams.use_extra_bufts = !light;
 
     native_note(("llama: loading " + path).c_str());
     llama_model * model = llama_model_load_from_file(path.c_str(), mparams);
@@ -160,7 +165,10 @@ Java_com_emilioeh_voicenotes_ai_LlamaNative_nativeLoad(JNIEnv * env, jobject, js
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx           = static_cast<uint32_t>(n_ctx);
     cparams.n_batch         = 512;
-    cparams.n_ubatch        = 512;
+    cparams.n_ubatch        = light ? 128 : 512;
+    if (light) {
+        cparams.swa_full = false;
+    }
     cparams.n_threads       = threads > 0 ? threads : 4;
     cparams.n_threads_batch = threads > 0 ? threads : 4;
 

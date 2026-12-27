@@ -128,8 +128,9 @@ class LlamaEngine(private val name: String) {
     @Volatile var cancelled = false
         private set
 
-    fun load(path: String, contextSize: Int, threads: Int) {
-        val key = "$path|$contextSize|$threads"
+    /** [light] is for background work: slower, and with little memory of its own, so Android lets the app be. */
+    fun load(path: String, contextSize: Int, threads: Int, light: Boolean = false) {
+        val key = "$path|$contextSize|$threads|$light"
         synchronized(this) {
             if (handle != 0L && loadedKey == key) return
             // Switching models keeps the gate: this engine still holds the only large model.
@@ -143,7 +144,7 @@ class LlamaEngine(private val name: String) {
         synchronized(this) {
             // Noted before it loads: loading is when memory runs short.
             CrashReporter.now { copy(model = path.substringAfterLast('/')) }
-            val h = LlamaNative.nativeLoad(path, contextSize, threads)
+            val h = LlamaNative.nativeLoad(path, contextSize, threads, light)
             if (h == 0L) {
                 CrashReporter.now { copy(model = null) }
                 holdsGate = false

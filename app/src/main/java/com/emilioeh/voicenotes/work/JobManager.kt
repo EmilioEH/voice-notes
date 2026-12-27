@@ -891,7 +891,7 @@ class JobManager(private val context: Context) {
             ask = ask@{ system, user, maxTokens, temperature ->
                 if (cancelCurrent || shouldStop()) return@ask null
                 if (!loaded) {
-                    llama.load(app.models.file(model).absolutePath, com.emilioeh.voicenotes.data.Connections.CONTEXT, settings.threads)
+                    llama.load(app.models.file(model).absolutePath, com.emilioeh.voicenotes.data.Connections.CONTEXT, settings.threads, light = true)
                     loaded = true
                 }
                 timed(which = "points model") { llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { }) }
@@ -901,7 +901,7 @@ class JobManager(private val context: Context) {
             judge = judge@{ system, user, maxTokens, temperature ->
                 if (cancelCurrent || shouldStop()) return@judge null
                 if (!checkerLoaded) {
-                    llama.load(app.models.file(checker).absolutePath, com.emilioeh.voicenotes.data.Connections.JUDGE_CONTEXT, settings.threads)
+                    llama.load(app.models.file(checker).absolutePath, com.emilioeh.voicenotes.data.Connections.JUDGE_CONTEXT, settings.threads, light = true)
                     checkerLoaded = true
                 }
                 timed(which = "checker") { llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { }) }
@@ -911,7 +911,7 @@ class JobManager(private val context: Context) {
             writer = writer@{ system, user, maxTokens, temperature ->
                 if (cancelCurrent || shouldStop()) return@writer null
                 if (!writerLoaded) {
-                    llama.load(app.models.file(writerModel).absolutePath, com.emilioeh.voicenotes.data.Connections.WRITER_CONTEXT, settings.threads)
+                    llama.load(app.models.file(writerModel).absolutePath, com.emilioeh.voicenotes.data.Connections.WRITER_CONTEXT, settings.threads, light = true)
                     writerLoaded = true
                 }
                 timed(which = "writer") { llama.generate(system, user, maxTokens, temperature, { _, _ -> }, { }) }
