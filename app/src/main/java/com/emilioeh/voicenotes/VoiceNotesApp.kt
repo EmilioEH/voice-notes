@@ -50,12 +50,15 @@ class VoiceNotesApp : Application() {
     /** The folder each item on Home seems to belong in. */
     val folderIdeas by lazy { com.emilioeh.voicenotes.data.FolderIdeas(this) }
 
+    /** How pieces should sound, worked out while charging. */
+    val aloud by lazy { com.emilioeh.voicenotes.data.Aloud(this) }
+
     /** The reading voices the person added. */
     val shelf by lazy { com.emilioeh.voicenotes.listen.VoiceShelf(this) }
 
     /** Reads a saved page aloud. */
     val listener by lazy {
-        com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads, shelf).also { l ->
+        com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads, shelf, aloud).also { l ->
             appScope.launchCatching { l.state.map { it.playing }.distinctUntilChanged().collect {
                 com.emilioeh.voicenotes.ai.BigModel.reading = it
                 com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it)
@@ -144,20 +147,20 @@ class VoiceNotesApp : Application() {
             kotlinx.coroutines.flow.merge(
                 store.version, folders.folders, reads.reads, settings.values, recaps.version,
                 connections.links, connections.choiceCount, connections.facts.counts,
-                listener.favorites, shelf.added, listener.state.map { it.voice to it.speed }.distinctUntilChanged(),
+                listener.favorites, listener.tones, shelf.added, listener.state.map { it.voice to it.speed }.distinctUntilChanged(),
             ).collect { mirror.touch() }
         }
     }
 
     /**
-     * Notes when recordings or readings are new or changed for connections, and asks for the charging
-     * job to look for connections then. Nothing runs here: the work waits for the charger or a tap.
+     * Notes when recordings or readings are new or changed for connections, or not ready to be read aloud with
+     * feeling, and asks for the charging job to work on it then. Nothing runs here: the work waits for the charger or a tap.
      */
     private fun keepConnectionsWaiting() {
         appScope.launchCatching {
             kotlinx.coroutines.flow.combine(
                 store.version,
-                reads.reads.map { r -> r.map { Triple(it.id, it.blocks.size, it.links) } }.distinctUntilChanged(),
+                reads.reads.map { r -> r.map { listOf(it.id, it.blocks.size, it.links, it.position > 0) } }.distinctUntilChanged(),
                 models.installed,
                 jobs.current.map { it == null }.distinctUntilChanged(),
             ) { v, r, m, idle -> listOf(v, r, m.size, idle) }
@@ -166,7 +169,7 @@ class VoiceNotesApp : Application() {
                     if (jobs.current.value != null) return@collect
                     connections.ensureLoaded()
                     connections.refreshStatus()
-                    if (connections.modelsReady && connections.hasWork) {
+                    if (connections.modelsReady && connections.hasWork || jobs.aloudModel != null && aloud.waiting()) {
                         com.emilioeh.voicenotes.work.IndexJobService.schedule(this@VoiceNotesApp)
                     }
                 }

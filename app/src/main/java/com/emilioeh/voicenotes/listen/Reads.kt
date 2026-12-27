@@ -58,7 +58,15 @@ data class Read(
      * Only long pieces ask (see [com.emilioeh.voicenotes.data.Connections.ASK_WORDS]).
      */
     val links: Boolean? = null,
+    /** How the person wants words said in this piece: the word in small letters to its spelling by sound. */
+    val said: Map<String, String> = emptyMap(),
+    /** The same for one place only: "sentence:word", counted from 0. */
+    val saidAt: Map<String, String> = emptyMap(),
 ) {
+    /** Their choices for words in sentence [i], by the word's place in it. */
+    fun saidHere(i: Int): Map<Int, String> =
+        if (saidAt.isEmpty()) emptyMap() else saidAt.filterKeys { it.startsWith("$i:") }.mapKeys { it.key.substringAfter(':').toInt() }
+
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }
     /** About how long it reads, at a narrator's 150 words a minute. */
     val minutes: Int get() = maxOf(1, (words + 75) / 150)
@@ -69,10 +77,14 @@ data class Read(
         .apply { if (folderId != null) put("folder", folderId) }
         .apply { if (heardDays.isNotEmpty()) put("heard", JSONArray(heardDays)) }
         .apply { if (links != null) put("links", links) }
+        .apply { if (said.isNotEmpty()) put("said", JSONObject(said)) }
+        .apply { if (saidAt.isNotEmpty()) put("saidAt", JSONObject(saidAt)) }
         .apply { if (moments.isNotEmpty()) put("moments", JSONArray().apply { moments.forEach { put(it.toJson()) } }) }
         .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
     companion object {
+        private fun texts(o: JSONObject?): Map<String, String> = o?.let { x -> x.keys().asSequence().associateWith { x.getString(it) } }.orEmpty()
+
         fun fromJson(o: JSONObject): Read {
             val arr = o.getJSONArray("blocks")
             return Read(
@@ -84,6 +96,7 @@ data class Read(
                 folderId = o.optString("folder").ifBlank { null },
                 heardDays = o.optJSONArray("heard")?.let { h -> (0 until h.length()).map { h.getLong(it) } }.orEmpty(),
                 links = if (o.has("links")) o.optBoolean("links") else null,
+                said = texts(o.optJSONObject("said")), saidAt = texts(o.optJSONObject("saidAt")),
             )
         }
     }
@@ -163,6 +176,21 @@ class ReadStore(context: Context) {
         if (r.links != yes) setPlace(r.copy(links = yes))
     }
 
+    /** How [word] is said in the whole piece, or null for the usual way. */
+    @Synchronized
+    fun setSaid(id: String, word: String, sound: String?) {
+        val r = get(id) ?: return
+        val k = Said.key(word)
+        setPlace(r.copy(said = if (sound == null) r.said - k else r.said + (k to sound)))
+    }
+
+    /** How the word at one place is said. */
+    @Synchronized
+    fun setSaidAt(id: String, sentence: Int, word: Int, sound: String) {
+        val r = get(id) ?: return
+        setPlace(r.copy(saidAt = r.saidAt + ("$sentence:$word" to sound)))
+    }
+
     private val counted = java.util.concurrent.ConcurrentHashMap<String, Pair<List<Block>, Int>>()
 
     /** [Read.words], counted once: a book takes a moment, and its place changes with every sentence heard. */
@@ -180,6 +208,7 @@ class ReadStore(context: Context) {
     @Synchronized
     fun delete(id: String) = synchronized(files) {
         File(dir, "$id.json").delete()
+        File(dir, "$id${com.emilioeh.voicenotes.data.Aloud.ENDING}").delete()
         _reads.value = _reads.value.filter { it.id != id }
     }
 

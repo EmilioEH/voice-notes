@@ -36,6 +36,8 @@ class IndexJobService : JobService() {
                 val busy = { stopped || RecordingService.recording || BigModel.reading }
                 left = app.knowledge.indexPending(shouldStop = busy)
                 if (!busy()) app.folderIdeas.nameIfWaiting()
+                // The next couple of hours of what's being listened to, then links, then the rest of the pieces.
+                if (!busy()) app.jobs.prepareAloudNow(com.emilioeh.voicenotes.data.Aloud.FIRST, busy)
                 // Then connections, the heavier model work, while the phone is still charging.
                 val links = app.connections
                 links.ensureLoaded()
@@ -44,6 +46,8 @@ class IndexJobService : JobService() {
                     app.jobs.findConnectionsNow { busy() }
                     if (links.hasWork && links.status.value.error == null) left++
                 }
+                if (!busy()) app.jobs.prepareAloudNow(Int.MAX_VALUE, busy)
+                if (app.jobs.aloudModel != null && app.aloud.waiting()) left++
             } catch (t: Throwable) {
                 CrashReporter.crumb("index job: $t")
             } finally {

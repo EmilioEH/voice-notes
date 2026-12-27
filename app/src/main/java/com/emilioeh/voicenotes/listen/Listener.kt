@@ -108,6 +108,8 @@ class Listener(
     private val reads: ReadStore,
     /** Voices beyond the ones that come with the app. */
     val shelf: VoiceShelf,
+    /** How sentences should sound, worked out ahead. */
+    private val aloud: com.emilioeh.voicenotes.data.Aloud,
 ) {
     private val voiceThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "listen-voice").apply { priority = Thread.MAX_PRIORITY }
@@ -217,7 +219,8 @@ class Listener(
         if (installed) loadVoice()
         val ps = withContext(Dispatchers.Default) {
             cacheRoot.deleteRecursively()
-            prepare(r.blocks)
+            Said.load(context)
+            Sentences.of(r.blocks)
         }.let { (sentences, from) -> if (opening == readId) blockOf = from; sentences }
         if (opening != readId) return
         opening = null
@@ -237,23 +240,6 @@ class Listener(
         reads.setPosition(r.id, cursor, ps.size)
         if (there) loadVoice()
         followVoice() // shows a download that's already going
-    }
-
-    /** The sentences to say and the block each comes from. A book is prepared in parts, side by side. */
-    private suspend fun prepare(blocks: List<Block>): Pair<List<Pair<String, Boolean>>, IntArray> = coroutineScope {
-        val parts = blocks.withIndex().chunked(200).map { part ->
-            async {
-                part.map { (bi, b) ->
-                    val spoken = Speakable.speak(b.text)
-                    bi to when {
-                        spoken.isBlank() -> emptyList()
-                        b.heading -> listOf((spoken.trimEnd('.', ':') + ".") to true)
-                        else -> VoiceScript.sentences(spoken)
-                    }
-                }
-            }
-        }.awaitAll().flatten()
-        parts.flatMap { it.second } to parts.flatMap { (bi, ss) -> List(ss.size) { bi } }.toIntArray()
     }
 
     /** Downloads the reading voice inside the app. */
@@ -408,6 +394,7 @@ class Listener(
         _favorites.value = prefs.getStringSet(PREF_FAVORITES, null).orEmpty().toSet()
         setVoice(Voices.known(prefs.getString(PREF_VOICE, null)))
         _state.update { it.copy(speed = prefs.getFloat(PREF_SPEED, 1f)) }
+        setTones(prefs.getBoolean(PREF_TONES, true))
     }
 
     /** The reading voice is on the phone. */
@@ -515,7 +502,7 @@ class Listener(
                     check(why == null) { "it couldn't be fetched" }
                 }
                 val say = Channel<String>(1).apply { send(voice.hello); close() }
-                speakAside(say, voice.id) {}
+                speakAside(say, voice.id, asIs = true) {}
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -524,6 +511,15 @@ class Listener(
             if (isActive) endTry(tryResume)
         }
     }
+
+    /** Lets the voice that reads say [text], spelled by sound, for trying out how a word is said. */
+    fun trySound(text: String) {
+        val v = Voices.byId(_state.value.voice) ?: return
+        tryVoice(Voices.Voice(v.id, v.name, v.group, v.gain, v.line, text, file = v.file))
+    }
+
+    /** What was worked out for the words with two sounds in sentence [i]. */
+    fun workedOut(i: Int): Map<Int, String> = _state.value.readId?.let { aloud.ready(it, pairs) }?.here?.get(i).orEmpty()
 
     /** The piece was being read when a voice was tried, so it goes on afterwards. */
     @Volatile private var tryResume = false
@@ -644,7 +640,7 @@ class Listener(
      * which sentence (counted from 0) is being heard. Returns when the last one has been heard, or
      * when cancelled.
      */
-    suspend fun speakAside(text: ReceiveChannel<String>, voice: String, onSpeaking: (Int) -> Unit) = coroutineScope {
+    suspend fun speakAside(text: ReceiveChannel<String>, voice: String, asIs: Boolean = false, onSpeaking: (Int) -> Unit) = coroutineScope {
         if (!voiceReady()) throw IllegalStateException("The reading voice isn't ready")
         asideBusy = true
         val speed = _state.value.speed
@@ -653,7 +649,7 @@ class Listener(
             launch(voiceThread) {
                 try {
                     for (sentence in text) {
-                        val spoken = Speakable.speak(sentence).trim()
+                        val spoken = Speakable.speak(sentence).trim().let { if (asIs) it else Said.say(it) }
                         if (spoken.isEmpty()) continue
                         val sound = Trim(sampleRate, Voices.gain(voice))
                         try {
@@ -718,6 +714,44 @@ class Listener(
         return i == cur || (i in cur until cur + AHEAD && made.containsKey(cur))
     }
 
+    /** A sentence as the voice gets it. [pace] and [freely] are the engine's own scales. */
+    private class How(val text: String, val pace: Float, val freely: Float, val louder: Float, val pauseMs: Int)
+
+    private fun howToSay(i: Int): How {
+        val r = _state.value.readId?.let(reads::get)
+        val ready = r?.let { aloud.ready(it.id, pairs) }
+        val text = Said.say(pairs[i].first, ready?.here?.get(i).orEmpty() + r?.saidHere(i).orEmpty(), r?.said.orEmpty())
+        val l = ready?.line(i)?.takeIf { _tones.value } ?: VoiceScript.line(pairs[i])
+        // Three paces only: the engine keeps three ready.
+        val pace = when (l.pace) { VoiceScript.Pace.SLOW -> 0.2f; VoiceScript.Pace.NORMAL -> 0f; VoiceScript.Pace.FAST -> -0.15f }
+        val lively = l.tone == VoiceScript.Tone.BRIGHT || l.tone == VoiceScript.Tone.TENSE
+        val louder = when (l.tone) {
+            VoiceScript.Tone.SOFT -> 0.7f
+            VoiceScript.Tone.WARM -> 0.93f
+            VoiceScript.Tone.BRIGHT -> 1.15f
+            VoiceScript.Tone.TENSE -> 1.22f
+            VoiceScript.Tone.NEUTRAL, VoiceScript.Tone.SERIOUS -> 1f
+        }
+        return How(text, pace, if (lively) 0.5f else Phonon.TEMPERATURE, louder, l.pause.ms)
+    }
+
+    private val _tones = MutableStateFlow(prefs.getBoolean(PREF_TONES, true))
+    /** Read with feeling where that's been worked out, or everything plainly. */
+    val tones: StateFlow<Boolean> = _tones.asStateFlow()
+
+    fun setTones(on: Boolean) {
+        if (_tones.value == on) return
+        prefs.edit().putBoolean(PREF_TONES, on).apply()
+        _tones.value = on
+        remake()
+    }
+
+    /** How long the piece that's open can be read with feeling from here on, in seconds. */
+    fun tonesAhead(): Int = _state.value.let { s -> s.readId?.let { (aloud.readyAhead(it, pairs, s.sentence).let { n -> s.sentences.drop(s.sentence).take(n).sumOf { t -> ListenState.splitWords(t).size } } * s.secPerWord).toInt() } ?: 0 }
+
+    /** The person changed how a word is said: what was made with it is made again, the sentence being read too. */
+    fun wordsChanged() = remake()
+
     private suspend fun kotlinx.coroutines.CoroutineScope.makeLoop() {
         while (phonon == null && isActive) delay(20)
         if (pace <= 0f) pace = prefs.getFloat(PREF_PACE, 2f)
@@ -734,11 +768,12 @@ class Listener(
             val p = phonon ?: break
             val e = epoch
             val t0 = System.currentTimeMillis()
-            val sound = Recording(i, e)
+            val how = howToSay(i)
+            val sound = Recording(i, e, how.louder)
             making = i
             var whole = false
             val failed = try {
-                if (wanted(i)) whole = p.speak(pairs[i].first, _state.value.voice, listener = sound)
+                if (wanted(i)) whole = p.speak(how.text, _state.value.voice, how.pace, how.freely, sound)
                 null
             } catch (t: Throwable) {
                 t.message ?: t.javaClass.simpleName
@@ -755,7 +790,7 @@ class Listener(
             // Stopped for a skip or another voice.
             if (!whole || e != epoch) { sound.drop(); continue }
             val m = sound.finished() ?: continue
-            finish(dir, e, i, m, sampleRate * VoiceScript.line(pairs[i]).pause.ms / 1000)
+            finish(dir, e, i, m, sampleRate * how.pauseMs / 1000)
             val took = (System.currentTimeMillis() - t0).coerceAtLeast(1)
             spokenSec += m.speech.toDouble() / sampleRate
             spokenWords += ListenState.splitWords(pairs[i].first).size
@@ -803,7 +838,7 @@ class Listener(
     @Volatile private var waitedMs = 0L
 
     /** Takes in a sentence's sound as the voice makes it, so it can be heard before it's whole. */
-    private inner class Recording(private val i: Int, private val e: Int) : PhononListener {
+    private inner class Recording(private val i: Int, private val e: Int, louder: Float) : PhononListener {
         private var made: Made? = null
         var firstAfter = 0L
             private set
@@ -811,7 +846,7 @@ class Listener(
         var samples = 0
             private set
         private val t0 = System.currentTimeMillis()
-        private val trim = Trim(sampleRate, Voices.gain(_state.value.voice))
+        private val trim = Trim(sampleRate, Voices.gain(_state.value.voice) * louder)
         private val guess = (ListenState.splitWords(pairs[i].first).size * _state.value.let { it.secPerWord * it.speed } * sampleRate).toInt()
 
         override fun onAudio(samples: FloatArray): Boolean {
@@ -1058,6 +1093,7 @@ class Listener(
         private const val THREADS = 2
         private const val PREF_FAVORITES = "listen_favorites"
         private const val PREF_VOICE = "listen_voice"
+        private const val PREF_TONES = "listen_tones"
         /** Long enough to tell how loud a voice usually is. */
         private const val MEASURED = "On the twelfth morning, when the fog lifted and the gulls came back to the rocks, she carried her coffee down the iron stairs and counted the boats."
         private const val PREF_SPEED = "listen_speed"

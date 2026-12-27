@@ -36,7 +36,8 @@ class AppData(private val app: VoiceNotesApp) {
 
     fun reads(): List<Part> = app.reads.reads.value.map { r ->
         val f = File(home, "reads/${r.id}.json")
-        Part("$READS/${r.id}.zip", mapOf(f.name to f))
+        val aloud = File(home, "reads/${r.id}${com.emilioeh.voicenotes.data.Aloud.ENDING}")
+        Part("$READS/${r.id}.zip", listOf(f, aloud).filter { it == f || it.exists() }.associateBy { it.name })
     }
 
     /** The parts that aren't about one recording or piece. */

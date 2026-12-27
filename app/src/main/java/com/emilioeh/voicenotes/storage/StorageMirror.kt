@@ -419,6 +419,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
         app.folderIdeas.reload()
         app.connections.reloadAll()
         app.shelf.reload()
+        app.aloud.reload()
         app.listener.reload()
     }
 

@@ -54,16 +54,16 @@ object VoiceScript {
     }
 
     /**
-     * Marks the sentences at [idx] of [sentences] with [engine] (already loaded). Sentences the
+     * Marks the sentences at [idx] of [sentences] with [ask] (system, question, most tokens). Sentences the
      * model leaves out or marks oddly fall back to plain reading; a paragraph end always gets a
      * long pause. Returns null if stopped.
      */
-    fun mark(engine: LlamaEngine, sentences: List<Pair<String, Boolean>>, idx: List<Int>): Map<Int, Line>? {
+    fun mark(sentences: List<Pair<String, Boolean>>, idx: List<Int>, ask: (String, String, Int) -> String?): Map<Int, Line>? {
         val marks = mutableMapOf<Int, Triple<Tone, Pace, Pause>>()
         val before = idx.first().takeIf { it > 0 }?.let { first ->
             sentences.subList(maxOf(0, first - 3), first).joinToString(" ") { it.first }
         }
-        val out = engine.generate(SYSTEM, prompt(idx.map { it to sentences[it].first }, before), 40 * idx.size + 64, 0.2f, { _, _ -> }, { })
+        val out = ask(SYSTEM, prompt(idx.map { it to sentences[it].first }, before), 16 * idx.size + 64)
             ?: return null
         for (line in out.lines()) {
             val m = Regex("""^\s*(\d+)\s*[.|:)]?\s*\|?\s*([a-zA-Z]+)\s*\|\s*([a-zA-Z]+)\s*\|\s*([a-zA-Z]+)""").find(line) ?: continue

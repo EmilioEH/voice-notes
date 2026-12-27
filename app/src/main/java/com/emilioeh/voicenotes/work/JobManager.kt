@@ -202,6 +202,45 @@ class JobManager(private val context: Context) {
         return true
     }
 
+    /** The model that marks tones and settles look-alike words: the one that finds key points for links. */
+    val aloudModel get() = VoiceNotesApp.instance.models.let { m -> m.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_LLM_ID)?.takeIf { it.id in m.installed.value } }
+
+    /** Gets pieces ready to be read with feeling, on the charging job's own thread, at most [most] parts. */
+    suspend fun prepareAloudNow(most: Int, shouldStop: () -> Boolean) {
+        val app = VoiceNotesApp.instance
+        val model = aloudModel ?: return
+        if (!app.aloud.waiting() || _queue.value.isNotEmpty() || !running.compareAndSet(false, true)) return
+        com.emilioeh.voicenotes.diag.CrashReporter.working("getting books ready to read aloud", true)
+        try {
+            cancelCurrent = false
+            byItself = true
+            val stop = { cancelCurrent || shouldStop() }
+            llama.giveUp = stop
+            whisper.release()
+            sherpa.release()
+            com.emilioeh.voicenotes.listen.Said.load(context)
+            var loaded = false
+            app.aloud.work(most, stop) { system, user, maxTokens ->
+                if (stop()) return@work null
+                if (!loaded) {
+                    llama.load(app.models.file(model).absolutePath, com.emilioeh.voicenotes.data.Connections.CONTEXT, app.settings.current.threads, light = true)
+                    loaded = true
+                }
+                timed(which = "tones") { llama.generate(system, user, maxTokens, 0.2f, { _, _ -> }, { }) }?.let { Summarizer.cleanOutput(it) }
+            }
+        } catch (t: Throwable) {
+            com.emilioeh.voicenotes.diag.CrashReporter.crumb("tones while charging: $t")
+        } finally {
+            llama.release()
+            llama.giveUp = { cancelCurrent }
+            byItself = false
+            running.set(false)
+            com.emilioeh.voicenotes.diag.CrashReporter.working("getting books ready to read aloud", false)
+            app.mirror.touch()
+        }
+        if (_queue.value.isNotEmpty()) runCatching { context.startService(Intent(context, ProcessingService::class.java)) }
+    }
+
     private fun enqueue(job: Job, first: Boolean = false) {
         val dup = (_queue.value + listOfNotNull(_current.value?.job)).any { it.sameWorkAs(job) }
         if (dup) return

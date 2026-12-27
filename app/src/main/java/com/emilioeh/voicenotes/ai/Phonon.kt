@@ -33,11 +33,11 @@ class Phonon private constructor(private val handle: Long, private val dir: File
 
     /**
      * Speaks [text] with [voice] (an id from [com.emilioeh.voicenotes.listen.Voices]). [pace] runs from -0.4
-     * (quick) to 0.5 (slow). Returns false when it was stopped before the sentence was whole.
+     * (quick) to 0.5 (slow), and [freely] is how much it varies its delivery. Returns false when it was stopped before the sentence was whole.
      */
-    fun speak(text: String, voice: String, pace: Float = 0f, listener: PhononListener): Boolean {
+    fun speak(text: String, voice: String, pace: Float = 0f, freely: Float = TEMPERATURE, listener: PhononListener): Boolean {
         if (!PhononNative.nativeAddVoice(handle, voice, (Voices.byId(voice)?.file ?: File(dir, voiceFile(voice))).path)) error(PhononNative.nativeWhy())
-        val whole = PhononNative.nativeSpeak(handle, text, voice, pace, TEMPERATURE, SEED, listener)
+        val whole = PhononNative.nativeSpeak(handle, text, voice, pace, freely, SEED, listener)
         if (whole < 0) error(PhononNative.nativeWhy())
         return whole > 0
     }
@@ -48,7 +48,7 @@ class Phonon private constructor(private val handle: Long, private val dir: File
 
     companion object {
         /** How much it varies its delivery; the maker's own setting. */
-        private const val TEMPERATURE = 0.3f
+        const val TEMPERATURE = 0.3f
         /** The same sentence always sounds the same. */
         private const val SEED = 7L
 

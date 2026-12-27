@@ -204,6 +204,10 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     if (ideaSheet && newFolderIdea != null) NewFolderIdeasSheet(vm, listOf(newFolderIdea), onDismiss = { ideaSheet = false })
     var confirmDelete by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    // The word whose sound is being changed. Reading waits meanwhile.
+    var fixing by remember { mutableStateOf<WordAt?>(null) }
+    var goOn by remember { mutableStateOf(false) }
+    val onWord: (WordAt) -> Unit = { goOn = s.playing; if (goOn) listener.pause(); fixing = it }
     if (moving) {
         MoveToFolderDialog(vm, currentFolderId = reads.firstOrNull { it.id == id }?.folderId, onDismiss = { moving = false }, itemKey = "read:$id") { target ->
             moving = false
@@ -277,6 +281,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                 }
                                 DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
                                 LinksMenuItem(vm, id) { menu = false }
+                                TonesMenuItem(vm) { menu = false }
+                                if (s.sentences.isNotEmpty()) DropdownMenuItem(text = { Text("Fix how a word is said") }, onClick = { menu = false; onWord(WordAt(s.sentence, s.word.coerceAtLeast(0))) }, modifier = Modifier.testTag("menu-word"))
                                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmDelete = true }, modifier = Modifier.testTag("delete-read"))
                             }
                         }
@@ -305,7 +311,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             question()
-                            Header(s, f, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
+                            Header(s, f, if (focus) null else onWord, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
                             if (s.needsVoice) GetVoice(listener, s, Modifier.widthIn(max = 560.dp).padding(horizontal = 20.dp))
                             Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.widthIn(max = 560.dp))
                         }
@@ -318,7 +324,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                 color = MaterialTheme.colorScheme.surfaceContainer,
                                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                                 modifier = Modifier.width(half).fillMaxHeight(),
-                            ) { ReadingPane(listener, s) }
+                            ) { ReadingPane(listener, s, onWord) }
                         }
                     }
                 } else {
@@ -336,7 +342,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         // whole, and the text gets what's left.
                         val get = s.needsVoice && !focus
                         question()
-                        if (!get) Header(s, f, compact = pausedNav && !asking, modifier = Modifier.weight(1f).readableWidth())
+                        if (!get) Header(s, f, if (focus) null else onWord, compact = pausedNav && !asking, modifier = Modifier.weight(1f).readableWidth())
                         if (s.needsVoice) GetVoice(listener, s, Modifier.readableWidth().padding(horizontal = 16.dp).padding(bottom = if (get) 12.dp else 0.dp))
                         val panel = MaterialTheme.colorScheme.surfaceContainer
                         Surface(
@@ -351,7 +357,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s) }
+                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s, onWord) }
                                 }
                                 Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
                             }
@@ -370,6 +376,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
     if (outlineOpen) OutlineSheet(vm, s, cum, onDismiss = { outlineOpen = false })
+    fixing?.let { WordSheet(vm, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
     AskSheet(vm)
 }
 
@@ -397,7 +404,7 @@ internal fun FocusWave(t: Float, from: Offset, entering: Boolean, color: Color) 
  * Both always fit: the word takes the room it needs and the voice gets the rest, up to a cap.
  */
 @Composable
-private fun Header(s: ListenState, f: Float, compact: Boolean, modifier: Modifier = Modifier) {
+private fun Header(s: ListenState, f: Float, onWord: ((WordAt) -> Unit)?, compact: Boolean, modifier: Modifier = Modifier) {
     val c by animateFloatAsState(if (compact) 1f else 0f, tween(400), label = "compact")
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         val room = maxHeight
@@ -424,7 +431,10 @@ private fun Header(s: ListenState, f: Float, compact: Boolean, modifier: Modifie
                 style = base.copy(fontSize = size, lineHeight = size * 1.15f, fontWeight = FontWeight.SemiBold),
                 focusColor = LocalLook.current.action,
                 tick = lerpDp(16.dp, 24.dp, f),
-                modifier = Modifier.fillMaxWidth().graphicsLayer {
+                modifier = Modifier.fillMaxWidth().then(
+                    if (onWord == null || word.isEmpty()) Modifier
+                    else Modifier.clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, onClickLabel = "Change how it’s said") { onWord(WordAt(s.sentence, s.word)) },
+                ).graphicsLayer {
                     alpha = 1f - c * 0.5f; scaleX = 1f - 0.4f * c; scaleY = 1f - 0.4f * c
                 },
             )
@@ -595,7 +605,7 @@ internal fun paragraphsOf(s: ListenState): List<Para> {
  * few seconds). Tap a sentence to go there; the Outline button finds chapters, pages and words.
  */
 @Composable
-private fun ReadingPane(listener: Listener, s: ListenState) {
+private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> Unit) {
     val paras = remember(s.sentences, s.paragraphs, s.headings) { paragraphsOf(s) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -670,7 +680,7 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                    ParaText(p, s, onTap = { i -> listener.seek(i) }, onCenter = { i, line, y -> center = Triple(i, line, y) })
+                    ParaText(p, s, onTap = { i -> listener.seek(i) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
             }
         }
@@ -697,7 +707,7 @@ private fun ReadingPane(listener: Listener, s: ListenState) {
 }
 
 @Composable
-private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
+private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onWord: (WordAt) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
     val look = LocalLook.current
     val inHere = s.sentence in p.first..p.last
     val ink = MaterialTheme.colorScheme.onSurface
@@ -720,6 +730,7 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
         if (inHere) Regex("\\S+").findAll(s.sentences[s.sentence]).map { it.range }.toList() else emptyList()
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val band = MaterialTheme.colorScheme.onSurface.copy(alpha = if (look.dark) 0.14f else 0.08f)
     val sentenceBg = look.highlight
     val wordBg = look.action
@@ -787,12 +798,20 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onCenter: (I
                 }
             }
             .pointerInput(p, s.sentences) {
-                detectTapGestures { pos ->
-                    val l = layout ?: return@detectTapGestures
-                    val off = l.getOffsetForPosition(pos)
+                fun sentenceAt(pos: Offset): Pair<Int, Int>? {
+                    val off = (layout ?: return null).getOffsetForPosition(pos)
                     val k = (0 until starts.size - 1).lastOrNull { starts[it] <= off } ?: 0
-                    onTap(p.first + k)
+                    return p.first + k to off - starts[k]
                 }
+                detectTapGestures(
+                    // Press and hold a word to change how it's said.
+                    onLongPress = { pos ->
+                        sentenceAt(pos)?.let { (i, off) ->
+                            val w = Regex("\\S+").findAll(s.sentences[i]).indexOfFirst { off <= it.range.last + 1 }
+                            if (w >= 0) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onWord(WordAt(i, w)) }
+                        }
+                    },
+                ) { pos -> sentenceAt(pos)?.let { onTap(it.first) } }
             },
     )
 }
