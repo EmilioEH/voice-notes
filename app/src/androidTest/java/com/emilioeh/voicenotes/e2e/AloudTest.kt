@@ -64,7 +64,7 @@ class AloudTest {
         val took = System.currentTimeMillis() - t0
         log("ALOUD $what: ${s.sentences.size} sentences in ${took / 1000} s, $waits ms of it waiting")
         l.close()
-        return took
+        return took - waits
     }
 
     @Test fun t01_readsWithFeeling_andWithoutIt() {
@@ -76,15 +76,16 @@ class AloudTest {
         val plain = listenThrough(read, "plain")
         com.emilioeh.voicenotes.listen.Said.load(app)
         app.reads.setPosition(read.id, 0, read.sentences)
-        // Every tone and pace in turn.
-        val how = listOf("soft | slow | long", "tense | fast | none", "bright | normal | short", "warm | normal | short", "serious | slow | long")
+        // Every tone in turn, all of them slow with long pauses, so the whole must take longer. (With fast ones
+        // among them the sums can come out the same.)
+        val how = listOf("soft | slow | long", "tense | slow | long", "bright | slow | long", "warm | slow | long", "serious | slow | long")
         runBlocking {
             app.aloud.work(Int.MAX_VALUE, { false }) { _, user, _ ->
                 Regex("""(?m)^(\d+)\. """).findAll(user.substringAfter("Sentences:")).joinToString("\n") { "${it.groupValues[1]} | " + if ("two meanings" in user) "A" else how[it.groupValues[1].toInt() % how.size] }
             }
         }
         val feeling = listenThrough(read, "with feeling")
-        assertTrue("nothing changed: $plain ms and $feeling ms", kotlin.math.abs(feeling - plain) > 1_000)
+        assertTrue("no slower: $plain ms plain and $feeling ms with feeling", feeling - plain > 2_000)
         app.reads.setPosition(read.id, 0, read.sentences)
         // A word the person changed.
         app.reads.setSaid(read.id, "harbor", "har-boor")
