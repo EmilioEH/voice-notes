@@ -1,0 +1,51 @@
+name: Voices from other languages, in English
+
+# How well the maker's other-language voices read English with the model the app uses.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/world/**, .github/workflows/world-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: world-bench
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: faster-books
+          path: app-code
+      - name: Build the engine and get the model
+        run: |
+          cd app-code/app/src/main/rust/phonon
+          RUSTFLAGS="-C target-cpu=generic -C target-feature=+dotprod,+fp16" cargo build --release --locked --bin say 2>&1 | tail -3
+          cp target/release/say $GITHUB_WORKSPACE/say; cd $GITHUB_WORKSPACE; mkdir -p model voices out
+          H=https://huggingface.co/gradium
+          for f in config.json tokenizer.json model.q8.gguf; do curl -fsSL --retry 6 --retry-all-errors -o model/$f $H/phonon-31m-en/resolve/main/$f; done
+          curl -fsSLD heads.txt --retry 6 -o voices.jsonl $H/phonon-voices/resolve/main/voices.jsonl; grep -i "x-repo-commit\|etag\|content-length" heads.txt; ls -l voices.jsonl
+          python3 - ${{ matrix.part }} <<'P'
+          import json, sys, collections
+          part=int(sys.argv[1]); v=[json.loads(l) for l in open("voices.jsonl")]
+          if part==0: print("ALL", len(v), dict(collections.Counter(x["language"] for x in v))); print("KEYS", v[0].keys()); print("ROWS", json.dumps(v[-2:], ensure_ascii=False))
+          langs=sorted({x["language"] for x in v}-{"en"}); mine=langs[part::4]; v=[x for x in v if x["language"] in mine]; json.dump(v,open("voices.json","w"))
+          open("voices.txt","w").write("".join(f"{x['voice_id']}\t{x['filename']}\n" for x in v)); print(mine, len(v))
+          P
+          cut -f2 voices.txt | xargs -P8 -I{} curl -fsSL --create-dirs --retry 6 --retry-all-errors -o {} $H/phonon-voices/resolve/main/{}
+      - name: Read and listen
+        run: |
+          sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python3 -m venv env && . env/bin/activate && pip -q install numpy librosa pyloudnorm faster-whisper
+          RAYON_NUM_THREADS=4 ./say model voices.txt .github/bench/side/passage.txt out 0 | grep -v "^MADE" || true
+          python3 .github/bench/world/world.py out .github/bench/side/passage.txt voices.json
