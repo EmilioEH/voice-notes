@@ -65,7 +65,8 @@ object Said {
                 bare.split('-').joinToString("-") { names[key(it)] ?: known[key(it)] ?: it }.takeIf { it != bare } ?: return@forEachIndexed
             }
             out.append(sentence, at, piece.range.first + w.range.first)
-            out.append(if (bare[0].isUpperCase()) sound.replaceFirstChar { it.uppercase() } else sound)
+            // As it was tried out: a capital letter can change how the voice says it.
+            out.append(sound)
             if (bare.length < whole.length) out.append("'s")
             at = piece.range.first + w.range.last + 1
         }

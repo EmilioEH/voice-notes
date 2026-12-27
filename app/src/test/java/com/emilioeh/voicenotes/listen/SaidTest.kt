@@ -9,10 +9,10 @@ class SaidTest {
     @Before fun setUp() = Said.set(mapOf("colonel" to "kernel", "siobhan" to "shiv-awn", "quay" to "key"), mapOf("lead" to listOf(Said.Sense("led", "the metal"), Said.Sense("leed", "to guide"))))
 
     @Test fun knownWords_areSpelledBySound_andTheRestStays() {
-        assertEquals("The kernel met Shiv-awn at the key.", Said.say("The colonel met Siobhan at the quay."))
+        assertEquals("The kernel met shiv-awn at the key.", Said.say("The colonel met Siobhan at the quay."))
         assertEquals("Nothing to change here, at 9:30 — really.", Said.say("Nothing to change here, at 9:30 — really."))
-        assertEquals("“Shiv-awn's boat,” said the half-kernel.", Said.say("“Siobhan’s boat,” said the half-colonel."))
-        assertEquals("Shiv-awn's", Said.say("SIOBHAN'S"))
+        assertEquals("“shiv-awn's boat,” said the half-kernel.", Said.say("“Siobhan’s boat,” said the half-colonel."))
+        assertEquals("shiv-awn's", Said.say("SIOBHAN'S"))
     }
 
     @Test fun aChoiceForThePlace_comesBeforeThePiece_beforeTheList() {
