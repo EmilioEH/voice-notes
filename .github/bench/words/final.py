@@ -47,6 +47,7 @@ def test(texts, wants, voice, frame):
     return [min((score(pre, w, post, h) for w in ws), key=lambda x: x[0]) for ws, h in zip(wants, H)]
 ipa = lambda p: [IPA[re.sub(r"\d", "", x)] for x in p]
 rows_ = [l.rstrip("\n").split("\t") for l in open(sys.argv[1])]
+if len(sys.argv) > 3: rows_ = rows_[int(sys.argv[2])::int(sys.argv[3])]
 want = {w: (p[1:].split() if p[0] == "/" else ipa(p.split())) for w, p, _ in rows_}
 said = [(w, None) for w, *_ in rows_ if w[0] != "="] + [(w, c) for w, _, cs in rows_ for c in cs.split(",")]
 total = collections.defaultdict(list); ear = {}

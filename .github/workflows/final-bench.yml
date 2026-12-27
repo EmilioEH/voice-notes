@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: final-bench
+  group: final-bench-split
   cancel-in-progress: true
 
 jobs:
@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 10
       matrix:
-        part: [0]
+        part: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -43,4 +43,4 @@ jobs:
         run: |
           python3 -m venv env && . env/bin/activate && pip -q install numpy librosa phonemizer transformers torch cmudict wordfreq --extra-index-url https://download.pytorch.org/whl/cpu
           (sudo apt-get update -qq; sudo apt-get install -y -qq espeak-ng) >/dev/null
-          python3 .github/bench/words/final.py .github/bench/words/final.txt
+          python3 .github/bench/words/final.py .github/bench/words/final.txt ${{ matrix.part }} 6
