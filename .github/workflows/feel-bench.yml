@@ -1,0 +1,44 @@
+name: One story, plain and with feeling
+
+# The same story read plainly and with the notes model's marks, to compare by ear.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/aloud/feel.py, .github/bench/aloud/marks.txt, .github/workflows/feel-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feel-bench
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: faster-books
+          path: app-code
+      - name: Build the engine and get the model
+        run: |
+          (cd app-code/app/src/main/rust/phonon && RUSTFLAGS="-C target-cpu=generic -C target-feature=+dotprod,+fp16" cargo build --release --locked --bin say 2>&1 | tail -3 && cp target/release/say $GITHUB_WORKSPACE/say)
+          mkdir -p model out; H=https://huggingface.co/gradium
+          for f in config.json tokenizer.json model.q8.gguf; do curl -fsSL --retry 6 --retry-all-errors -o model/$f $H/phonon-31m-en/resolve/main/$f; done
+          # Maeve, and Teddy to see whether another voice trips over the same words.
+          curl -fsSL --retry 6 -o voices.jsonl $H/phonon-voices/resolve/main/voices.jsonl
+          python3 -c "
+          import json
+          print(*[f\"{v['voice_id']}\t{v['filename']}\" for v in map(json.loads, open('voices.jsonl')) if v['language']=='en' and v['name'] in ('Maeve',)], sep='\n')" > voices.txt
+          cut -f2 voices.txt | xargs -I{} curl -fsSL --create-dirs --retry 6 --retry-all-errors -o {} $H/phonon-voices/resolve/main/{}
+          cat voices.txt
+      - name: Read it both ways
+        run: |
+          (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg) >/dev/null
+          pip install -q --break-system-packages numpy
+          cp voices.txt maeve.txt
+          RAYON_NUM_THREADS=4 ./say model voices.txt .github/bench/aloud/story.txt out 0 0.2 -0.15 | grep -v "^MADE" || true
+          python3 .github/bench/aloud/feel.py out

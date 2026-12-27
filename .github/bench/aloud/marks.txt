@@ -1,0 +1,20 @@
+  TONE ('neutral', 'normal', 'short') The lighthouse keeper had not spoken to anyone in eleven days.
+  TONE ('warm', 'normal', 'short') On the twelfth morning, when the fog lifted and the gulls came back to the rocks, she carr
+  TONE ('soft', 'normal', 'short') "Who's there?" she called.
+  TONE ('neutral', 'normal', 'short') Nobody on board answered.
+  TONE ('warm', 'normal', 'short') Then a dog barked twice, and she started to laugh.
+  TONE ('bright', 'normal', 'short') "You came back!" she cried. "After all this time, you actually came back!"
+  TONE ('warm', 'normal', 'short') The dog leapt over the rail, slipped on the wet stones, and ran straight into her arms.
+  TONE ('soft', 'slow', 'short') For a while she only held him, and said nothing at all.
+  TONE ('neutral', 'normal', 'short') The boat had been her father's, and he had taken it out on a night much like the last one.
+  TONE ('tense', 'fast', 'short') "Get off the rocks!" someone shouted from the cliff. "The tide is turning, run!"
+  TONE ('tense', 'fast', 'short') She grabbed the dog by the collar and ran.
+  TONE ('tense', 'normal', 'short') The water was already over the lowest step.
+  TONE ('soft', 'slow', 'short') Behind her the little boat lifted, turned once, and was gone.
+  TONE ('neutral', 'normal', 'short') The harbor has two entrances, one to the north and one to the east, and both are marked by
+  TONE ('neutral', 'normal', 'short') The northern light flashes every four seconds.
+  TONE ('warm', 'soft', 'short') "You're safe now," she whispered, and pulled the blanket over them both.
+  TONE ('serious', 'normal', 'short') He had waited eleven days for someone to notice.
+  TONE ('serious', 'normal', 'short') She never forgave herself for that.
+  TONE ('warm', 'normal', 'short') In the morning the sun came out, and the whole town came down to see the dog who had come 
+  TONE ('warm', 'normal', 'short') "Well," said the baker, "I suppose he'll be wanting breakfast."
