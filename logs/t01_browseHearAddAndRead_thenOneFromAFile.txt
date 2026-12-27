@@ -1,0 +1,8 @@
+
+com.emilioeh.voicenotes.e2e.MoreVoicesTest:.
+
+Time: 49.074
+
+OK (1 test)
+
+

@@ -1,0 +1,8 @@
+
+com.emilioeh.voicenotes.e2e.BookStartTest:.
+
+Time: 119.453
+
+OK (1 test)
+
+
