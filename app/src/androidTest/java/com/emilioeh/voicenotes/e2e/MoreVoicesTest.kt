@@ -66,7 +66,7 @@ class MoreVoicesTest {
         // It reads.
         listener.setVoice(mine.id)
         app.reads.reads.value.forEach { app.reads.delete(it.id) }
-        val read = runBlocking { app.reads.addText("The quiet pier", "The tide came in twice that day. Nobody on the pier looked at the clock. The ferry was late again.") }
+        val read = runBlocking { app.reads.addText("The tide came in twice that day. Nobody on the pier looked at the clock. The ferry was late again.", "The quiet pier") }
         runBlocking { listener.open(read.id) }
         listener.play()
         until("${mine.name} to be heard") { listener.state.value.let { it.playing && it.level > 0.05f } }
