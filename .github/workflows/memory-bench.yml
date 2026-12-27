@@ -1,0 +1,39 @@
+name: The charging work's memory
+
+# What one question to the key points model costs in memory and time on an ARM chip, built the way the app builds it.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/memory/**, .github/workflows/memory-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: memory-bench
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and get the model
+        run: |
+          rev=$(sed -n 's/^set(LLAMA_CPP_REV *"\([0-9a-f]*\)").*/\1/p' app/src/main/cpp/CMakeLists.txt)
+          (curl -fsSL --retry 6 --retry-all-errors -o model.gguf https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf) &
+          curl -fsSL "https://github.com/ggml-org/llama.cpp/archive/$rev.tar.gz" | tar xz; mv llama.cpp-* llama
+          cmake -S .github/bench/memory -B b -DLLAMA=$PWD/llama > /dev/null && cmake --build b -j4 --target mem 2>&1 | tail -2
+          wait; ls -l model.gguf
+          { echo "Read this passage. Then write three key ideas from it, one to a line."; for i in $(seq 14); do cat .github/bench/side/passage.txt; echo; done; echo "Ideas:"; } > prompt.txt
+      - name: Measure
+        run: |
+          free -m; lscpu | grep "Model name"
+          # context, words at once, whole sliding window, faster copy of the weights
+          for o in "512 1 1" "512 0 1" "128 1 1" "128 0 1" "512 1 0" "128 0 0"; do set -- $o
+            echo "SETTING batch=$1 whole_window=$2 fast_copy=$3"; b/mem model.gguf prompt.txt 4096 $1 $2 $3 4; done
+      - name: With little memory
+        run: |
+          for m in 3000M 2000M 1200M; do for o in "512 1 1" "128 0 0"; do set -- $o; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
+            echo "ROOM $m batch=$1 whole_window=$2 fast_copy=$3"; sudo systemd-run --quiet --scope -p MemoryMax=$m -p MemorySwapMax=0 timeout 240 b/mem model.gguf prompt.txt 4096 $1 $2 $3 4 || echo "  CLOSED ($?)"; done; done
