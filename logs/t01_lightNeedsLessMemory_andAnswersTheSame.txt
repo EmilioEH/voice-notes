@@ -1,0 +1,8 @@
+
+com.emilioeh.voicenotes.e2e.LightModelTest:.
+
+Time: 169.875
+
+OK (1 test)
+
+
