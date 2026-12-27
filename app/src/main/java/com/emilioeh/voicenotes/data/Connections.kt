@@ -147,7 +147,7 @@ class Connections(private val app: VoiceNotesApp) {
             _maybe.value = saved.maybe
             _funnel.value = saved.funnel
             _status.value = _status.value.copy(madeAt = saved.madeAt)
-            facts.load()
+            facts.load(::lookedInto)
             loaded = true
         }
         refreshStatus()
@@ -173,12 +173,48 @@ class Connections(private val app: VoiceNotesApp) {
         var points = 0
         for (s in sources) {
             val saved = readItem(s.key)
-            if (saved != null && saved.stamp == s.stamp && saved.points.all { it.tagged } && !facts.needsClaims(s.key, s.stamp)) {
+            if (saved != null && saved.stamp == s.stamp && saved.whole && saved.points.all { it.tagged } && !facts.needsClaims(s.key, s.stamp)) {
                 ready++
                 points += saved.points.size
             }
         }
         _status.value = _status.value.copy(items = ready, points = points, waiting = sources.size - ready)
+    }
+
+    // ------------------------------------------------------------------ long pieces ask first
+
+    /**
+     * Whether to ask about [r]: it's long, there's no answer yet, and it wasn't looked into before there was
+     * a question. Search covers it either way.
+     */
+    fun asksAbout(r: com.emilioeh.voicenotes.listen.Read): Boolean =
+        r.links == null && isLong(r) && r.blocks.isNotEmpty() && !lookedInBefore("read:${r.id}", stampOf(r))
+
+    /** Long enough that links and fact checks are the person's choice. */
+    fun isLong(r: com.emilioeh.voicenotes.listen.Read): Boolean = app.reads.words(r) > ASK_WORDS
+
+    /** The person's answer for a long piece, which they can change later. What was already found stays saved. */
+    fun answer(id: String, yes: Boolean) {
+        app.reads.setLinks(id, yes)
+        facts.load(::lookedInto)
+        refreshStatus()
+        refreshShown()
+    }
+
+    /** False for a piece the person wants left alone, or a long one still waiting for the answer. */
+    private fun lookedInto(key: String): Boolean {
+        if (!key.startsWith("read:")) return true
+        val r = app.reads.get(key.substringAfter(':')) ?: return true
+        return r.links ?: (!isLong(r) || readItem(key)?.whole == true && !facts.unfinished(key))
+    }
+
+    private fun lookedInBefore(key: String, stamp: Long): Boolean =
+        readItem(key)?.let { it.stamp == stamp && it.whole } == true && !facts.needsClaims(key, stamp)
+
+    private fun stampOf(rd: com.emilioeh.voicenotes.listen.Read): Long {
+        var h = rd.title.hashCode().toLong()
+        for (b in rd.blocks) h = h * 31 + b.text.hashCode() + (if (b.heading) 1 else 0)
+        return h * 31 + VERSION
     }
 
     /** True when something is new or changed since the links were last found. */
@@ -190,7 +226,7 @@ class Connections(private val app: VoiceNotesApp) {
         val c = choices()
         val kept = c.values.filter { it.keep }.sortedByDescending { it.at }.map { it.link }
         val keptKeys = kept.map { pairKey(it) }.toSet()
-        val rest = _links.value.filter { c[pairKey(it)] == null && pairKey(it) !in keptKeys }
+        val rest = _links.value.filter { c[pairKey(it)] == null && pairKey(it) !in keptKeys && wanted(it) }
         return toShown(kept, kept = true) + toShown(rest)
     }
 
@@ -198,8 +234,10 @@ class Connections(private val app: VoiceNotesApp) {
     fun shownMaybe(): List<Shown> {
         ensureLoaded()
         val c = choices()
-        return toShown(_maybe.value.filter { c[pairKey(it)] == null })
+        return toShown(_maybe.value.filter { c[pairKey(it)] == null && wanted(it) })
     }
+
+    private fun wanted(l: Links.Link) = lookedInto(l.a.source) && lookedInto(l.b.source)
 
     // ---- what's new since the person last looked at the Links page, for the big tile on Today ----
 
@@ -283,9 +321,11 @@ class Connections(private val app: VoiceNotesApp) {
         }
         for (rd in app.reads.reads.value) {
             if (rd.blocks.isEmpty()) continue
-            var h = rd.title.hashCode().toLong()
-            for (b in rd.blocks) h = h * 31 + b.text.hashCode() + (if (b.heading) 1 else 0)
-            out += Source("read:${rd.id}", h * 31 + VERSION, null, rd.blocks)
+            val key = "read:${rd.id}"
+            val stamp = stampOf(rd)
+            // A long piece waits for a yes, unless it was looked into before there was a question.
+            if (rd.links == false || rd.links == null && isLong(rd) && !lookedInBefore(key, stamp)) continue
+            out += Source(key, stamp, null, rd.blocks)
         }
         return out
     }
@@ -347,7 +387,9 @@ class Connections(private val app: VoiceNotesApp) {
         try {
             val sources = sources()
             val keys = sources.map { it.key }.toSet()
-            itemsDir.listFiles().orEmpty().forEach { f -> if (keyOfFile(f) !in keys) f.delete() }
+            // What was found in a piece goes when the piece does, not when it's left alone for now.
+            val there = keys + app.reads.reads.value.map { "read:${it.id}" }
+            itemsDir.listFiles().orEmpty().forEach { f -> if (keyOfFile(f) !in there) f.delete() }
 
             // 1. Key points: recordings from their notes, keeping only real ideas that what was said backs up;
             //    readings from the language model.
@@ -355,7 +397,7 @@ class Connections(private val app: VoiceNotesApp) {
             val recordings = ArrayList<Source>()
             for (s in sources) {
                 val saved = readItem(s.key)
-                if (saved != null && saved.stamp == s.stamp) continue
+                if (saved != null && saved.stamp == s.stamp && saved.whole) continue
                 if (s.notePoints != null) recordings += s else readings += s
             }
             recordings.forEachIndexed { i, s ->
@@ -379,15 +421,22 @@ class Connections(private val app: VoiceNotesApp) {
                 val texts = s.blocks.map { it.text }
                 val parts = Links.sections(s.blocks.map { it.text to it.heading })
                 val most = if (parts.size > 4) 2 else 3
-                val points = ArrayList<Saved>()
-                for (part in parts) {
+                // Each part is saved once it's read: Android may close the app any time, and a part can take minutes.
+                val before = readItem(s.key)?.takeIf { it.stamp == s.stamp }
+                val points = ArrayList(before?.points.orEmpty())
+                val first = before?.next ?: 0
+                if (first > 0) CrashReporter.crumb("connections: going on from part ${first + 1} of ${parts.size}")
+                if (first >= parts.size) writeItem(s.key, Item(s.stamp, points))
+                for (n in first until parts.size) {
+                    val part = parts[n]
                     if (shouldStop()) throw Stopped()
+                    step("Reading for key points", i, readings.size, n.toFloat() / parts.size)
                     val reply = ask.ask(Links.POINTS_SYSTEM, Links.pointsPrompt(part.text, most), 320, 0.2f) ?: throw Stopped()
                     for ((idea, quote) in Links.parsePoints(reply, part.text, most)) {
                         points += Saved(Links.Point(s.key, idea, quote, block = Links.blockOf(quote, texts, part.firstBlock)), null)
                     }
+                    writeItem(s.key, Item(s.stamp, points, next = if (n == parts.lastIndex) Item.WHOLE else n + 1))
                 }
-                writeItem(s.key, Item(s.stamp, points))
             }
 
             // 1b. The fact checker: claims from each new or changed item, each checked against what it came from.
@@ -473,7 +522,7 @@ class Connections(private val app: VoiceNotesApp) {
                 val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b, examples), 40, 0.2f) ?: throw Stopped()
                 // An answer that can't be read isn't kept, so the pair is asked again next time.
                 val verdict = Links.parseJudge(reply)
-                if (verdict == null) unread++ else fresh[k] = verdict
+                if (verdict == null) unread++ else { fresh[k] = verdict; writeJudged(judged + fresh) }
             }
             // 4b. While the checker model is loaded: what the sources say about each claim, and claims that clash.
             if (lookedUp.isNotEmpty()) facts.verify(lookedUp, judge, shouldStop) { k, n -> step("Reading what the sources say", k, n) }
@@ -482,7 +531,7 @@ class Connections(private val app: VoiceNotesApp) {
                 phase("Looking for claims that disagree", 0f)
                 facts.findClashes(clashPairs, judge, shouldStop) { k, n -> step("Looking for claims that disagree", k, n) }
             }
-            facts.load(keys)
+            facts.load({ it in keys }, there)
             releaseJudge()
             writeJudged(fresh)
             val passed = candidates.mapNotNull { l ->
@@ -515,6 +564,7 @@ class Connections(private val app: VoiceNotesApp) {
                     Links.Written.None -> writtenNow[k] = "" to ""
                     null -> Unit
                 }
+                writeWritten(written + writtenNow)
             }
             releaseWriter()
             // Kept links keep their writing even when they aren't among this look's links.
@@ -548,7 +598,11 @@ class Connections(private val app: VoiceNotesApp) {
         val tagged: Boolean get() = tags != null
     }
 
-    private data class Item(val stamp: Long, val points: List<Saved>)
+    /** [next] is the part of a reading to read next, or [WHOLE] once all of it was read. */
+    private data class Item(val stamp: Long, val points: List<Saved>, val next: Int = WHOLE) {
+        val whole: Boolean get() = next == WHOLE
+        companion object { const val WHOLE = -1 }
+    }
 
     private fun fileOf(key: String) = File(itemsDir, key.replace(':', '-') + ".json")
     private fun keyOfFile(f: File) = f.name.removeSuffix(".json").replaceFirst('-', ':')
@@ -564,7 +618,7 @@ class Connections(private val app: VoiceNotesApp) {
                 Links.Point(key, p.getString("t"), p.optString("q"), p.optLong("at", -1), p.optInt("b", -1)),
                 if (p.has("a")) Links.Tags(strings(p.optJSONArray("c")), strings(p.optJSONArray("a"))) else null,
             )
-        })
+        }, o.optInt("next", Item.WHOLE))
     }.getOrNull()
 
     private fun writeItem(key: String, item: Item) {
@@ -575,7 +629,8 @@ class Connections(private val app: VoiceNotesApp) {
                 sp.tags?.let { put("c", JSONArray(it.concrete)); put("a", JSONArray(it.abstract)) }
             })
         }
-        atomicWrite(fileOf(key), JSONObject().put("stamp", item.stamp).put("points", arr).toString())
+        atomicWrite(fileOf(key), JSONObject().put("stamp", item.stamp).put("points", arr)
+            .apply { if (!item.whole) put("next", item.next) }.toString())
     }
 
     private fun strings(a: JSONArray?): List<String> = if (a == null) emptyList() else (0 until a.length()).map { a.getString(it) }
@@ -736,6 +791,8 @@ class Connections(private val app: VoiceNotesApp) {
         }
 
         private fun count(n: Int, one: String) = "$n " + if (n == 1) one else one + "s"
+        /** Longer pieces than this, in words, get links and fact checks only on the person's yes. Search covers any length. */
+        const val ASK_WORDS = 10_000
         /** Key points checked in one question. */
         const val CHECK_BATCH = 8
         /** Most key points taken from one recording's notes. */

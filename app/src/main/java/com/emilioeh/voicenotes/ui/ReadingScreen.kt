@@ -93,6 +93,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(read.url))) }
                                 })
                             }
+                            LinksMenuItem(vm, read.id) { menu = false }
                             DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmDelete = true })
                         }
                     }

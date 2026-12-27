@@ -101,6 +101,9 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
     }
     val needed = remember(installed) { links.models }
     val ready = needed.size == Connections.MODEL_COUNT && needed.all { it.id in installed }
+    val asking by produceState<com.emilioeh.voicenotes.listen.Read?>(null, reads, status) {
+        value = withContext(Dispatchers.IO) { reads.firstOrNull { links.asksAbout(it) } }
+    }
     val busy = status.running || current?.job is Job.Connections
     val waiting = queue.any { it is Job.Connections }
 
@@ -196,6 +199,10 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
                         onStop = { current?.job?.takeIf { it is Job.Connections }?.let { app.jobs.cancel(it) } },
                     )
                 }
+            }
+            // Long pieces wait here for an answer too, one at a time.
+            if (ready && asking != null) {
+                item(key = "links-question") { LinksQuestion(vm, asking!!, named = true) }
             }
             if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
                 item(key = "none") {

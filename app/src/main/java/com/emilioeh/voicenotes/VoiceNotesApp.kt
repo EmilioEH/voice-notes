@@ -154,7 +154,7 @@ class VoiceNotesApp : Application() {
         appScope.launchCatching {
             kotlinx.coroutines.flow.combine(
                 store.version,
-                reads.reads.map { r -> r.map { it.id to it.blocks.size } }.distinctUntilChanged(),
+                reads.reads.map { r -> r.map { Triple(it.id, it.blocks.size, it.links) } }.distinctUntilChanged(),
                 models.installed,
                 jobs.current.map { it == null }.distinctUntilChanged(),
             ) { v, r, m, idle -> listOf(v, r, m.size, idle) }

@@ -50,7 +50,11 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     /** Two claims from different items that can't both be true. */
     data class Clash(val a: Claim, val b: Claim, val fact: String)
 
-    private class Saved(val stamp: Long, val claims: List<Claim>, val vectors: List<FloatArray?>)
+    /**
+     * [next] is the part to read next, or -1 once all parts were. Until then [was] keeps the claims from before
+     * the item changed, so what was already looked up isn't looked up again.
+     */
+    private class Saved(val stamp: Long, val claims: List<Claim>, val vectors: List<FloatArray?>, val next: Int = -1, val was: List<Claim> = emptyList())
 
     private val _flagged = MutableStateFlow<List<Claim>>(emptyList())
     val flagged: StateFlow<List<Claim>> = _flagged.asStateFlow()
@@ -73,10 +77,11 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         runCatching { load() }
     }
 
-    fun load(keys: Set<String>? = null) {
+    fun load(wanted: (String) -> Boolean = { true }, there: Set<String>? = null) {
         val all = factsDir.listFiles().orEmpty().mapNotNull { f ->
             val key = keyOfFile(f)
-            if (keys != null && key !in keys) { f.delete(); null } else read(key)?.claims
+            if (there != null && key !in there) f.delete()
+            if (wanted(key)) read(key)?.claims else null
         }.flatten()
         _flagged.value = all.filter { it.flagged }
         _checked.value = all.filter { it.verdict != null }.sortedByDescending { it.checkedAt }
@@ -84,7 +89,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             all.size, all.count { it.verdict != null }, all.count { it.verdict == FactCheck.Verdict.SUPPORTED },
             all.count { it.general && it.verdict == null }, all.count { it.verdict == FactCheck.Verdict.CONTRADICTED },
         )
-        _clashes.value = readClashes().filter { c -> keys == null || (c.a.source in keys && c.b.source in keys) }
+        _clashes.value = readClashes().filter { c -> wanted(c.a.source) && wanted(c.b.source) }
     }
 
     /** The claims flagged in one recording or reading. */
@@ -95,7 +100,10 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     /** What one item gives the fact checker: parts to take claims from, and what to check them against. */
     class Passage(val text: String, val against: String, val firstBlock: Int = -1, val atMs: Long = -1)
 
-    fun needsClaims(key: String, stamp: Long): Boolean = read(key)?.stamp != stamp
+    /** Closed partway through its parts. */
+    fun unfinished(key: String): Boolean = (read(key)?.next ?: -1) >= 0
+
+    fun needsClaims(key: String, stamp: Long): Boolean = read(key)?.let { it.stamp == stamp && it.next < 0 } != true
 
     /**
      * Finds claims in [parts] and checks each against what it came from. [privateNames] never go online.
@@ -105,21 +113,28 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         key: String, stamp: Long, parts: List<Passage>, privateNames: Collection<String>, ask: Connections.Ask, stop: () -> Boolean,
         onPart: (done: Int, total: Int) -> Unit = { _, _ -> },
     ) {
-        val old = read(key)?.claims.orEmpty().associateBy { Links.squash(it.text) }
-        val out = ArrayList<Claim>()
+        val saved = read(key)
+        // Closed partway last time: goes on from the part after the last one saved.
+        val halfway = saved?.takeIf { it.stamp == stamp && it.next >= 0 }
+        val before = halfway?.was ?: saved?.claims.orEmpty()
+        val old = before.associateBy { Links.squash(it.text) }
+        val out = ArrayList(halfway?.claims.orEmpty())
+        val first = halfway?.next ?: 0
+        fun keep(next: Int) = out.take(MAX_PER_ITEM).let { c -> write(key, Saved(stamp, c, List(c.size) { null }, next, if (next < 0) emptyList() else before)) }
         val started = System.currentTimeMillis()
-        for ((n, p) in parts.withIndex()) {
+        for (n in first until parts.size) {
+            val p = parts[n]
             if (out.size >= MAX_PER_ITEM) break
             if (stop()) throw Connections.Stopped()
             // One long item can't hold the whole run: past its time, it keeps the claims found so far.
-            if (n > 0 && System.currentTimeMillis() - started > ITEM_LIMIT_MS) {
+            if (n > first && System.currentTimeMillis() - started > ITEM_LIMIT_MS) {
                 CrashReporter.crumb("fact check: an item ran out of time after ${n} of ${parts.size} parts")
                 break
             }
             onPart(n, parts.size)
             val reply = ask.ask(FactCheck.CLAIMS_SYSTEM, FactCheck.claimsPrompt(p.text), CLAIMS_TOKENS, 0.2f) ?: throw Connections.Stopped()
             val found = FactCheck.parseClaims(reply, p.text, privateNames).filter { c -> out.none { Links.squash(it.text) == Links.squash(c.text) } }
-            if (found.isEmpty()) continue
+            if (found.isEmpty()) { keep(n + 1); continue }
             val backedReply = ask.ask(FactCheck.BACKED_SYSTEM, FactCheck.backedPrompt(found, p.against), 10 * found.size + 8, 0.1f)
                 ?: throw Connections.Stopped()
             val backed = FactCheck.parseBacked(backedReply, found.size)
@@ -141,8 +156,9 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
                     says = was?.says.orEmpty(), checkedAt = was?.checkedAt ?: 0, block = p.firstBlock, atMs = p.atMs, topic = c.topic, general = i in general,
                 )
             }
+            keep(n + 1)
         }
-        write(key, Saved(stamp, out.take(MAX_PER_ITEM), List(out.size.coerceAtMost(MAX_PER_ITEM)) { null }))
+        keep(-1)
     }
 
     // ------------------------------------------------------------------ 2. online
@@ -174,7 +190,6 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
     /** The checker reads what came back for each claim; the verdicts are saved with the claims. */
     fun verify(found: Map<Claim, List<FactCheck.Evidence>>, judge: Connections.Ask, stop: () -> Boolean, progress: (Int, Int) -> Unit) {
         val now = System.currentTimeMillis()
-        val verdicts = HashMap<Pair<String, String>, Claim>()
         var i = 0
         for ((c, ev) in found) {
             if (stop()) throw Connections.Stopped()
@@ -187,11 +202,9 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
                 val src = ev.getOrNull(got.source - 1)
                 c.copy(verdict = got.verdict, says = got.says, sourceTitle = src?.title.orEmpty(), sourceUrl = src?.url.orEmpty(), checkedAt = now)
             }
-            verdicts[c.source to c.text] = done
-        }
-        verdicts.values.groupBy { it.source }.forEach { (key, got) ->
-            val saved = read(key) ?: return@forEach
-            write(key, Saved(saved.stamp, saved.claims.map { verdicts[it.source to it.text] ?: it }, saved.vectors))
+            // Saved one by one, so a close keeps the answers so far.
+            val saved = read(c.source) ?: continue
+            write(c.source, Saved(saved.stamp, saved.claims.map { if (it.text == c.text) done else it }, saved.vectors, saved.next, saved.was))
         }
     }
 
@@ -205,7 +218,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         for (k in keys) {
             val s = read(k) ?: continue
             if (s.claims.none { vectors.containsKey(it.text) }) continue
-            write(k, Saved(s.stamp, s.claims, s.claims.mapIndexed { i, c -> vectors[c.text] ?: s.vectors.getOrNull(i) }))
+            write(k, Saved(s.stamp, s.claims, s.claims.mapIndexed { i, c -> vectors[c.text] ?: s.vectors.getOrNull(i) }, s.next, s.was))
         }
     }
 
@@ -232,6 +245,7 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
             if (stop()) throw Connections.Stopped()
             val reply = judge.ask(FactCheck.CLASH_SYSTEM, FactCheck.clashPrompt(a.text, b.text), 30, 0.1f) ?: throw Connections.Stopped()
             fresh[k] = FactCheck.parseClash(reply) ?: ""
+            writeClashes(kept + fresh, readClashes())
         }
         val clashes = pairs.mapNotNull { (a, b) -> fresh[clashKey(a, b)]?.takeIf { it.isNotBlank() }?.let { Clash(a, b, it) } }
         writeClashes(fresh, clashes)
@@ -268,14 +282,15 @@ class Facts(private val app: VoiceNotesApp, dir: File) {
         val vecs = o.optJSONArray("vec")
         Saved(o.getLong("stamp"), claims, claims.indices.map { i ->
             vecs?.optJSONArray(i)?.let { a -> FloatArray(a.length()) { a.getDouble(it).toFloat() } }
-        })
+        }, o.optInt("next", -1), o.optJSONArray("was")?.let { w -> (0 until w.length()).map { claimOf(w.getJSONObject(it)) } }.orEmpty())
     }.getOrNull()
 
     private fun write(key: String, s: Saved) {
         val vec = JSONArray()
         s.vectors.forEach { v -> vec.put(if (v == null) JSONObject.NULL else JSONArray().also { a -> v.forEach { a.put(it.toDouble()) } }) }
         atomicWrite(fileOf(key), JSONObject().put("v", VERSION).put("stamp", s.stamp)
-            .put("claims", JSONArray().also { a -> s.claims.forEach { a.put(claimJson(it)) } }).put("vec", vec).toString())
+            .put("claims", JSONArray().also { a -> s.claims.forEach { a.put(claimJson(it)) } }).put("vec", vec)
+            .apply { if (s.next >= 0) put("next", s.next).put("was", JSONArray().also { a -> s.was.forEach { a.put(claimJson(it)) } }) }.toString())
     }
 
     private fun readClashAnswers(): Map<String, String> = runCatching {

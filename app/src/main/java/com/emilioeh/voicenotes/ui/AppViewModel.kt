@@ -126,6 +126,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         showTab(Tab.LINKS)
     }
 
+    // ---- links in long pieces ----
+
+    /** The answer to whether links and fact checks look into a long piece, from the question or its menu. */
+    fun answerLinks(id: String, yes: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) { core.connections.answer(id, yes) }
+        message(if (yes) "It looks for links and checks facts while your phone charges." else "No links or fact checks for this one. Search still finds it.")
+    }
+
     // ---- folder suggestions ----
 
     /** Moves an item into the folder the app suggested for it, with Undo. [key] is "rec:<id>" or "read:<id>". */

@@ -53,6 +53,11 @@ data class Read(
     val folderId: String? = null,
     /** The days it was listened to, as epoch days in the phone's time zone, for the daily recap. */
     val heardDays: List<Long> = emptyList(),
+    /**
+     * Whether links and fact checks look into it: the person's answer, or null when they weren't asked.
+     * Only long pieces ask (see [com.emilioeh.voicenotes.data.Connections.ASK_WORDS]).
+     */
+    val links: Boolean? = null,
 ) {
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }
     /** About how long it reads, at a narrator's 150 words a minute. */
@@ -63,6 +68,7 @@ data class Read(
         .put("position", position).put("sentences", sentences)
         .apply { if (folderId != null) put("folder", folderId) }
         .apply { if (heardDays.isNotEmpty()) put("heard", JSONArray(heardDays)) }
+        .apply { if (links != null) put("links", links) }
         .apply { if (moments.isNotEmpty()) put("moments", JSONArray().apply { moments.forEach { put(it.toJson()) } }) }
         .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
@@ -77,6 +83,7 @@ data class Read(
                 moments = o.optJSONArray("moments")?.let { m -> (0 until m.length()).map { Moment.fromJson(m.getJSONObject(it)) } }.orEmpty(),
                 folderId = o.optString("folder").ifBlank { null },
                 heardDays = o.optJSONArray("heard")?.let { h -> (0 until h.length()).map { h.getLong(it) } }.orEmpty(),
+                links = if (o.has("links")) o.optBoolean("links") else null,
             )
         }
     }
@@ -147,6 +154,21 @@ class ReadStore(context: Context) {
             unsaved.remove(id) // first, so a place noted from here on is written again
             get(id)?.let(::write)
         }
+    }
+
+    /** Keeps the answer to whether links and fact checks look into it. */
+    @Synchronized
+    fun setLinks(id: String, yes: Boolean) {
+        val r = get(id) ?: return
+        if (r.links != yes) setPlace(r.copy(links = yes))
+    }
+
+    private val counted = java.util.concurrent.ConcurrentHashMap<String, Pair<List<Block>, Int>>()
+
+    /** [Read.words], counted once: a book takes a moment, and its place changes with every sentence heard. */
+    fun words(r: Read): Int {
+        counted[r.id]?.let { (blocks, n) -> if (blocks === r.blocks) return n }
+        return r.words.also { counted[r.id] = r.blocks to it }
     }
 
     /** Moves it into a folder, or to home when [folderId] is null. */

@@ -276,6 +276,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     })
                                 }
                                 DropdownMenuItem(text = { Text("Move to folder") }, onClick = { menu = false; moving = true })
+                                LinksMenuItem(vm, id) { menu = false }
                                 DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; confirmDelete = true }, modifier = Modifier.testTag("delete-read"))
                             }
                         }
@@ -341,8 +342,12 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         }
                     }
                 }
-                // Not in a folder yet: the folder it seems to belong in, over the top of the player.
-                if (!focus && !s.needsVoice && reads.firstOrNull { it.id == id }?.folderId == null) {
+                // Over the top of the player: whether to look for links in a long piece, or else the folder a
+                // piece that's in none seems to belong in.
+                val piece = reads.firstOrNull { it.id == id }
+                if (!focus && !s.needsVoice && asksForLinks(vm, piece)) {
+                    LinksQuestion(vm, piece!!, Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp))
+                } else if (!focus && !s.needsVoice && piece?.folderId == null) {
                     FolderIdeaBanner(
                         vm, "read:$id", onOther = { moving = true },
                         modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 4.dp).widthIn(max = 560.dp),
