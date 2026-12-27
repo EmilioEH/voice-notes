@@ -49,6 +49,7 @@ class AppData(private val app: VoiceNotesApp) {
         ),
         Part(LINKS, inside(File(home, "connections"), home)),
         Part(RUNS, inside(File(home, "runs"), home)),
+        Part(VOICES, inside(File(home, com.emilioeh.voicenotes.listen.VoiceShelf.DIR), home)),
     ).filter { it.files.isNotEmpty() || it.texts.isNotEmpty() }
 
     fun write(part: Part, out: OutputStream) {
@@ -139,6 +140,7 @@ class AppData(private val app: VoiceNotesApp) {
         const val APP = "app.zip"
         const val LINKS = "links.zip"
         const val RUNS = "runs.zip"
+        const val VOICES = "voices.zip"
         const val WHERE = "where.json"
         const val PREFS = "choices.json"
 

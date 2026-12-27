@@ -151,7 +151,8 @@ private fun ListeningTab(vm: AppViewModel) {
     FixedModels(vm) { it.kind == ModelKind.VOICE && (it.id != ModelCatalog.OLD_VOICE_ID || it.id in installed) }
     val s by vm.core.listener.state.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf(false) }
-    val voice = Voices.byId(s.voice) ?: return
+    val added by vm.core.shelf.added.collectAsStateWithLifecycle()
+    val voice = remember(s.voice, added) { Voices.byId(s.voice) } ?: return
     Text("Who reads to you", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
     Card(onClick = { picking = true }, modifier = Modifier.testTag("pick-voice")) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

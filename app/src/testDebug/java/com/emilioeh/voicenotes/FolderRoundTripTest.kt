@@ -14,6 +14,7 @@ import com.emilioeh.voicenotes.storage.Place
 import com.emilioeh.voicenotes.storage.StorageMirror
 import org.json.JSONArray
 import org.json.JSONObject
+import com.emilioeh.voicenotes.listen.Voices
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +62,7 @@ class FolderRoundTripTest {
         listOf("settings", "listen", "links_seen", "folder_looks", "notra", "mirror", "old_copies").forEach { app.getSharedPreferences(it, 0).edit().clear().commit() }
         app.settings.reload(); app.folders.reload(); app.voiceprints.reload(); app.recaps.reload(); app.runs.reload()
         app.reads.reload(); app.folderIdeas.reload(); app.connections.reloadAll(); app.store.refresh()
+        app.shelf.reload(); app.listener.reload()
         app.mirror.testRoot = null
     }
 
@@ -138,6 +140,30 @@ class FolderRoundTripTest {
     }
 
     private fun files(f: File) = f.walkTopDown().filter { it.isFile }.associate { it.relativeTo(f).path to (it.readBytes().contentHashCode() to it.lastModified()) }
+
+    @Test fun addedVoicesComeBack_withTheirNamesAndTheOneThatReads() {
+        pick()
+        val sound = File(app.cacheDir, "sky.safetensors").apply { writeText("a voice") }
+        app.shelf.add(Voices.Voice("abcd1234", "Sky", Voices.Group.ADDED, 1.2f, "Japanese, woman", "Hello", file = sound), "Evening voice")
+        app.listener.setVoice("abcd1234")
+        app.listener.setFavorite("abcd1234", true)
+        save()
+        wipe()
+        assertEquals(emptyList<Voices.Voice>(), app.shelf.added.value)
+        assertEquals(Voices.DEFAULT, app.listener.state.value.voice)
+        pick()
+        val back = app.shelf.added.value.single()
+        assertEquals("Evening voice", back.name)
+        assertEquals("Japanese, woman", back.line)
+        assertEquals(1.2f, back.gain)
+        assertEquals("a voice", back.file!!.readText())
+        assertEquals("abcd1234", app.listener.state.value.voice)
+        assertEquals(setOf("abcd1234"), app.listener.favorites.value)
+        // Taken off again: the one that comes with the app reads.
+        app.listener.removeVoice("abcd1234")
+        assertEquals(Voices.DEFAULT, app.listener.state.value.voice)
+        assertEquals(false, back.file!!.exists())
+    }
 
     @Test fun everything_comesBack() {
         fill()

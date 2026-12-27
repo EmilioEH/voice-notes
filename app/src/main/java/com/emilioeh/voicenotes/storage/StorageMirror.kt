@@ -418,6 +418,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
         app.reads.reload()
         app.folderIdeas.reload()
         app.connections.reloadAll()
+        app.shelf.reload()
         app.listener.reload()
     }
 
@@ -488,7 +489,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
         private const val FRESH = "fresh"
         private const val QUIET_MS = 3_000L
         private const val RETRY_MS = 60_000L
-        private val REST = listOf(AppData.APP, AppData.LINKS, AppData.RUNS)
+        private val REST = listOf(AppData.APP, AppData.LINKS, AppData.RUNS, AppData.VOICES)
 
         private const val README = "Vox Motif saves everything here by itself.\n\n" +
             "The folders with dates in their names are your recordings, with their transcripts and notes. Open, play or copy them as you like.\n\n" +

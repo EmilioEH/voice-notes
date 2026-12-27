@@ -1,6 +1,7 @@
 package com.emilioeh.voicenotes.ai
 
 import android.system.Os
+import com.emilioeh.voicenotes.listen.Voices
 import java.io.File
 
 /** Takes in speech as it's made. False stops it. Called on the thread that asked for the sentence. */
@@ -35,7 +36,7 @@ class Phonon private constructor(private val handle: Long, private val dir: File
      * (quick) to 0.5 (slow). Returns false when it was stopped before the sentence was whole.
      */
     fun speak(text: String, voice: String, pace: Float = 0f, listener: PhononListener): Boolean {
-        if (!PhononNative.nativeAddVoice(handle, voice, File(dir, voiceFile(voice)).path)) error(PhononNative.nativeWhy())
+        if (!PhononNative.nativeAddVoice(handle, voice, (Voices.byId(voice)?.file ?: File(dir, voiceFile(voice))).path)) error(PhononNative.nativeWhy())
         val whole = PhononNative.nativeSpeak(handle, text, voice, pace, TEMPERATURE, SEED, listener)
         if (whole < 0) error(PhononNative.nativeWhy())
         return whole > 0

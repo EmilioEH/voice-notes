@@ -50,9 +50,12 @@ class VoiceNotesApp : Application() {
     /** The folder each item on Home seems to belong in. */
     val folderIdeas by lazy { com.emilioeh.voicenotes.data.FolderIdeas(this) }
 
+    /** The reading voices the person added. */
+    val shelf by lazy { com.emilioeh.voicenotes.listen.VoiceShelf(this) }
+
     /** Reads a saved page aloud. */
     val listener by lazy {
-        com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads).also { l ->
+        com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads, shelf).also { l ->
             appScope.launchCatching { l.state.map { it.playing }.distinctUntilChanged().collect {
                 com.emilioeh.voicenotes.ai.BigModel.reading = it
                 com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it)
@@ -141,7 +144,7 @@ class VoiceNotesApp : Application() {
             kotlinx.coroutines.flow.merge(
                 store.version, folders.folders, reads.reads, settings.values, recaps.version,
                 connections.links, connections.choiceCount, connections.facts.counts,
-                listener.favorites, listener.state.map { it.voice to it.speed }.distinctUntilChanged(),
+                listener.favorites, shelf.added, listener.state.map { it.voice to it.speed }.distinctUntilChanged(),
             ).collect { mirror.touch() }
         }
     }

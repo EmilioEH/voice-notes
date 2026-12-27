@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
@@ -35,8 +36,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,20 +69,34 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
     val s by listener.state.collectAsStateWithLifecycle()
     val favorites by listener.favorites.collectAsStateWithLifecycle()
     val there by listener.voiceThere.collectAsStateWithLifecycle(false)
+    val added by listener.shelf.added.collectAsStateWithLifecycle()
+    var adding by rememberSaveable { mutableStateOf(false) }
     // Where a voice sits doesn't change under your finger: a new favorite moves up the next time this opens.
     val top = remember { favorites }
-    val groups = remember { listOf("Favorites" to Voices.all.filter { it.id in top }).filter { it.second.isNotEmpty() } + Voices.Group.entries.map { g -> g.label to Voices.all.filter { it.group == g } } }
+    val groups = remember(added) {
+        val all = added + Voices.all
+        (listOf("Favorites" to all.filter { it.id in top }) + (listOf(Voices.Group.ADDED) + (Voices.Group.entries - Voices.Group.ADDED)).map { g -> g.label to all.filter { it.group == g } })
+            .filter { it.second.isNotEmpty() }
+    }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { onDispose { listener.stopTrying() } }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("voice-sheet")) {
+        if (adding) {
+            MoreVoices(listener, there) { listener.stopTrying(); listener.clearError(); adding = false }
+            return@ModalBottomSheet
+        }
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)) {
-            Text(
-                "${Voices.byId(s.voice)?.name} reads to you",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() },
-            )
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${Voices.byId(s.voice)?.name} reads to you",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                Spacer(Modifier.width(8.dp))
+                FilledTonalButton(onClick = { listener.stopTrying(); listener.clearError(); adding = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("voices-add")) { Text("Add voices") }
+            }
             if (!there) Text(
                 "Download the reading voice first, and you can hear each of them.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -107,6 +125,7 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
                         VoiceRow(
                             v, chosen = v.id == s.voice, talking = v.id == s.trying, canTalk = there, favorite = v.id in favorites,
                             onTry = { listener.tryVoice(v) }, onPick = { listener.setVoice(v.id) }, onFavorite = { listener.setFavorite(v.id, it) },
+                            menu = if (v.group == Voices.Group.ADDED && label != "Favorites") { { AddedMenu(listener, v) } } else null,
                         )
                     }
                 }
@@ -118,9 +137,8 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
 @Composable
 private fun VoiceRow(
     v: Voices.Voice, chosen: Boolean, talking: Boolean, canTalk: Boolean, favorite: Boolean,
-    onTry: () -> Unit, onPick: () -> Unit, onFavorite: (Boolean) -> Unit,
+    onTry: () -> Unit, onPick: () -> Unit, onFavorite: (Boolean) -> Unit, menu: (@Composable () -> Unit)? = null,
 ) {
-    val look = LocalLook.current
     val back by animateColorAsState(if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent, label = "chosen")
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(back)
@@ -128,12 +146,7 @@ private fun VoiceRow(
             .heightIn(min = 72.dp).padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).testTag("voice-${v.name}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            onClick = onTry, enabled = canTalk, shape = CircleShape,
-            color = (if (talking) look.action else MaterialTheme.colorScheme.surfaceContainerHighest).copy(alpha = if (canTalk) 1f else 0.4f),
-            contentColor = if (talking) look.onAction else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(48.dp).testTag("try-${v.name}").semantics { contentDescription = if (talking) "Stop ${v.name}" else "Hear ${v.name}" },
-        ) { Box(contentAlignment = Alignment.Center) { IconRes(if (talking) R.drawable.ic_stop else R.drawable.ic_play, null, Modifier.size(22.dp)) } }
+        HearButton(v, talking, canTalk, onTry)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -149,7 +162,20 @@ private fun VoiceRow(
             val label = if (favorite) "Take ${v.name} out of favorites" else "Make ${v.name} a favorite"
             if (favorite) Icon(Icons.Default.Star, label, tint = MaterialTheme.colorScheme.primary) else IconRes(R.drawable.ic_star_outline, label)
         }
+        menu?.invoke()
     }
+}
+
+/** The round button that lets a voice say who it is. */
+@Composable
+internal fun HearButton(v: Voices.Voice, talking: Boolean, canTalk: Boolean, onTry: () -> Unit) {
+    val look = LocalLook.current
+    Surface(
+        onClick = onTry, enabled = canTalk, shape = CircleShape,
+        color = (if (talking) look.action else MaterialTheme.colorScheme.surfaceContainerHighest).copy(alpha = if (canTalk) 1f else 0.4f),
+        contentColor = if (talking) look.onAction else MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.size(48.dp).testTag("try-${v.name}").semantics { contentDescription = if (talking) "Stop ${v.name}" else "Hear ${v.name}" },
+    ) { Box(contentAlignment = Alignment.Center) { IconRes(if (talking) R.drawable.ic_stop else R.drawable.ic_play, null, Modifier.size(22.dp)) } }
 }
 
 /** The colored dot that stands for the voice. */

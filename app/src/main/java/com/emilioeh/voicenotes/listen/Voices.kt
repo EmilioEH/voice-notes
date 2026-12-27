@@ -2,6 +2,7 @@ package com.emilioeh.voicenotes.listen
 
 import com.emilioeh.voicenotes.listen.Voices.Group.MEN
 import com.emilioeh.voicenotes.listen.Voices.Group.WOMEN
+import java.io.File
 
 /**
  * Everyone who can read aloud: Phonon's English voices. Accent and age are their maker's words. Pitch,
@@ -9,7 +10,7 @@ import com.emilioeh.voicenotes.listen.Voices.Group.WOMEN
  * (voice-bench branch), so "lower" or "quick" is next to the other women, or the other men.
  */
 object Voices {
-    enum class Group(val label: String) { WOMEN("Women"), MEN("Men"), CHARACTERS("Characters") }
+    enum class Group(val label: String) { WOMEN("Women"), MEN("Men"), CHARACTERS("Characters"), ADDED("Added by you") }
     enum class Pitch(val word: String) { LOWER("lower voice"), MIDDLE("middle voice"), HIGHER("higher voice") }
     enum class Pace(val word: String) { SLOW(" and slow"), STEADY(""), QUICK(" and quick") }
 
@@ -21,6 +22,8 @@ object Voices {
     class Voice(
         val id: String, val name: String, val group: Group, val gain: Float, val line: String, val hello: String,
         internal val accent: String = "", internal val pitch: Pitch = Pitch.MIDDLE,
+        /** Where its voice file is, for one that didn't come with the reading voice. */
+        val file: File? = null,
     ) {
         constructor(id: String, name: String, group: Group, accent: String, age: String, pitch: Pitch, lively: Boolean, pace: Pace, gain: Float) : this(
             id, name, group, gain, "$accent, $age, ${pitch.word}, ${if (lively) "lively" else "calm"}${pace.word}",
@@ -81,10 +84,17 @@ object Voices {
         Voice("xO8xQo3BrB8FuI6J", "Vyrmathrax the Ancient", 1.36f, "Dragon thousands of years old, very low, slow and dry", "I am Vyrmathrax. I have heard every story. I will read you yours."),
     )
 
-    fun byId(id: String): Voice? = all.firstOrNull { it.id == id }
+    /** The voices added to the ones that come with the app (see [VoiceShelf], which keeps this up to date). */
+    @Volatile var added: List<Voice> = emptyList()
+        internal set
+
+    /** One from the maker's list that's being tried out, before it's added. */
+    @Volatile internal var tried: Voice? = null
+
+    fun byId(id: String): Voice? = all.firstOrNull { it.id == id } ?: added.firstOrNull { it.id == id } ?: tried?.takeIf { it.id == id }
 
     /** The saved choice, or Maeve when it's a voice the app no longer has (a Kokoro one, say). */
-    fun known(id: String?): String = id?.let(::byId)?.id ?: DEFAULT
+    fun known(id: String?): String = id?.takeIf { i -> all.any { it.id == i } || added.any { it.id == i } } ?: DEFAULT
 
     fun gain(id: String): Float = byId(id)?.gain ?: 1f
 

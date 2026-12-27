@@ -106,6 +106,8 @@ class Listener(
     private val models: ModelManager,
     private val settings: Settings,
     private val reads: ReadStore,
+    /** Voices beyond the ones that come with the app. */
+    val shelf: VoiceShelf,
 ) {
     private val voiceThread = Executors.newSingleThreadExecutor { r ->
         Thread(r, "listen-voice").apply { priority = Thread.MAX_PRIORITY }
@@ -430,6 +432,68 @@ class Listener(
 
     private var tryJob: Job? = null
 
+    /** How much louder each voice from the maker's list or a file has to be, once measured. */
+    private val gains = ConcurrentHashMap<String, Float>()
+
+    /** Stands in for the engine where there is none (the tests that draw the screens). */
+    @Volatile internal var measureWith: ((Voices.Voice) -> Float)? = null
+
+    /**
+     * Has [v] say its line without playing it, to see that its file works and bring it to the loudness of the
+     * others. Throws when the engine can't speak with it.
+     */
+    private suspend fun measured(v: Voices.Voice): Voices.Voice {
+        val gain = gains[v.id] ?: (measureWith?.invoke(v) ?: run {
+            if (!voiceReady()) throw IllegalStateException("The reading voice isn't ready")
+            withContext(voiceThread) {
+                val sound = Trim(sampleRate, 1f)
+                Voices.tried = v
+                if (!phonon!!.speak(v.hello, v.id) { sound.add(it); isActive }) throw kotlinx.coroutines.CancellationException("stopped")
+                gainFor(sound.whole(), sampleRate)
+            }
+        }).also { gains[v.id] = it }
+        return Voices.Voice(v.id, v.name, v.group, gain, v.line, v.hello, file = v.file)
+    }
+
+    /** Adds [v] from the maker's list. Null when it worked, or what went wrong. */
+    suspend fun addVoice(v: Voices.Voice): String? = trouble(v) { shelf.add(measured(shelf.fetch(v))) }
+
+    /** A voice from a file, checked by having it speak. Kept once it has a name (see [keepVoice]). */
+    suspend fun voiceFrom(uri: android.net.Uri): Pair<Voices.Voice?, String?> {
+        var v: Voices.Voice? = null
+        val why = trouble(null) {
+            val b = shelf.bring(uri)
+            v = try { measured(b) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (t: Throwable) {
+                if (phonon == null && measureWith == null) throw t // the engine, not the file
+                note("a voice file couldn't be used: $t")
+                throw IllegalStateException(VoiceShelf.NOT_A_VOICE)
+            }
+        }
+        return (if (why == null) v else null) to why
+    }
+
+    fun keepVoice(v: Voices.Voice, name: String) = shelf.add(v, name)
+
+    /** Takes an added voice off the phone. The one that comes with the app reads on if it was reading. */
+    fun removeVoice(id: String) {
+        if (_state.value.trying == id) stopTrying()
+        if (_state.value.voice == id) setVoice(Voices.DEFAULT)
+        if (id in _favorites.value) setFavorite(id, false)
+        shelf.remove(id)
+    }
+
+    private suspend fun trouble(v: Voices.Voice?, work: suspend () -> Unit): String? = try {
+        work(); null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: java.io.IOException) {
+        note("voice not fetched: $e")
+        "${v?.name ?: "That voice"} couldn’t be fetched. Check your connection and try again."
+    } catch (t: Throwable) {
+        note("voice not added: $t")
+        t.message?.takeIf { t is IllegalStateException && v == null } ?: "${v?.name ?: "That voice"} couldn’t be added. Try again in a moment."
+    }
+
     /** Lets [voice] say who it is, for the list of voices; the same one again stops it. A piece being read waits meanwhile. */
     fun tryVoice(voice: Voices.Voice) {
         val again = _state.value.trying == voice.id
@@ -444,6 +508,11 @@ class Listener(
         tryJob = restScope.launch {
             before?.join()
             try {
+                if (Voices.all.none { it.id == voice.id } && Voices.added.none { it.id == voice.id }) {
+                    val why = trouble(voice.takeIf { it.file == null }) { Voices.tried = measured(shelf.fetch(voice)) }
+                    if (why != null) _state.update { it.copy(error = why) }
+                    check(why == null) { "it couldn't be fetched" }
+                }
                 val say = Channel<String>(1).apply { send(voice.hello); close() }
                 speakAside(say, voice.id) {}
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1021,6 +1090,17 @@ private fun loudness(pcm: FloatArray, from: Int, to: Int): Float {
     var sum = 0.0
     for (k in from until to) sum += pcm[k] * pcm[k]
     return Math.sqrt(sum / (to - from)).toFloat()
+}
+
+/** What brings [sound] to the loudness the voices that come with the app play at, going by its louder parts. */
+internal fun gainFor(sound: FloatArray, rate: Int): Float {
+    val win = rate / 50
+    val loud = (0 until sound.size / win).map { w -> var a = 0.0; for (k in w * win until (w + 1) * win) a += sound[k] * sound[k]; a / win }
+    val top = loud.maxOrNull() ?: 0.0
+    if (top < 1e-6) throw IllegalStateException("it makes no sound")
+    val heard = loud.filter { it > top * 0.01 }
+    val peak = sound.maxOf { kotlin.math.abs(it) }
+    return (0.15 / kotlin.math.sqrt(heard.average())).coerceIn(0.5, minOf(3.0, 1.4 / peak)).toFloat()
 }
 
 /**
