@@ -52,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.Listener
-import com.emilioeh.voicenotes.listen.VoiceShelf
 import com.emilioeh.voicenotes.listen.Voices
 import kotlinx.coroutines.launch
 
@@ -96,7 +95,7 @@ internal fun MoreVoices(listener: Listener, there: Boolean, onBack: () -> Unit) 
             Text("Add voices", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).semantics { heading() })
         }
         Text(
-            if (there && VoiceShelf.ENGLISH_ONLY) "New English voices from the same maker show up here. Play one to hear it, then add it." else if (there) "Made for other languages, but they read English too. Play one to hear it, then add it." else "Download the reading voice first, and you can hear and add these.",
+            if (there) "Made for other languages, but they read English too. Play one to hear it, then add it." else "Download the reading voice first, and you can hear and add these.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         )
