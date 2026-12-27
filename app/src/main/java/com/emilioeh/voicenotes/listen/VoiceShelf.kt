@@ -102,9 +102,14 @@ class VoiceShelf(private val context: Context) {
         _shop.value = Shop(now, note = if (fresh.isSuccess) null else if (now.isEmpty()) "The list needs the internet. Check your connection and try again." else "You’re offline, so this is the list from last time.")
     }
 
+    /** How each voice sounds, measured from the same English passage read by all of them (voice-bench branch). A newer one has none. */
+    private val traits: Map<String, String> by lazy {
+        runCatching { context.assets.open("voices.tsv").bufferedReader().readLines().associate { it.substringBefore('\t') to it.substringAfter('\t') } }.getOrDefault(emptyMap())
+    }
+
     private fun byLanguage(text: String): List<Pair<String, List<Voices.Voice>>> {
         val mine = Voices.all.map { it.id }.toSet()
-        return parse(text).filter { it.first.id !in mine }.groupBy({ it.second }, { it.first }).toList()
+        return parse(text, traits).filter { it.first.id !in mine }.groupBy({ it.second }, { it.first }).toList()
             .map { (lang, vs) -> lang to vs.sortedBy { it.name } }.sortedBy { it.first }
     }
 
@@ -189,7 +194,7 @@ class VoiceShelf(private val context: Context) {
         }.getOrDefault(false)
 
         /** Each voice in the maker's list with its language. A line that can't be read is left out. */
-        fun parse(text: String): List<Pair<Voices.Voice, String>> = text.lineSequence().filter { it.isNotBlank() }.mapNotNull { l ->
+        fun parse(text: String, traits: Map<String, String> = emptyMap()): List<Pair<Voices.Voice, String>> = text.lineSequence().filter { it.isNotBlank() }.mapNotNull { l ->
             runCatching {
                 val o = JSONObject(l)
                 val id = o.getString("voice_id")
@@ -199,11 +204,11 @@ class VoiceShelf(private val context: Context) {
                 fun word(k: String) = if (o.isNull(k)) "" else o.optString(k)
                 val who = when (word("gender")) { "female", "feminine" -> "woman"; "male", "masculine" -> "man"; else -> "" }
                 val age = AGES[word("age").lowercase(Locale.ENGLISH)].orEmpty()
-                val line = listOf(language, who, age).filter { it.isNotEmpty() }.joinToString(", ")
+                val line = listOf(language, who, age, traits[id].orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
                 Voices.Voice(id, name, Voices.Group.ADDED, 1.3f, line, hello(name)) to language
             }.getOrNull()
         }.toList()
 
-        private val AGES = mapOf("young" to "young", "young adult" to "young adult", "adult" to "adult", "middle-age" to "middle-aged", "middle-aged" to "middle-aged", "old" to "older", "senior" to "older", "elderly" to "older")
+        private val AGES = mapOf("young" to "young", "young adult" to "young adult", "adult" to "adult", "middle-age" to "middle-aged", "middle-aged" to "middle-aged", "old" to "older", "senior" to "older", "elderly" to "older", "middle age" to "middle-aged", "older adult" to "older")
     }
 }

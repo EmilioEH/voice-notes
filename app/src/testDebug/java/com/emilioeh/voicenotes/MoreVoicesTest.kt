@@ -1,6 +1,8 @@
 package com.emilioeh.voicenotes
 
 import android.net.Uri
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import com.emilioeh.voicenotes.listen.Block
@@ -79,7 +81,7 @@ class MoreVoicesTest : HomeStage() {
             until("Aino") { has("remove-Aino") }
             whole("morevoices-$name-browse")
             compose.mainClock.advanceTimeBy(500)
-            screen.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.onAllNodesWithContentDescription("Back").onLast().performClick()
             until("the added voice") { has("voice-Aino") }
             tag("voice-Aino").performClick()
             until("Aino reads") { vm.core.listener.state.value.voice == "fi0000001" }
@@ -120,8 +122,8 @@ class MoreVoicesTest : HomeStage() {
             online = false
             openList()
             tag("voices-add").performClick()
-            until("the list from last time") { has("shop-Kenji") && has("remove-Aino") }
-            tag("add-Kenji").performClick()
+            until("the list from last time") { has("shop-Juha") && has("remove-Aino") }
+            tag("add-Juha").performClick()
             until("what went wrong") { has("voice-trouble") }
             whole("morevoices-offline")
             assertEquals(1, vm.core.shelf.added.value.size)
