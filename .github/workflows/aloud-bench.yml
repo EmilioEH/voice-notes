@@ -1,0 +1,45 @@
+name: Getting a book ready to be read aloud
+
+# How well the app's notes models settle look-alike words, spell names by sound and mark tones, through llama.cpp at the app's version.
+on:
+  push:
+    branches: [voice-bench]
+    paths: [.github/bench/aloud/**, .github/workflows/aloud-bench.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aloud-bench
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gemma-e2b, url: "unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf" }
+          - { name: qwen3-4b, url: "unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: faster-books
+          path: app-code
+      - name: Build llama-server at the app's pinned version
+        run: |
+          rev=$(sed -n 's/^set(LLAMA_CPP_REV *"\([0-9a-f]*\)").*/\1/p' app/src/main/cpp/CMakeLists.txt)
+          echo "llama.cpp $rev"
+          curl -fsSL --retry 5 -o llama.tgz "https://github.com/ggml-org/llama.cpp/archive/$rev.tar.gz"
+          mkdir llama && tar xzf llama.tgz -C llama --strip-components=1
+          cmake -S llama -B llama/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DGGML_NATIVE=ON -DLLAMA_BUILD_TESTS=OFF
+          cmake --build llama/build --target llama-server -j"$(nproc)"
+      - name: Ask
+        run: |
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o llm.gguf "https://huggingface.co/${{ matrix.url }}"
+          nohup llama/build/bin/llama-server -m llm.gguf --port 8080 -c 4096 -t 4 --jinja > llm.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf localhost:8080/health >/dev/null && break; sleep 2; done
+          python3 .github/bench/aloud/aloud.py ${{ matrix.name }} || { tail -30 llm.log; exit 1; }

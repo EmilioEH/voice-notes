@@ -1,0 +1,97 @@
+# word | sound | meaning | sentence. Written for this check.
+lead|led|the heavy metal|The old pipes were made of lead and had to go.
+lead|led|the heavy metal|A strip of lead held the colored glass in place.
+lead|led|the heavy metal|He weighed the fishing line down with a bit of lead.
+lead|leed|to guide, or being in front|She will lead the horses down to the river.
+lead|leed|to guide, or being in front|He took the lead halfway up the hill.
+lead|leed|to guide, or being in front|All these stairs lead to the roof.
+read|red|in the past|He read the whole letter twice and folded it away.
+read|red|in the past|I have read every book on that shelf.
+read|red|in the past|She read the sign aloud as they walked in.
+read|reed|now, in general, or still to come|I read to my daughter every evening before bed.
+read|reed|now, in general, or still to come|Can you read the small print without your glasses?
+read|reed|now, in general, or still to come|They want to read the will on Monday.
+wind|wined|to turn or coil|Remember to wind the clock before you go up.
+wind|wined|to turn or coil|You wind the rope around the post three times.
+wind|wined|to turn or coil|The road began to wind up through the trees.
+wind|winned|moving air|The cold wind blew all night long.
+wind|winned|moving air|A sudden wind took his hat across the square.
+wind|winned|moving air|There was no wind, and the lake lay flat.
+tear|teer|a drop from the eye|A single tear ran down her cheek.
+tear|teer|a drop from the eye|He wiped away a tear and smiled.
+tear|teer|a drop from the eye|Not one tear was shed at the funeral.
+tear|tare|to rip, or a rip|Be careful not to tear the page.
+tear|tare|to rip, or a rip|There was a long tear in the sail.
+tear|tare|to rip, or a rip|They had to tear down the old barn.
+bow|bough|to bend forward, or the front of a ship|He made a deep bow to the queen.
+bow|bough|to bend forward, or the front of a ship|The actors came out to bow once more.
+bow|bough|to bend forward, or the front of a ship|Spray came over the bow of the boat.
+bow|beau|a knot, or for arrows or a violin|She tied the ribbon in a neat bow.
+bow|beau|a knot, or for arrows or a violin|He drew the bow and let the arrow fly.
+bow|beau|a knot, or for arrows or a violin|Her bow moved slowly over the strings of the cello.
+wound|wownd|wrapped or turned|She wound the scarf around her neck.
+wound|wownd|wrapped or turned|He wound the clock and went to bed.
+wound|wownd|wrapped or turned|The path wound down to the beach.
+wound|woond|an injury|The wound on his arm was healing.
+wound|woond|an injury|She cleaned the wound with warm water.
+wound|woond|an injury|It was a deep wound, and it needed stitches.
+minute|mynoot|very small|A minute crack ran along the edge of the glass.
+minute|mynoot|very small|He noticed every minute detail of the room.
+minute|mynoot|very small|The writing was so minute that she needed a lens.
+minute|minnit|sixty seconds|Wait here for a minute while I find the keys.
+minute|minnit|sixty seconds|The last minute of the game was the worst.
+minute|minnit|sixty seconds|One minute later the lights went out.
+row|rouw|a noisy quarrel|They had a terrible row and stopped speaking.
+row|rouw|a noisy quarrel|The neighbors heard the row through the wall.
+row|roe|a line, or to use oars|We sat in the front row at the theater.
+row|roe|a line, or to use oars|He had to row back against the tide.
+sow|sough|a female pig|The old sow lay in the mud with her piglets.
+sow|sough|a female pig|A sow and nine piglets blocked the lane.
+sow|so|to plant seed|They sow the wheat in early spring.
+sow|so|to plant seed|You sow the seeds a finger deep.
+dove|duv|a bird|A white dove sat on the roof.
+dove|duv|a bird|The dove called from the pine tree.
+dove|dohv|jumped into water or down|He dove into the lake without a word.
+dove|dohv|jumped into water or down|The kids dove under the table.
+bass|bass|a fish|He caught a large bass in the lake.
+bass|bass|a fish|They fried the bass in butter.
+bass|base|low music|He plays the bass in a band.
+bass|base|low music|A deep bass voice filled the church.
+live|lyve|happening now, or alive|They heard live music in the square.
+live|lyve|happening now, or alive|A live lobster crawled over the counter.
+live|liv|to have a home or be alive|Her parents live by the sea.
+live|liv|to have a home or be alive|He did not live to see the spring.
+close|kloce|near|The house stood close to the river.
+close|kloce|near|It was a close race until the end.
+close|kloze|to shut or end|Please close the door behind you.
+close|kloze|to shut or end|They close the shop at six.
+use|yuce|a purpose|It was no use arguing with her.
+use|yuce|a purpose|The tool has more than one use.
+use|yuze|to do something with|You can use my pen if you like.
+use|yuze|to do something with|They use the barn for dances.
+desert|dizzert|to leave behind|He would never desert his friends.
+desert|dizzert|to leave behind|The soldiers began to desert at night.
+desert|dezzert|dry, empty land|They crossed the desert at night.
+desert|dezzert|dry, empty land|Nothing moved in the desert at noon.
+content|kun-tent|happy enough|She was content with her small room.
+content|kun-tent|happy enough|He sat there, warm and content.
+content|kon-tent|what something holds|The content of the box surprised them.
+content|kon-tent|what something holds|He never read the content of the letter.
+present|prezzent|a gift, or now, or here|She wrapped the present in blue paper.
+present|prezzent|a gift, or now, or here|Everyone present stood up at once.
+present|pre-zent|to give or show|They will present the prize at noon.
+present|pre-zent|to give or show|He had to present his plan to the board.
+record|reckerd|a disc, or something written down|She put an old record on and danced.
+record|reckerd|a disc, or something written down|There was no record of the sale.
+record|re-kord|to save sound or write down|They want to record the song today.
+record|re-kord|to save sound or write down|I record every bird I see in a notebook.
+excuse|ex-kyuce|a reason given|He had a good excuse for being late.
+excuse|ex-kyuce|a reason given|That was a poor excuse, and he knew it.
+excuse|ex-kyuze|to forgive or let go|Please excuse the mess in here.
+excuse|ex-kyuze|to forgive or let go|Would you excuse us for a moment?
+house|howce|a building|The house was dark and cold.
+house|howce|a building|They bought a house near the park.
+separate|sepprit|apart|They slept in separate rooms.
+separate|sepprit|apart|Keep the eggs in a separate bowl.
+separate|sepperate|to pull apart|You separate the eggs with a spoon.
+separate|sepperate|to pull apart|Nothing could separate the two of them.
