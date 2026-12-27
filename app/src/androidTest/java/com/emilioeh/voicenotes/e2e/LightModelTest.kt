@@ -35,6 +35,10 @@ class LightModelTest {
         val (small, a) = answer(light = true)
         val (big, b) = answer(light = false)
         assertTrue("No answer: '$a', '$b'", a.isNotBlank() && b.isNotBlank())
-        assertTrue("Light took $small MB, the usual way $big MB", small <= big + 20)
+        // The usual way makes a second copy of the model, but only on a phone's processor. The emulator's has none
+        // to save, so there it's enough that the light way stays far below the size of the model.
+        val model = (app.models.file(ModelCatalog.builtIn.first { it.id == "qwen35-2b" }).length() shr 20).toInt()
+        assertTrue("Light took $small MB of a $model MB model", small < model / 4)
+        if (android.os.Build.SUPPORTED_ABIS.first() == "arm64-v8a") assertTrue("Light took $small MB, the usual way $big MB", small < big)
     }
 }
