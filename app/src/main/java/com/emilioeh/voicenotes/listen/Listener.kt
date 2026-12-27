@@ -229,13 +229,14 @@ class Listener(
         spokenSec = 0.0; spokenWords = 0
         cursor = r.position.coerceIn(0, maxOf(0, ps.size - 1))
         val there = VOICE_ID in models.installed.value // it may have come while the text was prepared
-        _state.value = ListenState(
-            readId = r.id, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
+        // The voice may finish loading, or fail to, at this very moment: what it says about that stays.
+        _state.update { was -> ListenState(
+            readId = r.id, error = was.error, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
             paragraphs = blockOf.toList(), headings = blockOf.map { r.blocks.getOrNull(it)?.heading == true },
             pages = if (r.blocks.any { it.page > 0 }) blockOf.map { r.blocks.getOrNull(it)?.page ?: 0 } else emptyList(),
-            needsVoice = !there, voice = _state.value.voice,
-            speed = prefs.getFloat(PREF_SPEED, 1f), loadingVoice = there && phonon == null,
-        )
+            needsVoice = !there, voice = was.voice,
+            speed = prefs.getFloat(PREF_SPEED, 1f), loadingVoice = there && phonon == null && was.error == null,
+        ) }
         openedAt = System.currentTimeMillis()
         reads.setPosition(r.id, cursor, ps.size)
         if (there) loadVoice()

@@ -79,7 +79,7 @@ class Aloud(private val app: VoiceNotesApp) {
 
     /** Pieces worth getting ready, the one heard last first: all of a piece that was started, the opening of the others. */
     private fun pieces(): List<Read> = app.reads.reads.value.filter { it.sentences == 0 || it.position < it.sentences - 1 }
-        .sortedWith(compareByDescending<Read> { it.heardDays.maxOrNull() ?: 0 }.thenByDescending { it.createdAt })
+        .sortedWith(compareByDescending<Read> { it.heardDays.maxOrNull() ?: 0L }.thenByDescending { it.createdAt })
 
     private fun wanted(r: Read, count: Int): List<Int> {
         val all = (count + PART - 1) / PART
