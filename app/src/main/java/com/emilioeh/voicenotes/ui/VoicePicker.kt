@@ -85,7 +85,11 @@ fun VoiceSheet(listener: Listener, onDismiss: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), modifier = Modifier.testTag("voice-sheet")) {
         if (adding) {
-            MoreVoices(listener, there) { listener.stopTrying(); listener.clearError(); adding = false }
+            MoreVoices(listener, there) {
+                listener.stopTrying(); listener.clearError(); adding = false
+                // Back at the ones just added, not where the list was before.
+                list.requestScrollToItem(groups.takeWhile { it.first != Voices.Group.ADDED.label }.takeIf { it.size < groups.size }?.sumOf { it.second.size + 1 } ?: 0)
+            }
             return@ModalBottomSheet
         }
         renaming?.let { v ->
