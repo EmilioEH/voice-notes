@@ -439,16 +439,17 @@ class Listener(
     @Volatile internal var measureWith: ((Voices.Voice) -> Float)? = null
 
     /**
-     * Has [v] say its line without playing it, to see that its file works and bring it to the loudness of the
-     * others. Throws when the engine can't speak with it.
+     * Has [v] speak without playing it, to see that its file works and bring it to the loudness of the others.
+     * One whose loudness is known already comes back as it is. Throws when the engine can't speak with it.
      */
     private suspend fun measured(v: Voices.Voice): Voices.Voice {
+        if (v.gain > 0f) return v
         val gain = gains[v.id] ?: (measureWith?.invoke(v) ?: run {
             if (!voiceReady()) throw IllegalStateException("The reading voice isn't ready")
             withContext(voiceThread) {
                 val sound = Trim(sampleRate, 1f)
                 Voices.tried = v
-                if (!phonon!!.speak(v.hello, v.id) { sound.add(it); isActive }) throw kotlinx.coroutines.CancellationException("stopped")
+                if (!phonon!!.speak(MEASURED, v.id) { sound.add(it); isActive }) throw kotlinx.coroutines.CancellationException("stopped")
                 gainFor(sound.whole(), sampleRate)
             }
         }).also { gains[v.id] = it }
@@ -1057,6 +1058,8 @@ class Listener(
         private const val THREADS = 2
         private const val PREF_FAVORITES = "listen_favorites"
         private const val PREF_VOICE = "listen_voice"
+        /** Long enough to tell how loud a voice usually is. */
+        private const val MEASURED = "On the twelfth morning, when the fog lifted and the gulls came back to the rocks, she carried her coffee down the iron stairs and counted the boats."
         private const val PREF_SPEED = "listen_speed"
         private const val PREF_PACE = "listen_pace_phonon"
     }

@@ -2,6 +2,7 @@ package com.emilioeh.voicenotes
 
 import android.content.Context
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import com.emilioeh.voicenotes.data.Connections
 import com.emilioeh.voicenotes.listen.Block

@@ -102,9 +102,9 @@ class VoiceShelf(private val context: Context) {
         _shop.value = Shop(now, note = if (fresh.isSuccess) null else if (now.isEmpty()) "The list needs the internet. Check your connection and try again." else "You’re offline, so this is the list from last time.")
     }
 
-    /** How each voice sounds, measured from the same English passage read by all of them (voice-bench branch). A newer one has none. */
-    private val traits: Map<String, String> by lazy {
-        runCatching { context.assets.open("voices.tsv").bufferedReader().readLines().associate { it.substringBefore('\t') to it.substringAfter('\t') } }.getOrDefault(emptyMap())
+    /** How each voice sounds, and what brings it to the loudness of the others, measured from the same English passage read by all of them (voice-bench branch). A newer one has none. */
+    private val traits: Map<String, Pair<String, Float>> by lazy {
+        runCatching { context.assets.open("voices.tsv").bufferedReader().readLines().map { it.split('\t') }.associate { (id, how, gain) -> id to (how to gain.toFloat()) } }.getOrDefault(emptyMap())
     }
 
     private fun byLanguage(text: String): List<Pair<String, List<Voices.Voice>>> {
@@ -152,7 +152,7 @@ class VoiceShelf(private val context: Context) {
         val id = "own-" + java.util.UUID.nameUUIDFromBytes(bytes).toString().take(13)
         val f = File(tries, "$id.safetensors").apply { writeBytes(bytes) }
         val name = nameFrom(called)
-        Voices.Voice(id, name, Voices.Group.ADDED, 1f, "From a file of yours", hello(name), file = f)
+        Voices.Voice(id, name, Voices.Group.ADDED, 0f, "From a file of yours", hello(name), file = f)
     }
 
     companion object {
@@ -194,7 +194,7 @@ class VoiceShelf(private val context: Context) {
         }.getOrDefault(false)
 
         /** Each voice in the maker's list with its language. A line that can't be read is left out. */
-        fun parse(text: String, traits: Map<String, String> = emptyMap()): List<Pair<Voices.Voice, String>> = text.lineSequence().filter { it.isNotBlank() }.mapNotNull { l ->
+        fun parse(text: String, traits: Map<String, Pair<String, Float>> = emptyMap()): List<Pair<Voices.Voice, String>> = text.lineSequence().filter { it.isNotBlank() }.mapNotNull { l ->
             runCatching {
                 val o = JSONObject(l)
                 val id = o.getString("voice_id")
@@ -204,8 +204,8 @@ class VoiceShelf(private val context: Context) {
                 fun word(k: String) = if (o.isNull(k)) "" else o.optString(k)
                 val who = when (word("gender")) { "female", "feminine" -> "woman"; "male", "masculine" -> "man"; else -> "" }
                 val age = AGES[word("age").lowercase(Locale.ENGLISH)].orEmpty()
-                val line = listOf(language, who, age, traits[id].orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
-                Voices.Voice(id, name, Voices.Group.ADDED, 1.3f, line, hello(name)) to language
+                val line = listOf(language, who, age, traits[id]?.first.orEmpty()).filter { it.isNotEmpty() }.joinToString(", ")
+                Voices.Voice(id, name, Voices.Group.ADDED, traits[id]?.second ?: 0f, line, hello(name)) to language
             }.getOrNull()
         }.toList()
 
