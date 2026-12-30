@@ -56,7 +56,7 @@ object Contents {
         RegexOption.IGNORE_CASE,
     )
 
-    private val romanFirst = Regex("^[IVXLC]+(\\b.*)?$")
+    private val romanFirst = Regex("^[IVXLC]+([.:)]?\\s.*)?$")
 
     private fun numbered(title: String) = piece.matches(title) || inside.matches(title) || romanFirst.matches(title)
 
@@ -112,7 +112,7 @@ object Contents {
                 bare.any { it.isLowerCase() } && bare.takeWhile { it.isUpperCase() }.length < 2 -> w
                 i > 0 && !afterColon && bare.lowercase() in small -> w.lowercase()
                 else -> w.lowercase().let { l -> val k = l.indexOfFirst { it.isLetter() }; if (k < 0) l else l.substring(0, k) + l[k].uppercase() + l.substring(k + 1) }
-                    .replace(Regex("(?<=[:—–,/])\\p{Ll}")) { it.value.uppercase() }
+                    .replace(Regex("(?<=[:—–,/])\\p{Ll}")) { if (w.getOrNull(it.range.first)?.isUpperCase() == true) it.value.uppercase() else it.value }
             }
         }.joinToString(" ")
     }
