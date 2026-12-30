@@ -123,7 +123,7 @@ class ContentsTest {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
-        assertEquals("The Lamp—continued", Contents.calm("THE LAMP—continued"))
+        assertEquals("The Lamp on the Pier—continued", Contents.calm("THE LAMP ON THE PIER—continued"))
         assertEquals("2.3 The Rise of the U.S. Fleet—A Beginning", Contents.calm("2.3 THE RISE OF THE U.S. FLEET—A BEGINNING"))
         assertEquals("Appendix A The Boats", Contents.calm("APPENDIX A THE BOATS"))
         assertEquals("Scene II. A Room by the Pier", Contents.calm("SCENE II. A ROOM BY THE PIER"))
@@ -214,7 +214,7 @@ A new one.</pre></section></body></html>""",
         val marked = Documents.pdf(pages, "Low Water", null, listOf(PdfText.Mark("The Pier", 2, 0), PdfText.Mark("Boats", 3, 1), PdfText.Mark("Odd One", 1, 0), PdfText.Mark("The Lamp", 4, 0), PdfText.Mark("The Gull", 6, 0)))
         val c = marked.contents!!
         assertEquals(listOf("The Pier", "  Boats", "The Lamp", "The Gull"), list(c.filter { it.title != "Odd One" }))
-        assertEquals(listOf("The Pier", "1.1 Boats", "The Lamp", "The Gull"), c.filter { it.title != "Odd One" }.map { marked.blocks[it.block].text })
+        assertEquals(listOf("Chapter 1 The Pier", "1.1 Boats", "Chapter 2 The Lamp", "Chapter 3 The Gull"), c.filter { it.title != "Odd One" }.map { marked.blocks[it.block].text })
         val sizes = pages.map { p -> p.split("\n").map { if (it in body) 10f else if (it == "LOOK OUT" || it == "They came.") 10f else if (it == "1.1 Boats") 12f else 18f } }
         val sized = Documents.pdf(pages, "Low Water", null, emptyList(), sizes)
         assertEquals(listOf("Chapter 1 The Pier", "Chapter 2 The Lamp", "Chapter 3 The Gull"), sized.contents!!.filter { !it.extra }.map { it.title })
