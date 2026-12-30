@@ -25,4 +25,10 @@ B=[ # second set, not touched until a fix is made
  ("se-aurelius","other maker",SE%"marcus-aurelius_meditations_george-long"),("ws-jungle","Wikisource",WS%("en","The_Jungle_Book_(1894)")),
  ("producingoss","modern tech","https://producingoss.com/en/producingoss.epub"),("pdf-thinkstats","PDF textbook","https://greenteapress.com/thinkstats2/thinkstats2.pdf"),
  ("pdf-ods","PDF textbook","https://opendatastructures.org/ods-java.pdf"),("pdf-progit","PDF tech",'gh:progit/progit2:.pdf'),
+ # added before set B was ever run, once set A showed poems, odd tags and PDFs without bookmarks were the weak spots
+ ("paradise","poem in books",G%20),("sonnets","poems",G%1041),("shelley","poems",G%4800),("wind-willows","novel",G%289),("agnes-fr","French play",G%2130),
+ ("idpf-algebra","textbook sample",ID%"linear-algebra.epub"),("idpf-israel","Hebrew sample",ID%"israelsailing.epub"),("idpf-cancer","Arabic sample",ID%"regime-anticancer-arabic.epub"),
+ ("pdf-freeculture","PDF book","https://www.free-culture.cc/freeculture.pdf"),("pdf-publicdomain","PDF book","https://thepublicdomain.org/thepublicdomain1.pdf"),
+ ("pdf-content","PDF essays","https://craphound.com/content/Cory_Doctorow_-_Content.pdf"),("pdf-fcic","PDF report","https://fcic-static.law.stanford.edu/cdn_media/fcic-reports/fcic_final_report_full.pdf"),
 ]
+A=A+[("z-"+n,"used while building",G%i) for n,i in [("alice",11),("holmes",1661),("moby",2701),("frankenstein",84),("oz",55),("twocities",98),("pride",1342),("pan",16)]]
