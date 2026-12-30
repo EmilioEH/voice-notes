@@ -21,7 +21,7 @@ object Contents {
             "(table of )?contents|also by .*|also available.*|by the same author|(other )?books (by|for|in) .*|other titles.*|more (from|by|books).*|" +
             "praise( for.*)?|about (the|this) (author|illustrator|translator|publisher|book|type).*|acknowledge?ments?|colophon|imprint|credits|" +
             "(photo |image |text )?permissions|newsletter.*|sign up.*|landing page|series page|advert.*|(end)?notes( and (further reading|references|sources|bibliography).*)?|footnotes|index|bibliography|works cited|" +
-            "references|further readings?|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled) )+by .*|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
+            "references|further readings?|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled|with illustrations) )+by .*|(the end|fin|fine|ende|fim)( (of|du|de|del|della|des|do) .*)?|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
             "(an )?excerpt.*|(a )?preview of.*|(.* )?teaser.*|dedicated to.*|.*project gutenberg.*|" +
             // The same few in other languages.
             "couverture|page de titre|table des mati[èe]res|sommaire|d[ée]dicace|remerciements|du m[êe]me auteur|" +
@@ -57,6 +57,8 @@ object Contents {
     )
 
     private val romanFirst = Regex("^[IVXLC]+([.:)]?\\s.*)?$")
+
+    private val year = Regex("^\\(?(1[4-9]|20)\\d\\d\\)?$")
 
     /** A stage direction or a label: "SCENE. The pier at night". */
     private val direction = Regex("^\\p{L}+[.:]\\s.*")
@@ -106,7 +108,8 @@ object Contents {
         // Nearly all in capitals counts too: "THE VOYAGE HOME—continued".
         if (letters < 5 && !bare.matches(t) || letters < 3 || t.count { it.isUpperCase() } < letters * 0.5 || t.split(' ').none { w -> w.count { it.isLetter() } > 1 }) return t
         if (t.any { it.isLowerCase() } && letters < 12) return t
-        val words = t.split(' ')
+        val parts = t.split(Regex("(?<=[ —])"))
+        val words = parts.map { it.trimEnd(' ') }
         return words.mapIndexed { i, w ->
             val bare = w.trim { !it.isLetterOrDigit() }
             // The first word of a sentence, or after a number: "2.3 THE RISE".
@@ -117,9 +120,9 @@ object Contents {
                 bare.any { it.isLowerCase() } && bare.takeWhile { it.isUpperCase() }.length < 2 -> w
                 i > 0 && !afterColon && bare.lowercase() in small -> w.lowercase()
                 else -> w.lowercase().let { l -> val k = l.indexOfFirst { it.isLetter() }; if (k < 0) l else l.substring(0, k) + l[k].uppercase() + l.substring(k + 1) }
-                    .replace(Regex("(?<=[:—–,/])\\p{Ll}")) { if (w.getOrNull(it.range.first)?.isUpperCase() == true) it.value.uppercase() else it.value }
+                    .replace(Regex("(?<=[:–,/])\\p{Ll}")) { if (w.getOrNull(it.range.first)?.isUpperCase() == true) it.value.uppercase() else it.value }
             }
-        }.joinToString(" ")
+        }.withIndex().joinToString("") { (i, w) -> w + parts[i].takeLastWhile { it == ' ' } }
     }
 
     /**
@@ -137,13 +140,13 @@ object Contents {
         val front = list.filter { before.matches(it.title) }.map { it.block }
         list = withText(list, book)
         val by = key(author).takeIf { it.length >= 6 }
-        val counted = list.indexOfFirst { numbered(it.title) }
+        val counted = list.indexOfFirst { numbered(it.title) && !year.matches(it.title) }
         fun around(i: Int): Boolean {
             val c = list[i]
             // Under the notes at the back: "Notes", with a line for each chapter.
             if (i > 0 && c.level > 0) (i - 1 downTo 0).firstOrNull { list[it].level < c.level }?.let { if (backs.matches(list[it].title) && list[it].block > blocks.size / 4) return true }
             // The rest of the title page: "A Tale of the Sea" before Chapter I of "Low Water: A Tale of the Sea".
-            if (i < counted && key(c.title).length >= 4 && key(c.title) in book) return true
+            if (i < counted && (key(c.title).length >= 4 && key(c.title) in book || year.matches(c.title) && !year.matches(list[i + 1].title))) return true
             return c.extra || isAround(c.title) || key(c.title) == book || i == 0 && shortened(key(c.title), book) ||
                 by != null && by in key(c.title) && c.block <= blocks.size / 10 || listsChapters(list, i, blocks)
         }
@@ -183,7 +186,7 @@ object Contents {
             val label = bare.matches(a.title)
             val under = b != null && b.block == a.block && !bare.matches(b.title) && !b.extra && !isAround(b.title) && b.level >= a.level &&
                 // Its only one: with more beside it, the first line is a part and holds them.
-                if (b.level > a.level) (c == null || c.level < b.level) && !numbered(b.title) else label && !piece.matches(b.title) && (c == null || bare.matches(c.title) || piece.matches(c.title))
+                if (b.level > a.level) (c == null || c.level < b.level) && !numbered(b.title) else label && !piece.matches(b.title) && (c == null || bare.matches(c.title) || piece.matches(c.title) || isAround(c.title))
             if (under && label) { out += a.copy(title = a.title.trimEnd('.', ':', ' ') + ": " + b!!.title); i += 2; continue }
             if (under && !numbered(b!!.title)) { out += a; i += 2; continue }
             out += a; i++
@@ -200,7 +203,11 @@ object Contents {
             val c = list[i]
             val next = list.getOrNull(i + 1) ?: return false
             if (next.block != c.block) return false
+            // Notes at the back can hold a line for each chapter.
+            if (backs.matches(c.title) && next.level > c.level) return false
             if (key(c.title) == book || c.extra || isAround(c.title)) return true
+            // "Volume I" and "Volume II" at one place: a title page that names them all.
+            if (next.level == c.level && piece.matches(c.title) && piece.matches(next.title) && c.title.substringBefore(' ').equals(next.title.substringBefore(' '), true)) return true
             // One line over all the rest is the book itself, by whatever longer or shorter name.
             if (!numbered(c.title) && list.drop(i + 1).all { it.level > c.level || it.extra || isAround(it.title) } && list.take(i).none { !it.extra && !isAround(it.title) && key(it.title) != book }) return true
             return next.level < c.level || next.level == c.level && !numbered(c.title)
