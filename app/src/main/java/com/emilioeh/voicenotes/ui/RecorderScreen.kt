@@ -376,7 +376,7 @@ private fun Words(vm: AppViewModel, s: RecorderUiState, live: LiveState, big: Bo
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when {
-                !settings.liveText -> RecHint("Live text is off. Turn it on in Models and settings to see your words as you talk.")
+                !settings.liveText -> RecHint("Live text is off. Turn it on in Settings, under Recording, to see your words as you talk.")
                 !hasModel && liveModel != null -> Panel(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("See your words as you talk", style = MaterialTheme.typography.titleMedium)

@@ -458,9 +458,9 @@ private fun GetStarted(vm: AppViewModel, rec: Recording, hasSpeech: Boolean, has
             )
             if (hasSpeech) {
                 Button(onClick = { vm.core.jobs.makeNotes(rec.id) }) { Text("Make notes") }
-                if (!hasLlm) TextButton(onClick = { vm.navigate(Screen.Models(1)) }) { Text("Download a summary model") }
+                if (!hasLlm) TextButton(onClick = { vm.navigate(Screen.SettingsPage(SettingsPart.MODELS, ModelKind.LLM)) }) { Text("Download a summary model") }
             } else {
-                Button(onClick = { vm.navigate(Screen.Models(0)) }) { Text("Download a speech model") }
+                Button(onClick = { vm.navigate(Screen.SettingsPage(SettingsPart.MODELS, ModelKind.WHISPER)) }) { Text("Download a speech model") }
             }
         }
     }
@@ -1010,11 +1010,11 @@ private fun SpeakerTools(
             OutlinedButton(onClick = { asking = true }) { Text("Find who said what") }
         } else {
             Text(
-                "Download Speaker labels in Models to see who said what.",
+                "It needs a small model to hear who said what.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            TextButton(onClick = { vm.navigate(Screen.Models(0)) }) { Text("Go to Models") }
+            TextButton(onClick = { vm.navigate(Screen.SettingsPage(SettingsPart.MODELS, ModelKind.SPEAKER)) }) { Text("Get the model") }
         }
     }
 
@@ -1318,9 +1318,8 @@ fun ModelPicker(vm: AppViewModel, kind: ModelKind) {
     val options = remember(installed, settings) { vm.core.models.installedOf(kind) }
     val selected = remember(installed, settings) { vm.core.models.selected(kind) }
     var open by remember { mutableStateOf(false) }
-    val tab = if (kind == ModelKind.WHISPER) 0 else 1
     if (options.isEmpty()) {
-        OutlinedButton(onClick = { vm.navigate(Screen.Models(tab)) }) {
+        OutlinedButton(onClick = { vm.navigate(Screen.SettingsPage(SettingsPart.MODELS, kind)) }) {
             Text(if (kind == ModelKind.WHISPER) "Download a speech model" else "Download a summary model")
         }
         return
@@ -1337,7 +1336,7 @@ fun ModelPicker(vm: AppViewModel, kind: ModelKind) {
                 options.forEach { m ->
                     DropdownMenuItem(text = { Text(m.name) }, onClick = { vm.core.models.select(m); open = false })
                 }
-                DropdownMenuItem(text = { Text("Get more models…") }, onClick = { open = false; vm.navigate(Screen.Models(tab)) })
+                DropdownMenuItem(text = { Text("Get more models…") }, onClick = { open = false; vm.navigate(Screen.SettingsPage(SettingsPart.OTHER_MODELS, kind)) })
             }
         }
     }

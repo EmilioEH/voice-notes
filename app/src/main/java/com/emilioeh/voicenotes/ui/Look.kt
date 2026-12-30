@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.emilioeh.voicenotes.R
+import com.emilioeh.voicenotes.data.Theme
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -49,11 +50,12 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /*
- * The app's two looks, picked by the phone's light or dark setting:
+ * The app's looks. They follow the phone's light or dark setting, or stay on the one picked in Settings:
  *  - Voice Confetti (light): cream canvas, ink text, electric violet for the main action,
  *    a bright color per speaker, Bricolage Grotesque headlines and Figtree text.
  *  - Night Glow (dark): near-black canvas with soft drifting orbs, white main action,
  *    pastel glow colors per speaker, Instrument Serif headlines and Inter text.
+ *  - OLED: Night Glow's colors and type on true black, without the orbs and glow.
  * Wallpaper colors are not used, so the app always looks like itself.
  */
 
@@ -94,6 +96,8 @@ data class Look(
     val onAction: Color,
     /** Night Glow draws drifting orbs behind every screen. */
     val orbs: List<Color>,
+    /** Colored light behind the player and the recorder. OLED has none: what isn't drawn stays off. */
+    val glow: Boolean = true,
 )
 
 private val ConfettiLook = Look(
@@ -115,6 +119,8 @@ private val NightGlowLook = Look(
     onAction = NightGlow.Night,
     orbs = listOf(NightGlow.Lavender, NightGlow.Mint, NightGlow.Peach, NightGlow.Sky, NightGlow.Rose),
 )
+
+private val OledLook = NightGlowLook.copy(canvas = Color.Black, orbs = emptyList(), glow = false)
 
 val LocalLook = staticCompositionLocalOf { ConfettiLook }
 
@@ -207,6 +213,18 @@ private val NightGlowColors: ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xD91E1B2B),
 )
 
+/** Night Glow's colors with the backgrounds at black, and panels just light enough to have an edge on it. */
+private val OledColors: ColorScheme = NightGlowColors.copy(
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0D0C13),
+    surfaceContainer = Color(0xFF13111B),
+    surfaceContainerHigh = Color(0xFF191724),
+    surfaceContainerHighest = Color(0xFF1B1927),
+    surfaceVariant = Color(0xFF1B1927),
+)
+
 // ---------------------------------------------------------------- type
 
 @OptIn(ExperimentalTextApi::class)
@@ -270,11 +288,12 @@ private val ExpressiveShapes = Shapes(
 )
 
 @Composable
-fun VoiceNotesTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    CompositionLocalProvider(LocalLook provides if (dark) NightGlowLook else ConfettiLook) {
+fun VoiceNotesTheme(theme: Theme = Theme.PHONE, content: @Composable () -> Unit) {
+    val dark = theme.dark(isSystemInDarkTheme())
+    val oled = theme == Theme.OLED
+    CompositionLocalProvider(LocalLook provides if (oled) OledLook else if (dark) NightGlowLook else ConfettiLook) {
         MaterialTheme(
-            colorScheme = if (dark) NightGlowColors else ConfettiColors,
+            colorScheme = if (oled) OledColors else if (dark) NightGlowColors else ConfettiColors,
             typography = if (dark) NightGlowType else ConfettiType,
             shapes = ExpressiveShapes,
             content = content,
@@ -298,7 +317,7 @@ fun barColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
  */
 @Composable
 fun GlowBackdrop(colors: List<Color>, energy: () -> Float, modifier: Modifier = Modifier.fillMaxSize()) {
-    if (colors.isEmpty()) return
+    if (colors.isEmpty() || !LocalLook.current.glow) return
     val t by rememberDrift()
     Canvas(modifier) { drawOrbs(colors, t, energy(), size) }
 }

@@ -20,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -45,6 +46,12 @@ class ListenService : Service() {
             wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VoiceNotes:listen")
                 .apply { setReferenceCounted(false); acquire(4 * 60 * 60 * 1000L) }
+            // The notification says when the sleep timer stops it, minute by minute.
+            scope.launch {
+                listener.sleep.map { sleepText(it) }.distinctUntilChanged().drop(1).collect {
+                    getSystemService(NotificationManager::class.java).notify(ID, build(listener.state.value))
+                }
+            }
             scope.launch {
                 var pausedSince = 0L
                 listener.state.map { Triple(it.playing, it.title, it.readId) }.distinctUntilChanged().collect { (playing, _, id) ->
@@ -78,13 +85,20 @@ class ListenService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_headphones)
             .setContentTitle(s.title.ifBlank { "Listening" })
-            .setContentText(if (s.playing) "Reading aloud" else "Paused")
+            .setContentText(listOfNotNull(if (s.playing) "Reading aloud" else "Paused", sleepText(VoiceNotesApp.instance.listener.sleep.value)).joinToString(", "))
             .setContentIntent(open)
             .setOngoing(s.playing)
             .setSilent(true)
             .addAction(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play, if (s.playing) "Pause" else "Play", toggle)
             .addAction(R.drawable.ic_stop, "Stop", stop)
             .build()
+    }
+
+    private fun sleepText(s: Sleep?): String? = when {
+        s == null -> null
+        s.minutes == null -> "stops at the end of the chapter"
+        s.leftMs < 60_000 -> "stops in a moment"
+        else -> "stops in ${(s.leftMs + 30_000) / 60_000} min"
     }
 
     private fun ensureChannel() {

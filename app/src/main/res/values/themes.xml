@@ -6,4 +6,12 @@
         <item name="android:windowBackground">@color/canvas</item>
         <item name="android:colorAccent">@color/accent</item>
     </style>
+
+    <!-- The OLED theme's start: black from the first frame, whatever the phone is on. -->
+    <style name="Theme.VoiceNotes.Oled" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#FFB9A2FF</item>
+    </style>
 </resources>

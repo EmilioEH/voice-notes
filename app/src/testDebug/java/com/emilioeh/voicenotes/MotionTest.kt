@@ -178,7 +178,7 @@ class MotionTest : HomeStage() {
         page("a recording") { vm.navigate(Screen.Detail(vm.core.store.recordings.value.first().id)) }
         page("a folder") { vm.openFolder(vm.core.folders.folders.value.first { it.name == "Garden" }.id) }
         page("search") { tap("search"); compose.mainClock.advanceTimeBy(300); vm.back() }
-        page("Links") { tap("tab-links") }
+        page("Insights") { tap("tab-links") }
         assertEquals("", bad.joinToString("\n"))
     }
 

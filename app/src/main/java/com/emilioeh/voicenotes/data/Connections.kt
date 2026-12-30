@@ -501,7 +501,7 @@ class Connections(private val app: VoiceNotesApp) {
                 phase("Looking claims up online", 0f)
                 facts.lookUp(toLookUp, shouldStop) { k, n -> step("Looking claims up online", k, n) }
             }
-            phase("Finding links", null)
+            phase("Finding insights", null)
             val centred = Links.centred(tagged.flatMap { it.tags.all }.distinct().mapNotNull { t -> vectors[t]?.let { t to it } }.toMap())
             val matched = Links.match(tagged, { centred[it] }, { subjectOf(it) })
             // Pairs the person kept or dismissed aren't read again.
@@ -518,7 +518,7 @@ class Connections(private val app: VoiceNotesApp) {
                 val k = pairKey(l)
                 judged[k]?.let { fresh[k] = it; return@forEachIndexed }
                 if (shouldStop()) throw Stopped()
-                step("Checking links", i, candidates.size)
+                step("Checking insights", i, candidates.size)
                 val reply = judge.ask(Links.JUDGE_SYSTEM, Links.judgePrompt(l.a, l.b, examples), 40, 0.2f) ?: throw Stopped()
                 // An answer that can't be read isn't kept, so the pair is asked again next time.
                 val verdict = Links.parseJudge(reply)
@@ -782,7 +782,7 @@ class Connections(private val app: VoiceNotesApp) {
             if (f.pairs == 0) {
                 append(", and none were close enough to pair up.")
             } else {
-                append(", ").append(count(f.pairs, "possible link")).append(". ")
+                append(", ").append(count(f.pairs, "possible insight")).append(". ")
                 append("The checker read ").append(if (f.checked == f.pairs) "them" else "the closest ${f.checked}")
                 append(": ").append(f.passed).append(" passed")
                 append(if (f.maybe == 1) ", 1 close call." else ", ${f.maybe} close calls.")

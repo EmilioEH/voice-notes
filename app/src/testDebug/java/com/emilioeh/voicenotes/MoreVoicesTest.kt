@@ -8,6 +8,7 @@ import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.VoiceShelf
 import com.emilioeh.voicenotes.listen.Voices
 import com.emilioeh.voicenotes.ui.Screen
+import com.emilioeh.voicenotes.ui.SettingsPart
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.runBlocking
@@ -60,7 +61,7 @@ class MoreVoicesTest : HomeStage() {
     private fun whole(name: String) = captureScreenRoboImage("$PICTURES/$name.png")
 
     private fun openList() {
-        vm.navigate(Screen.Models(2))
+        vm.navigate(Screen.SettingsPage(SettingsPart.LISTENING))
         until("who reads") { has("pick-voice") }
         tag("pick-voice").performClick()
         until("the list") { has("voices-add") }

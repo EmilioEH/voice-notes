@@ -5,6 +5,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+/** How the app looks: like the phone (light by day, dark by night if that's how it's set), or always one of the three. */
+enum class Theme(val key: String, val label: String) {
+    PHONE("phone", "Match my phone"), LIGHT("light", "Light"), DARK("dark", "Dark"), OLED("oled", "OLED");
+
+    /** Dark or light, given what the phone is on now. */
+    fun dark(phone: Boolean): Boolean = when (this) { PHONE -> phone; LIGHT -> false; DARK, OLED -> true }
+
+    companion object { fun of(key: String?): Theme = entries.firstOrNull { it.key == key } ?: PHONE }
+}
+
 /** User settings, stored in SharedPreferences and exposed as a StateFlow for the UI. */
 class Settings(context: Context) {
 
@@ -31,6 +41,9 @@ class Settings(context: Context) {
         val liveText: Boolean = true,
         /** The user was asked where to save everything, and picked a folder or said not now. */
         val folderAsked: Boolean = false,
+        val theme: Theme = Theme.PHONE,
+        /** The sleep timer that starts by itself with listening: minutes, [SLEEP_CHAPTER], or 0 for none. */
+        val sleepTimer: Int = 0,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -58,6 +71,8 @@ class Settings(context: Context) {
         autoProcess = prefs.getBoolean("auto_process", true),
         liveText = prefs.getBoolean("live_text", true),
         folderAsked = prefs.getBoolean("folder_asked", false),
+        theme = Theme.of(prefs.getString("theme", null)),
+        sleepTimer = prefs.getInt("sleep_timer", 0),
     )
 
     /** Reads the settings again after they were brought back from a saved copy. */
@@ -81,7 +96,14 @@ class Settings(context: Context) {
             .putBoolean("auto_process", v.autoProcess)
             .putBoolean("live_text", v.liveText)
             .putBoolean("folder_asked", v.folderAsked)
+            .putString("theme", v.theme.key)
+            .putInt("sleep_timer", v.sleepTimer)
             .apply()
         _values.value = v
+    }
+
+    companion object {
+        /** For [Values.sleepTimer]: stop at the end of the chapter. */
+        const val SLEEP_CHAPTER = -1
     }
 }

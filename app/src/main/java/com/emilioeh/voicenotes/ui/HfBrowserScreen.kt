@@ -146,7 +146,7 @@ fun HfBrowserScreen(vm: AppViewModel, kind: ModelKind, host: @Composable () -> U
                                 Button(onClick = {
                                     val m = vm.core.models.addCustom(kind, openRepo!!, f.path, f.size)
                                     val err = vm.core.models.download(m)
-                                    vm.message(err ?: "Downloading ${m.name}. It's on the Models screen.")
+                                    vm.message(err ?: "Downloading ${m.name}. It's under Models, in Settings.")
                                 }) { Text("Get") }
                             }
                         }

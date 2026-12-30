@@ -280,6 +280,7 @@ class Listener(
         if (s.needsVoice) return
         if (s.finished) seek(0)
         restJob?.cancel(); restJob = null
+        sleepOnPlay(starting = !s.playing)
         val now = System.currentTimeMillis()
         if (!s.playing && (asked == null || now - openedAt > 1_500)) asked = Asked("play", now)
         if (phonon == null) loadVoice()
@@ -345,6 +346,8 @@ class Listener(
         cursor = sentence.coerceIn(0, pairs.size - 1)
         _state.update { it.copy(sentence = cursor, word = 0, finished = false) }
         if (_state.value.playing) asked = Asked("skip", System.currentTimeMillis())
+        // Moving about during the fade: that's where to come back to.
+        if (fadeFrom >= 0) fadeFrom = cursor
         player?.seek(cursor)
         // Work for the old place stops, so the new one starts right away.
         if (!made.containsKey(cursor) && making >= 0 && making != cursor) phonon?.stop()
@@ -416,6 +419,108 @@ class Listener(
         made.clear()
         cacheRoot.listFiles()?.forEach { it.deleteRecursively() }
         if (player != null) player?.seek(cursor)
+    }
+
+    // ---------------- the sleep timer ----------------
+
+    private val _sleep = MutableStateFlow<Sleep?>(null)
+    /** The sleep timer that's running, or null. */
+    val sleep: StateFlow<Sleep?> = _sleep.asStateFlow()
+    private var sleepJob: Job? = null
+    /** Turned off by hand, so the usual timer doesn't start by itself again in this sitting. */
+    private var sleepDeclined = false
+    /** How loud the piece plays, 0 to 1: under 1 only while the timer fades it out. */
+    @Volatile private var volume = 1f
+    /** The sentence the fade began at, where listening goes on the next time, or -1. */
+    @Volatile private var fadeFrom = -1
+    /** The sentence not to go into (the next chapter's first), or -1. */
+    @Volatile private var stopAt = -1
+    /** Words before each sentence, for how long the chapter still takes. */
+    private var wordsBefore: Pair<List<String>, IntArray>? = null
+
+    /** Stops in [minutes] of listening, with a slow fade. */
+    fun sleepIn(minutes: Int) = startSleep(Sleep(minutes, minutes * SleepRules.MINUTE_MS))
+
+    /** Stops when the chapter is over (or the piece, when it has none). */
+    fun sleepAtChapterEnd() = startSleep(Sleep(null, chapterLeftMs(_state.value)))
+
+    fun sleepLonger() {
+        _sleep.update { s -> s?.minutes?.let { Sleep(it + SleepRules.MORE_MINUTES, s.leftMs + SleepRules.MORE_MINUTES * SleepRules.MINUTE_MS) } ?: s }
+    }
+
+    fun sleepOff() { clearSleep(); sleepDeclined = true }
+
+    private fun clearSleep() {
+        _sleep.value = null
+        sleepJob?.cancel(); sleepJob = null
+        fadeFrom = -1; stopAt = -1
+        volume = 1f
+    }
+
+    internal fun startSleep(s: Sleep) {
+        clearSleep()
+        if (s.minutes == null) stopAt = SleepRules.chapterEnd(_state.value.headings, _state.value.sentence)
+        _sleep.value = s
+        note("sleep timer: ${s.minutes?.let { "$it min" } ?: "end of chapter, sentence $stopAt"}")
+        sleepJob = restScope.launch { countSleep() }
+    }
+
+    private fun sleepOnPlay(starting: Boolean) {
+        val s = _sleep.value
+        if (s == null) {
+            val usual = settings.current.sleepTimer
+            if (!starting || sleepDeclined || usual == 0) return
+            if (usual == Settings.SLEEP_CHAPTER) sleepAtChapterEnd() else sleepIn(usual)
+        } else if (s.minutes != null && s.leftMs < SleepRules.FADE_MS) {
+            // Play pressed in the middle of the fade.
+            volume = 1f
+            fadeFrom = -1
+            _sleep.value = s.copy(leftMs = SleepRules.MORE_MINUTES * SleepRules.MINUTE_MS)
+        }
+    }
+
+    /** How long the chapter being read still takes. */
+    private fun chapterLeftMs(s: ListenState): Long {
+        val cum = wordsBefore?.takeIf { it.first === s.sentences }?.second ?: IntArray(s.sentences.size + 1).also { c ->
+            for (i in s.sentences.indices) c[i + 1] = c[i] + ListenState.splitWords(s.sentences[i]).size
+            wordsBefore = s.sentences to c
+        }
+        val end = SleepRules.chapterEnd(s.headings, s.sentence).coerceAtMost(s.sentences.size)
+        if (s.sentence >= s.sentences.size) return 0
+        return ((cum[end] - cum[s.sentence] - s.word).coerceAtLeast(0) * s.secPerWord * 1000).toLong()
+    }
+
+    /** Counts listening time down, on its own so it goes on with the screen off. */
+    private suspend fun kotlinx.coroutines.CoroutineScope.countSleep() {
+        var last = android.os.SystemClock.elapsedRealtime()
+        while (isActive) {
+            val s = _sleep.value ?: return
+            delay(if (s.leftMs < SleepRules.FADE_MS + 1_000) 100 else 500)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val passed = now - last
+            last = now
+            val st = _state.value
+            if (!st.playing) continue
+            val left = if (s.minutes != null) (s.leftMs - passed).coerceAtLeast(0) else chapterLeftMs(st)
+            // Changed or turned off meanwhile: count from the new one.
+            if (!_sleep.compareAndSet(s, s.copy(leftMs = left))) continue
+            volume = SleepRules.volume(s.minutes, left)
+            if (s.minutes == null) continue // the player stops it, right at the chapter's end
+            if (left >= SleepRules.FADE_MS) fadeFrom = -1 else if (fadeFrom < 0) fadeFrom = st.sentence
+            if (left == 0L) { endSleep(fadeFrom); return }
+        }
+    }
+
+    /** Time's up: stops, and waits at sentence [at]. */
+    private fun endSleep(at: Int) {
+        val quiet = volume
+        clearSleep()
+        // Stays quiet until the player has stopped (see where the player takes in the loudness).
+        volume = quiet
+        pause()
+        seek(at)
+        volume = 1f
+        note("sleep timer: stopped, goes on from sentence $at")
     }
 
     private var tryJob: Job? = null
@@ -567,6 +672,8 @@ class Listener(
     fun close() {
         opening = null
         asked = null
+        clearSleep()
+        sleepDeclined = false
         restJob?.cancel(); restJob = null
         player?.stop()
         player = null
@@ -925,6 +1032,7 @@ class Listener(
             made.keys.filter { it < sentence - 1 }.forEach { k -> made.remove(k)?.file?.delete() }
         }
         if (ended) {
+            clearSleep()
             player?.paused = true
             restLater()
             before.readId?.let { reads.setPosition(it, 0, pairs.size) }
@@ -972,9 +1080,10 @@ class Listener(
             if (::thread.isInitialized) thread.interrupt()
         }
 
-        private fun newTrack(rate: Int): AudioTrack = speechTrack(rate).also { it.speed(_state.value.speed); trackSpeed = _state.value.speed }
+        private fun newTrack(rate: Int): AudioTrack = speechTrack(rate).also { it.speed(_state.value.speed); trackSpeed = _state.value.speed; trackVolume = 1f }
 
         private var trackSpeed = 1f
+        private var trackVolume = 1f
 
         private fun run() {
             var track: AudioTrack? = null
@@ -997,6 +1106,8 @@ class Listener(
                         track = null
                         written = 0; segs.clear(); wSentence = s; wOffset = 0; buf = null
                         heardOffset = 0; flowing = false; dryAt = 0L
+                        // "End of chapter" means the one gone to.
+                        if (stopAt >= 0) stopAt = SleepRules.chapterEnd(_state.value.headings, s)
                         onHeard(s, 0, waiting = false, ended = false)
                     }
                     val t = track ?: newTrack(sampleRate).also { track = it }
@@ -1007,12 +1118,16 @@ class Listener(
                         Thread.sleep(30)
                         continue
                     }
+                    volume.let { if (it != trackVolume) { t.setVolume(it); trackVolume = it } }
                     if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
 
                     // What's being heard now.
                     val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
                     val seg = segs.lastOrNull { it.frame <= head }
                     val starving = head >= written
+                    // The sleep timer waits for this chapter's last word, then stops before the next one.
+                    val stop = stopAt.takeIf { it in 1 until pairs.size } ?: Int.MAX_VALUE
+                    if (written > 0 && (wSentence >= stop && starving || seg != null && seg.sentence >= stop)) { endSleep(stop); continue }
                     val m = made[wSentence]
                     if (starving) flowing = false
                     // Nothing to hear until more of the sentence is made.
@@ -1033,7 +1148,7 @@ class Listener(
                         }
                     } else if (held) onHeard(wSentence, 0, waiting = true, ended = false)
 
-                    if (wSentence >= pairs.size) { Thread.sleep(30); continue }
+                    if (wSentence >= minOf(pairs.size, stop)) { Thread.sleep(30); continue }
                     if (m == null || !flowing && !enough(m, wOffset)) { Thread.sleep(15); continue }
                     flowing = true
                     if (dryAt > 0L) {

@@ -105,7 +105,7 @@ private fun Came(a: StorageMirror.Arrived, s: StorageMirror.State, actions: AppA
         if (a.nothing) Text("There was nothing from Vox Motif in it, so you start fresh. What you make is saved there from now on.", style = MaterialTheme.typography.bodyLarge)
     }
     if (a.old > 0) Text(
-        "To-dos you had ticked show as open again. Links are found again from your notes, and you can add listening pieces and name voices again.",
+        "To-dos you had ticked show as open again. Insights are found again from your notes, and you can add listening pieces and name voices again.",
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     s.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
@@ -121,7 +121,7 @@ fun arrivedLines(a: StorageMirror.Arrived): List<String> {
         a.pieces.takeIf { it > 0 }?.let { n(it, "listening piece", "listening pieces") + " brought back" },
         a.old.takeIf { it > 0 }?.let { n(it, "recording", "recordings") + " from the older Vox Motif" },
         a.filled.takeIf { it > 0 }?.let { n(it, "recording", "recordings") + " got words and notes" },
-        a.waiting.takeIf { it > 0 }?.let { n(it, "recording is", "recordings are") + " still being saved there. Look again in a few minutes, in Storage." },
+        a.waiting.takeIf { it > 0 }?.let { n(it, "recording is", "recordings are") + " still being saved there. Look again in a few minutes: Settings, Your folder." },
         a.failed.takeIf { it > 0 }?.let { n(it, "item", "items") + " couldn’t be read. Nothing in the folder was changed, so you can try again." },
     )
 }

@@ -117,6 +117,18 @@ class VoiceNotesApp : Application() {
             override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
             override fun onActivityDestroyed(a: android.app.Activity) {}
         })
+        // The theme picked in Settings, for what Android draws itself: the first frame, dialogs, the keyboard.
+        if (android.os.Build.VERSION.SDK_INT >= 31) appScope.launchCatching {
+            settings.values.map { it.theme }.distinctUntilChanged().collect { t ->
+                getSystemService(android.app.UiModeManager::class.java).setApplicationNightMode(
+                    when (t) {
+                        com.emilioeh.voicenotes.data.Theme.PHONE -> android.app.UiModeManager.MODE_NIGHT_AUTO // no choice of its own: the phone's
+                        com.emilioeh.voicenotes.data.Theme.LIGHT -> android.app.UiModeManager.MODE_NIGHT_NO
+                        else -> android.app.UiModeManager.MODE_NIGHT_YES
+                    },
+                )
+            }
+        }
         createChannels()
         noteWhatRuns()
         watchForQuickActions()

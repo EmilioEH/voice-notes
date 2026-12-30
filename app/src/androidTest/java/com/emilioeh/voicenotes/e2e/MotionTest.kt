@@ -56,7 +56,7 @@ class MotionTest {
 
         // Quick taps all over the bar, the cards and Back, without waiting for anything to finish.
         val r = Random(3)
-        val bar = listOf("Today", "Library", "Links").map { t -> device.wait(Until.findObject(By.text(t)), 10_000).visibleBounds }
+        val bar = listOf("Today", "Library", "Insights").map { t -> device.wait(Until.findObject(By.text(t)), 10_000).visibleBounds }
         val w = device.displayWidth
         val h = device.displayHeight
         // Don't let the test tool wait for the screen to go quiet before each tap.

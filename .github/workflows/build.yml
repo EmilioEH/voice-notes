@@ -86,7 +86,7 @@ jobs:
           SIGNATURE: ${{ inputs.signature }}
         run: |
           version=$(cat in/version)
-          name="VoxMotif2-$version.apk"
+          name="VoxMotif-$version.apk"
           python3 .github/signing/apksig.py attach in/app.apk .github/signing/cert.der "$SIGNATURE" "$name"
           signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           "$signer" verify --verbose --print-certs "$name"
@@ -100,7 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$BRANCH" = main ] || { echo "::error::A regular release comes from main"; exit 1; }
-          gh release create "v$VERSION" "$NAME" --target "$COMMIT" --title "Vox Motif 2 $VERSION" \
+          gh release create "v$VERSION" "$NAME" --target "$COMMIT" --title "Vox Motif $VERSION" \
             --notes "Install the APK on your phone. Built from ${COMMIT::7}." --latest
       # A test build can be installed for testing, but it never becomes the latest release.
       - name: Publish the test build
@@ -108,8 +108,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION-${BRANCH//\//-}" "$NAME" --target "$COMMIT" --title "Vox Motif 2 $VERSION (test build: $BRANCH)" \
-            --notes "Test build from the $BRANCH branch, not a regular release. It installs beside the first Vox Motif. Built from ${COMMIT::7}." --prerelease
+          gh release create "v$VERSION-${BRANCH//\//-}" "$NAME" --target "$COMMIT" --title "Vox Motif $VERSION (test build: $BRANCH)" \
+            --notes "Test build from the $BRANCH branch, not a regular release. It installs over the earlier 0.2 builds. Built from ${COMMIT::7}." --prerelease
 
   check-build:
     if: ${{ inputs.check && !inputs.run }}

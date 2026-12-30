@@ -152,7 +152,7 @@ fun TodayScreen(vm: AppViewModel, actions: AppActions) {
     val left: LazyListScope.() -> Unit = {
         if (work != null) item(key = "work") { WorkStrip(work) }
         if (folderTrouble != null) item(key = "folder") { FolderStrip(folderTrouble, actions.pickStorageFolder) }
-        if (!hasWhisper || !hasLlm) item(key = "setup") { SetupTile(!hasWhisper, !hasLlm) { vm.navigate(Screen.Models(it)) } }
+        if (!hasWhisper || !hasLlm) item(key = "setup") { SetupTile(!hasWhisper, !hasLlm) { vm.navigate(Screen.SettingsPage(SettingsPart.MODELS, it)) } }
         if (!nothingYet) {
             if (n != null) {
                 item(key = "hero") { LinkTile(n.first, closeCall = n.second, tall = frame.two) { spots.tap("hero"); vm.openLink(n.first.link) } }
@@ -220,7 +220,7 @@ private fun workNow(vm: AppViewModel): Work? {
         job is Job.Generate -> about("Writing notes for ", title)
         job is Job.NameFolders -> AnnotatedString("Looking for folder ideas")
         job is Job.Recap -> AnnotatedString("Writing a recap")
-        job is Job.Connections -> AnnotatedString("Looking for links")
+        job is Job.Connections -> AnnotatedString("Looking for insights")
         else -> return null
     }
     val open: (() -> Unit)? = when {
@@ -281,7 +281,7 @@ private fun LinkTile(s: Connections.Shown, closeCall: Boolean, tall: Boolean, on
             verticalArrangement = if (tall) Arrangement.Bottom else Arrangement.SpaceBetween,
         ) {
             Column {
-                Text(if (closeCall) "Close call" else "New link", style = MaterialTheme.typography.labelLarge, color = ink.onHero)
+                Text(if (closeCall) "Close call" else "New insight", style = MaterialTheme.typography.labelLarge, color = ink.onHero)
                 Text(linkHeadline(s), style = homeTitle(24, 29), color = ink.onHero, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -471,13 +471,13 @@ private fun Arrow(icon: ImageVector, label: String, tag: String, to: LocalDate?,
 
 /** What still has to be downloaded once: the speech model, the summary model or both. */
 @Composable
-private fun SetupTile(needsSpeech: Boolean, needsNotes: Boolean, open: (Int) -> Unit) {
+private fun SetupTile(needsSpeech: Boolean, needsNotes: Boolean, open: (ModelKind) -> Unit) {
     val ink = homeInk
     Column(Modifier.fillMaxWidth().clip(TileShape).background(ink.hero).padding(18.dp).testTag("setup")) {
         Text(if (needsSpeech && needsNotes) "Two downloads and you’re set" else "One download and you’re set", style = homeTitle(22, 28), color = ink.onHero)
         Text("Your recordings stay on your phone. You only do this once, on Wi-Fi.", style = MaterialTheme.typography.bodyLarge, color = ink.onHero, modifier = Modifier.padding(top = 4.dp))
-        if (needsSpeech) Download("Turn speech into words", "The speech model", "get-speech") { open(0) }
-        if (needsNotes) Download("Write notes and to-dos", "The summary model", "get-notes") { open(1) }
+        if (needsSpeech) Download("Turn speech into words", "The speech model", "get-speech") { open(ModelKind.WHISPER) }
+        if (needsNotes) Download("Write notes and to-dos", "The summary model", "get-notes") { open(ModelKind.LLM) }
     }
 }
 

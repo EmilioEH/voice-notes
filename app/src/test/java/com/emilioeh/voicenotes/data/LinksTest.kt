@@ -192,11 +192,11 @@ class LinksTest {
             Connections.funnelText(Connections.Funnel(28, 0, 0, 0, 0)),
         )
         assertEquals(
-            "Last look: 28 ideas, 9 possible links. The checker read them: 0 passed, 2 close calls.",
+            "Last look: 28 ideas, 9 possible insights. The checker read them: 0 passed, 2 close calls.",
             Connections.funnelText(Connections.Funnel(28, 9, 9, 0, 2)),
         )
         assertEquals(
-            "Last look: 60 ideas, 70 possible links. The checker read the closest 40: 3 passed, 1 close call. 2 answers couldn't be read and will be asked again.",
+            "Last look: 60 ideas, 70 possible insights. The checker read the closest 40: 3 passed, 1 close call. 2 answers couldn't be read and will be asked again.",
             Connections.funnelText(Connections.Funnel(60, 70, 40, 3, 1, 2)),
         )
     }

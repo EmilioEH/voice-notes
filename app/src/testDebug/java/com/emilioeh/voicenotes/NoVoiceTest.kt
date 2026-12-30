@@ -6,8 +6,10 @@ import androidx.compose.ui.test.onNodeWithText
 import com.emilioeh.voicenotes.listen.Block
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.models.DownloadProgress
+import com.emilioeh.voicenotes.models.ModelCatalog
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.ui.Screen
+import com.emilioeh.voicenotes.ui.SettingsPart
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -92,8 +94,8 @@ class NoVoiceTest : HomeStage() {
     private fun settings(name: String, text: Float = 1f) {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)
         run({ book(it) }) {
-            vm.navigate(Screen.Models(2))
-            until("the reading voice") { runCatching { compose.onNodeWithText("Reading voice").fetchSemanticsNode() }.isSuccess }
+            vm.navigate(Screen.SettingsPage(SettingsPart.LISTENING))
+            until("who reads") { has("pick-voice") }
             compose.onNodeWithText("Download").fetchSemanticsNode()
             shot(name)
         }
@@ -108,10 +110,13 @@ class NoVoiceTest : HomeStage() {
         val shown = setOf(ModelKind.WHISPER, ModelKind.LLM, ModelKind.VOICE, ModelKind.LIVE, ModelKind.SPEAKER, ModelKind.SEARCH)
         assertEquals(ModelKind.entries.toSet(), shown)
         run({ book(it) }) {
-            vm.navigate(Screen.Models(3))
-            app.models.models.value.filter { it.kind == ModelKind.SEARCH || it.kind == ModelKind.LIVE || it.kind == ModelKind.SPEAKER }.forEach { m ->
-                until(m.name) { runCatching { compose.onNodeWithText(m.name).fetchSemanticsNode() }.isSuccess }
+            val seen = mutableSetOf<String>()
+            listOf(SettingsPart.MODELS, SettingsPart.OTHER_MODELS).forEach { page ->
+                vm.navigate(Screen.SettingsPage(page))
+                until(page.title) { app.models.models.value.count { has("model-" + it.id) } > 5 }
+                app.models.models.value.filter { has("model-" + it.id) }.forEach { seen += it.id }
             }
+            assertEquals(emptyList<String>(), app.models.models.value.filter { it.id !in seen && it.id != ModelCatalog.OLD_VOICE_ID }.map { it.name })
         }
     }
 }

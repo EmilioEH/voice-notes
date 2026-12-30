@@ -3,23 +3,33 @@ package com.emilioeh.voicenotes
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.hardware.usb.UsbManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.lifecycleScope
+import com.emilioeh.voicenotes.data.Theme
 import com.emilioeh.voicenotes.ui.AppActions
 import com.emilioeh.voicenotes.ui.AppRoot
 import com.emilioeh.voicenotes.ui.AppViewModel
 import com.emilioeh.voicenotes.ui.Opening
 import com.emilioeh.voicenotes.ui.Screen
 import com.emilioeh.voicenotes.work.RecordingService
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -66,7 +76,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        dress(vm.core.settings.current.theme)
 
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -83,6 +93,8 @@ class MainActivity : ComponentActivity() {
                 intent?.getBooleanExtra(EXTRA_OPEN_RECORDER, false) != true && !RecordingService.state.value.active,
         )
 
+        lifecycleScope.launch { vm.core.settings.values.map { it.theme }.distinctUntilChanged().drop(1).collect { dress(it) } }
+
         setContent {
             AppRoot(
                 vm = vm,
@@ -98,6 +110,20 @@ class MainActivity : ComponentActivity() {
                 ),
             )
         }
+    }
+
+    /** Puts the phone's own bars, the window behind the app and the next start's first frame in line with [theme]. */
+    private fun dress(theme: Theme) {
+        val dark = theme.dark((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
+        val black = theme == Theme.OLED
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark },
+            navigationBarStyle = SystemBarStyle.auto(NAV_LIGHT, NAV_DARK) { dark },
+        )
+        // Android lays a gray veil behind its three buttons, which true black doesn't need.
+        if (black) window.isNavigationBarContrastEnforced = false
+        window.setBackgroundDrawable(ColorDrawable(if (black) Color.BLACK else getColor(R.color.canvas)))
+        if (Build.VERSION.SDK_INT >= 31) runCatching { splashScreen.setSplashScreenTheme(if (black) R.style.Theme_VoiceNotes_Oled else R.style.Theme_VoiceNotes) }
     }
 
     override fun onResume() {
@@ -186,6 +212,10 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        /** What enableEdgeToEdge puts behind the three navigation buttons itself. */
+        private val NAV_LIGHT = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+        private val NAV_DARK = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
         /** What the import picker offers: recordings, and PDF or EPUB files to listen to. */
         val IMPORT_TYPES = arrayOf("audio/*", "video/*", "application/pdf", "application/epub+zip")
 

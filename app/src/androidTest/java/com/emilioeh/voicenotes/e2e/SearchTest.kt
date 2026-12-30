@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -151,7 +152,12 @@ class SearchTest {
         scenario = ActivityScenario.launch(E2e.openIntent())
         compose.waitUntil(30_000) { seen("More options", byDescription = true) }
         compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitUntil(10_000) { tagged("menu-settings") }
+        compose.onNodeWithTag("menu-settings").performClick()
+        compose.waitUntil(10_000) { tagged("settings-advanced") }
+        compose.onNodeWithTag("settings-advanced").performClick()
         compose.waitUntil(10_000) { tagged("menuSearchTest") }
+        compose.onNodeWithTag("menuSearchTest").performScrollTo()
         compose.onNodeWithTag("menuSearchTest").performClick()
         compose.waitUntil(10_000) { tagged("searchBox") }
         shot("search-01-screen")

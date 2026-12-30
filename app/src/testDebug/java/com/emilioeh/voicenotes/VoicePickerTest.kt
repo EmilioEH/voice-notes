@@ -7,6 +7,7 @@ import com.emilioeh.voicenotes.listen.Block
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.Voices
 import com.emilioeh.voicenotes.ui.Screen
+import com.emilioeh.voicenotes.ui.SettingsPart
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertEquals
@@ -87,7 +88,7 @@ class VoicePickerTest : HomeStage() {
 
     @Test @Config(qualifiers = "$FOLDED-night") fun fromSettings() {
         run({ ready(it, true) }) {
-            vm.navigate(Screen.Models(2))
+            vm.navigate(Screen.SettingsPage(SettingsPart.LISTENING))
             until("who reads") { has("pick-voice") }
             quiet()
             shot("voices-settings")

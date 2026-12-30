@@ -172,7 +172,7 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
     }
     HomePage(
         "links-list",
-        top = { PageTop("Links") { HomeTools(vm, actions) } },
+        top = { PageTop("Insights") { HomeTools(vm, actions) } },
         state = list,
         left = {
             item(key = "intro") {
@@ -207,8 +207,8 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
             if (ready && shown.isEmpty() && status.madeAt > 0 && !busy) {
                 item(key = "none") {
                     Text(
-                        if (shownMaybe.isNotEmpty()) "No strong links yet. The close calls below are the nearest it found."
-                        else "No links yet. A link shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
+                        if (shownMaybe.isNotEmpty()) "No strong insights yet. The close calls below are the nearest it found."
+                        else "No insights yet. One shows up when ideas from two different subjects share something specific, and the checker agrees it's worth your time.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 4.dp).testTag("links-none"),
@@ -230,7 +230,7 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
                     Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp).testTag("links-maybe"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Maybe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "Close calls: the checker gave these 3 out of 5, one short of showing as a link.",
+                            "Close calls: the checker gave these 3 out of 5, one short of showing as an insight.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -403,10 +403,10 @@ private fun GetModels(needed: List<ModelInfo>, installed: Set<String>, downloads
     val total = missing.sumOf { it.sizeBytes }
     Panel(Modifier.fillMaxWidth().animateContentSize().testTag("links-models")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Get connections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
+            Text("Get insights", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
             Text(
                 "Four models do this on your phone: Gemma 4 E2B reads for the key ideas and labels them, " +
-                    "EmbeddingGemma compares them, Qwen3 4B checks each link and throws out weak ones, and " +
+                    "EmbeddingGemma compares them, Qwen3 4B checks each insight and throws out weak ones, and " +
                     "Gemma 4 E4B writes how the two sides connect. Nothing leaves your phone.",
                 style = MaterialTheme.typography.bodyLarge,
             )
@@ -463,7 +463,7 @@ private fun LinksState(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 busy -> {
-                    Text(phase ?: "Looking for connections", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
+                    Text(phase ?: "Looking for insights", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = accent)
                     if (fraction != null) LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                     else LinearProgressIndicator(Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -514,7 +514,7 @@ private fun LinksState(
                     }
                     status.error?.let { Text("The last look stopped: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     Button(onClick = onFind, enabled = !waiting, modifier = Modifier.testTag("links-find")) {
-                        Text(if (waiting) "Waiting for other work" else "Find links now")
+                        Text(if (waiting) "Waiting for other work" else "Find insights now")
                     }
                 }
             }

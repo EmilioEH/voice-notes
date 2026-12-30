@@ -59,20 +59,20 @@ fun LinksQuestion(vm: AppViewModel, read: Read, modifier: Modifier = Modifier, n
     Panel(modifier.fillMaxWidth().testTag("links-question"), color = back) {
         Column(Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconRes(R.drawable.ic_link, null, Modifier.size(20.dp))
+                IconRes(R.drawable.ic_insight, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (named) "Look for links in \u201c${read.title}\u201d?" else "Look for links in this one?",
+                    if (named) "Look for insights in \u201c${read.title}\u201d?" else "Look for insights in this one?",
                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
                 )
             }
             Text(
-                "It\u2019s long, so linking its ideas and checking its facts is slow work while your phone charges. Search covers all of it either way.",
+                "It\u2019s long, so finding insights and checking its facts is slow work while your phone charges. Search covers all of it either way.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = { vm.answerLinks(read.id, false) }, modifier = Modifier.testTag("links-no")) { Text("Just search") }
-                FilledTonalButton(onClick = { vm.answerLinks(read.id, true) }, modifier = Modifier.testTag("links-yes")) { Text("Look for links") }
+                FilledTonalButton(onClick = { vm.answerLinks(read.id, true) }, modifier = Modifier.testTag("links-yes")) { Text("Look for insights") }
             }
         }
     }
@@ -90,7 +90,7 @@ fun LinksMenuItem(vm: AppViewModel, id: String, onDone: () -> Unit) {
     }
     val now = on ?: return
     DropdownMenuItem(
-        text = { Text("Links and fact checks") },
+        text = { Text("Insights and fact checks") },
         trailingIcon = { if (now) Icon(Icons.Default.Check, null) },
         onClick = { onDone(); vm.answerLinks(id, !now) },
         modifier = Modifier.testTag("menu-links").semantics { role = Role.Checkbox; toggleableState = ToggleableState(now) },

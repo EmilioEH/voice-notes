@@ -213,6 +213,75 @@ class ListenTest {
         snap("20-d-home-mixed")
     }
 
+    /**
+     * The sleep timer: set in the player, it goes on with the screen off, fades, stops, and waits where the fade
+     * began. "End of chapter" stops at the next one.
+     */
+    @Test fun t30_sleepTimer() {
+        clearReads()
+        E2e.installModel(phonon())
+        app.models.rescan()
+        val line = listOf(
+            "The tide came in twice that day.", "Nobody on the pier looked at the clock.", "By evening the boats were level with the wall.",
+            "A gull walked the length of the rail.", "The lamp by the steps came on early.",
+        )
+        val read = Read(
+            id = "rsleep", url = "", title = "The tide table", site = "", createdAt = System.currentTimeMillis(),
+            blocks = listOf(Block("Morning", heading = true)) + List(8) { Block(line.joinToString(" ")) } + Block("Evening", heading = true) + List(4) { Block(line.joinToString(" ")) },
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        openFromLibrary(read.title)
+        waitTag("sleep")
+        waitHeardPast(0 to 0, 240_000, "the first words")
+        compose.onNodeWithTag("sleep").performClick()
+        waitTag("sleep-15")
+        snap("30-a-choices")
+        compose.onNodeWithTag("sleep-15").performClick()
+        waitFor(10_000, "the timer") { app.listener.sleep.value?.minutes == 15 }
+        snap("30-b-running")
+        compose.onNodeWithTag("sleep").performClick()
+        waitTag("sleep-longer")
+        compose.onNodeWithTag("sleep-longer").performClick()
+        assertTrue("5 more minutes", app.listener.sleep.value!!.let { it.minutes == 20 && it.leftMs > 19 * 60_000L })
+        snap("30-c-more")
+        compose.onNodeWithTag("sleep-off").performClick()
+        waitFor(5_000, "the timer off") { app.listener.sleep.value == null }
+
+        // 40 seconds left, with the screen off.
+        app.listener.startSleep(com.emilioeh.voicenotes.listen.Sleep(1, 40_000))
+        E2e.device.sleep()
+        var fadeAt = -1
+        val until = System.currentTimeMillis() + 180_000
+        while (app.listener.state.value.playing && System.currentTimeMillis() < until) {
+            val left = app.listener.sleep.value?.leftMs ?: 0
+            if (fadeAt < 0 && left in 1 until 30_000) fadeAt = app.listener.state.value.sentence
+            Thread.sleep(50)
+        }
+        Thread.sleep(1_000)
+        val s = app.listener.state.value
+        log("fade began at sentence $fadeAt, stopped at ${s.sentence} word ${s.word}, screen on ${E2e.device.isScreenOn}")
+        E2e.device.wakeUp()
+        shell("wm dismiss-keyguard")
+        assertTrue("Still playing after the timer", !s.playing && app.listener.sleep.value == null)
+        assertTrue("The fade began at $fadeAt, it waits at ${s.sentence}", kotlin.math.abs(s.sentence - fadeAt) <= 1)
+        assertTrue("Its place isn't kept", app.reads.get(read.id)!!.position == s.sentence)
+
+        // The end of the chapter.
+        val evening = s.headings.lastIndexOf(true)
+        app.listener.seek(evening - 3)
+        app.listener.play()
+        app.listener.sleepAtChapterEnd()
+        waitFor(180_000, "the chapter to end") { !app.listener.state.value.playing }
+        Thread.sleep(500)
+        assertTrue("Stopped at ${app.listener.state.value.sentence} instead of $evening", app.listener.state.value.sentence == evening)
+        assertTrue("The timer is still on", app.listener.sleep.value == null)
+        // And play reads the next one, as loud as ever.
+        app.listener.play()
+        waitHeardPast(evening to 0, 120_000, "the next chapter")
+        snap("30-d-next-chapter")
+    }
+
     /** The list of voices in the player: hear one, pick one, keep a favorite; the piece goes on in the new voice. */
     @Test fun t21_pickAVoice() {
         clearReads()
@@ -670,11 +739,11 @@ class ListenTest {
         E2e.device.pressBack(); compose.waitForIdle()
         waitTag("tab-library")
         compose.onNodeWithTag("overflow").performClick()
-        waitText("Models and settings")
-        compose.onNodeWithText("Models and settings").performClick()
-        waitText("Listening")
-        compose.onNodeWithText("Listening").performClick()
-        waitText("Reading voice")
+        waitTag("menu-settings")
+        compose.onNodeWithTag("menu-settings").performClick()
+        waitTag("settings-listening")
+        compose.onNodeWithTag("settings-listening").performClick()
+        waitTag("pick-voice")
         snap("28-b-settings")
         compose.onNodeWithText("Download").performClick()
         Thread.sleep(1_500)
@@ -686,7 +755,7 @@ class ListenTest {
         snap("28-d-downloaded")
         // The same piece, still the one that's open in the player.
         assertTrue("The open piece didn't notice the voice", app.listener.state.value.let { it.readId == read.id && !it.needsVoice })
-        E2e.device.pressBack(); compose.waitForIdle()
+        repeat(2) { E2e.device.pressBack(); compose.waitForIdle() }
         openFromLibrary(read.title)
         waitTag("play")
         if (!app.listener.state.value.playing) compose.onNodeWithTag("play").performClick()

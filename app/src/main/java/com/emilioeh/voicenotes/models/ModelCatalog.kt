@@ -189,7 +189,7 @@ object ModelCatalog {
         // The knowledge index: turns passages and questions into meaning vectors, so search finds
         // what was meant, not only the same words. Downloaded inside the app when search first needs it.
         ModelInfo(
-            SEARCH_ID, ModelKind.SEARCH, "Arctic Embed M (search)",
+            SEARCH_ID, ModelKind.SEARCH, "Arctic Embed M",
             "Snowflake's English search model. Lets search find passages by meaning across your recordings, notes and reading.",
             "Snowflake/snowflake-arctic-embed-m-v1.5", "onnx/model_int8.onnx",
             110_145_162L + 231_508L,
@@ -199,7 +199,7 @@ object ModelCatalog {
 
         // Connections: compares the ideas behind key points. Runs through llama.cpp.
         ModelInfo(
-            LINKS_EMBED_ID, ModelKind.SEARCH, "EmbeddingGemma 2 (connections)",
+            LINKS_EMBED_ID, ModelKind.SEARCH, "EmbeddingGemma 2",
             "Google's meaning model. Finds key points in different subjects that share an idea.",
             "ggml-org/embeddinggemma-2-GGUF", "embeddinggemma-2-Q8_0.gguf",
             309_855_456L,

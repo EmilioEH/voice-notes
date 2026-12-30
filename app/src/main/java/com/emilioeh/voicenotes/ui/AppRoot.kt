@@ -42,7 +42,8 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
 
     BackHandler(enabled = stack.size > 1) { vm.back() }
 
-    VoiceNotesTheme {
+    val settings by vm.core.settings.values.collectAsStateWithLifecycle()
+    VoiceNotesTheme(settings.theme) {
         val host = @Composable { SnackbarHost(snackbar) }
         val look = LocalLook.current
         // One canvas for every screen: cream for Voice Confetti, night with drifting orbs for Night Glow.
@@ -60,7 +61,6 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
         val still = animationsOff()
         val job by vm.core.jobs.current.collectAsStateWithLifecycle()
         val recorder by com.emilioeh.voicenotes.work.RecordingService.state.collectAsStateWithLifecycle()
-        val settings by vm.core.settings.values.collectAsStateWithLifecycle()
         val top = stack.last()
         // Each page keeps its place (how far it was scrolled, the day it was on) while something is
         // open on top of it, and forgets it once it's closed.
@@ -119,10 +119,10 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
 @Composable
 private fun CoverPage(vm: AppViewModel, screen: Screen, host: @Composable () -> Unit, actions: AppActions) {
     when (screen) {
-        Screen.Storage -> StorageScreen(vm, host, actions)
         Screen.Recorder -> RecorderScreen(vm, host)
         is Screen.Detail -> DetailScreen(vm, screen.id, host, screen.jump)
-        is Screen.Models -> ModelsScreen(vm, screen.tab, host)
+        Screen.Settings -> SettingsScreen(vm, host)
+        is Screen.SettingsPage -> SettingsPageScreen(vm, screen.page, screen.at, host, actions)
         is Screen.HfBrowser -> HfBrowserScreen(vm, screen.kind, host)
         Screen.Runs -> RunsScreen(vm, host)
         is Screen.Reading -> ReadingScreen(vm, screen.id, host, screen.jump)

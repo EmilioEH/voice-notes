@@ -37,11 +37,13 @@ sealed class Screen {
     data object Recorder : Screen()
     /** A note; [jump] opens it at a passage a search found. */
     data class Detail(val id: String, val jump: Jump? = null) : Screen()
-    data class Models(val tab: Int = 0) : Screen()
+    /** Settings: one list, each row opening its page. */
+    data object Settings : Screen()
+    /** One page of Settings. [at] opens the models at the first one of that kind. */
+    data class SettingsPage(val page: SettingsPart, val at: ModelKind? = null) : Screen()
     data class HfBrowser(val kind: ModelKind) : Screen()
     data object Runs : Screen()
     data class FolderView(val id: String) : Screen()
-    data object Storage : Screen()
     /** A web page saved to listen to, as a clean reading page. */
     data class Reading(val id: String, val jump: Jump? = null) : Screen()
     /** Focus mode: listening to a saved page with big controls. */
@@ -131,7 +133,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The answer to whether links and fact checks look into a long piece, from the question or its menu. */
     fun answerLinks(id: String, yes: Boolean) {
         viewModelScope.launch(Dispatchers.IO) { core.connections.answer(id, yes) }
-        message(if (yes) "It looks for links and checks facts while your phone charges." else "No links or fact checks for this one. Search still finds it.")
+        message(if (yes) "It looks for insights and checks facts while your phone charges." else "No insights or fact checks for this one. Search still finds it.")
     }
 
     // ---- folder suggestions ----
@@ -456,8 +458,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Notifier.cancelNotra(getApplication())
         if (core.settings.current.notraUri == null) {
             if (pluggedIn) {
-                _snack.tryEmit("A USB drive was plugged in. To bring in BOYA Notra recordings, set it up in Storage and Notra.")
-                navigate(Screen.Storage)
+                _snack.tryEmit("A USB drive was plugged in. To bring in BOYA Notra recordings, set it up under Recording, in Settings.")
+                navigate(Screen.SettingsPage(SettingsPart.NOTRA))
             }
             return
         }

@@ -240,7 +240,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val energy by animateFloatAsState(if (s.playing && !s.waiting) s.level else 0f, spring(dampingRatio = 0.6f, stiffness = 200f), label = "energy")
 
     val accent = look.speakers.first()
-    val focusCanvas = lerp(look.canvas, accent, if (look.dark) 0.16f else 0.12f)
+    // True black stays black in focus too.
+    val focusCanvas = if (!look.glow) look.canvas else lerp(look.canvas, accent, if (look.dark) 0.16f else 0.12f)
 
     Box(Modifier.fillMaxSize().background(lerp(look.canvas, focusCanvas, f))) {
         // Colored light drifts behind the voice; in focus it fills the screen and swells with the voice.
@@ -321,7 +322,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             exit = fadeOut(tween(250)) + shrinkHorizontally(tween(450, easing = FastOutSlowInEasing)),
                         ) {
                             Surface(
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = pageColor(),
                                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                                 modifier = Modifier.width(half).fillMaxHeight(),
                             ) { ReadingPane(listener, s, onWord) }
@@ -344,7 +345,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         question()
                         if (!get) Header(s, f, if (focus) null else onWord, compact = pausedNav && !asking, modifier = Modifier.weight(1f).readableWidth())
                         if (s.needsVoice) GetVoice(listener, s, Modifier.readableWidth().padding(horizontal = 16.dp).padding(bottom = if (get) 12.dp else 0.dp))
-                        val panel = MaterialTheme.colorScheme.surfaceContainer
+                        val panel = pageColor()
                         Surface(
                             color = panel.copy(alpha = panel.alpha * (1f - f)),
                             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -381,6 +382,10 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
 }
 
 private const val PREF_FOCUS = "focus_mode"
+
+/** What the text to read sits on: a panel, or plain black on OLED. */
+@Composable
+private fun pageColor(): Color = if (LocalLook.current.glow) MaterialTheme.colorScheme.surfaceContainer else LocalLook.current.canvas
 
 /** A burst of color from the target button: a filled circle and rings that run out and fade. */
 @Composable
@@ -657,7 +662,7 @@ private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> 
             }
         },
     ) {
-        val fade = MaterialTheme.colorScheme.surfaceContainer
+        val fade = pageColor()
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Room above and below so the first and last sentences can sit in the middle too.
             val room = maxHeight / 2
@@ -916,16 +921,17 @@ private fun Controls(
             }
         }
 
-        // Record a note, the voice, mark this moment. Focus mode hides the voice.
+        // Record a note, the voice, the sleep timer, mark this moment. Focus mode hides the voice.
         Row(
             Modifier.fillMaxWidth().padding(top = lerpDp(10.dp, 20.dp, f), bottom = lerpDp(12.dp, 28.dp, f)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             Labeled("Note", !focus) { SmallRound(R.drawable.ic_mic, "Record note", lerpDp(52.dp, 80.dp, f), ready, "record-note") { vm.recordNote() } }
-            AnimatedVisibility(!focus, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+            AnimatedVisibility(!focus, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                 VoiceChip(listener, s)
             }
+            SleepButton(listener, chapters.isNotEmpty(), ready, focus, lerpDp(52.dp, 80.dp, f))
             Labeled("Mark", !focus) { SmallRound(R.drawable.ic_bookmark, "Mark moment", lerpDp(52.dp, 80.dp, f), ready, "mark") { vm.markMoment() } }
         }
     }

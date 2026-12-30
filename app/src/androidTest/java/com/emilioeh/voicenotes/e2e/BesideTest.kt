@@ -20,6 +20,7 @@ import com.emilioeh.voicenotes.listen.Block
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.ui.AppViewModel
 import com.emilioeh.voicenotes.ui.Screen
+import com.emilioeh.voicenotes.ui.SettingsPart
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -60,7 +61,7 @@ class BesideTest {
         app.store.save(bare.copy(durationMs = 5_000))
         app.store.setTick(b.id, NoteItems.key(E2e.TODO_1), true)
         ActivityScenario.launch<MainActivity>(E2e.openIntent(null)).use { s ->
-            s.onActivity { ViewModelProvider(it)[AppViewModel::class.java].navigate(Screen.Storage) }
+            s.onActivity { ViewModelProvider(it)[AppViewModel::class.java].navigate(Screen.SettingsPage(SettingsPart.FOLDER)) }
             compose.waitUntil(30_000) { text("Choose a folder") }
             compose.onNodeWithText("Choose a folder").performScrollTo().performClick()
             FolderPicker.pick(FOLDER)

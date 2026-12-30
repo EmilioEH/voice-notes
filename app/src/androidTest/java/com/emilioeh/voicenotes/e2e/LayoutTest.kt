@@ -206,36 +206,33 @@ class LayoutTest {
             shot("11-$n-b2-copy-share")
             backToHome()
         }
-        // Models and settings, from the home menu: each tab, top and bottom.
+        // Settings, from the home menu: the list, then each page, top and bottom.
         compose.onNodeWithContentDescription("More options").performClick()
-        waitText("Models and settings")
+        waitText("Settings")
         shot("11-$n-f-home-menu")
-        compose.onNodeWithText("Models and settings").performClick()
-        waitText("Speech")
-        for ((i, tab) in listOf("Speech", "Summaries", "Listening", "Settings").withIndex()) {
-            compose.onNodeWithText(tab).performClick()
-            Thread.sleep(800); compose.waitForIdle()
-            shot("11-$n-d$i-models-$tab-top")
+        compose.onNodeWithTag("menu-settings").performClick()
+        waitText("Your folder")
+        Thread.sleep(800); compose.waitForIdle()
+        shot("11-$n-d-settings")
+        for ((i, page) in listOf("look", "recording", "listening", "folder", "models", "advanced").withIndex()) {
+            compose.onNodeWithTag("settings-$page").performScrollTo().performClick()
+            Thread.sleep(1_000); compose.waitForIdle()
+            shot("11-$n-d$i-$page-top")
             repeat(3) { scrollDown() }
-            shot("11-$n-d$i-models-$tab-bottom")
-        }
-        // Storage and BOYA Notra: its one way in is the Settings tab, which is open now.
-        runCatching {
-            compose.onNodeWithText("Storage folder and BOYA Notra").performScrollTo().performClick()
-            Thread.sleep(1_000); compose.waitForIdle()
-            shot("11-$n-g-storage")
-            scrollDown(); shot("11-$n-g-storage-bottom")
+            shot("11-$n-d$i-$page-bottom")
             E2e.device.pressBack()
-            waitText("Speech")
+            waitText("Your folder")
         }
-        // Transcript runs: its one way in is the Speech tab.
-        runCatching {
-            compose.onNodeWithText("Speech").performClick()
+        // The pages behind them: the Notra under Recording, transcript runs under Advanced.
+        for ((page, row) in listOf("recording" to "settings-notra", "models" to "settings-other-models", "advanced" to "settings-runs")) runCatching {
+            compose.onNodeWithTag("settings-$page").performScrollTo().performClick()
             Thread.sleep(800); compose.waitForIdle()
-            compose.onNodeWithText("Compare models: transcript runs").performScrollTo().performClick()
+            compose.onNodeWithTag(row).performScrollTo().performClick()
             Thread.sleep(1_000); compose.waitForIdle()
-            shot("11-$n-e-runs")
+            shot("11-$n-e-$row")
+            E2e.device.pressBack(); compose.waitForIdle()
             E2e.device.pressBack()
+            waitText("Your folder")
         }
     }
 
@@ -289,20 +286,17 @@ class LayoutTest {
         E2e.device.pressBack()
         Thread.sleep(600); compose.waitForIdle()
 
-        // Home: Models and settings moved from the top bar into the menu, and Storage left the menu.
-        if (compose.onAllNodesWithContentDescription("Models and settings").fetchSemanticsNodes().isNotEmpty())
-            problems += "${v.name}: Models and settings icon still in the top bar"
+        // Settings is in the menu, and its list opens a page for each part.
         compose.onNodeWithContentDescription("More options").performClick()
-        waitText("Models and settings")
-        if (seen("Storage and BOYA Notra")) problems += "${v.name}: Storage still in the home menu"
-        compose.onNodeWithText("Models and settings").performClick()
-        waitText("Speech")
-        if (seen("Make notes automatically") || seen("Who said what")) problems += "${v.name}: settings still on the Speech tab"
-        if (seen("Transcript runs")) problems += "${v.name}: a second Transcript runs button"
-        compose.onNodeWithText("Settings").performClick()
-        runCatching { waitText("Make notes automatically", 5_000) }
-            .onFailure { problems += "${v.name}: Make notes automatically isn't under Settings" }
-        if (seen("Transcript runs")) problems += "${v.name}: Transcript runs is still under Settings"
+        waitText("Settings")
+        if (seen("Search everything")) problems += "${v.name}: the search test is still in the home menu"
+        compose.onNodeWithTag("menu-settings").performClick()
+        waitText("Your folder")
+        compose.onNodeWithTag("settings-recording").performClick()
+        runCatching { waitText("Make notes by themselves", 5_000) }
+            .onFailure { problems += "${v.name}: Make notes by themselves isn't under Recording" }
+        E2e.device.pressBack()
+        waitText("Your folder")
         E2e.device.pressBack()
         waitToday()
 

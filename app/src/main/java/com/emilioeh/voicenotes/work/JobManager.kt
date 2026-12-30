@@ -920,7 +920,7 @@ class JobManager(private val context: Context) {
         val checker = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_JUDGE_ID) ?: return
         val writerModel = app.models.byId(com.emilioeh.voicenotes.models.ModelCatalog.LINKS_WRITER_ID) ?: return
         val settings = app.settings.current
-        update(JobProgress(job, "Looking for connections"))
+        update(JobProgress(job, "Looking for insights"))
         whisper.release()
         sherpa.release()
         var loaded = false

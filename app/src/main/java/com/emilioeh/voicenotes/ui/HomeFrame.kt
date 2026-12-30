@@ -87,7 +87,7 @@ import kotlin.math.floor
 enum class Tab(val label: String, val icon: Int, val tag: String) {
     TODAY("Today", R.drawable.ic_today, "tab-today"),
     LIBRARY("Library", R.drawable.ic_library, "tab-library"),
-    LINKS("Links", R.drawable.ic_link, "tab-links"),
+    LINKS("Insights", R.drawable.ic_insight, "tab-links"),
 }
 
 /** True for the pages that show the bar or rail; the recorder, a note and the settings take the whole screen. */
@@ -383,13 +383,7 @@ fun RowScope.HomeTools(vm: AppViewModel, actions: AppActions, folderId: String? 
                 if (vm.core.settings.current.notraUri != null) {
                     DropdownMenuItem(text = { Text("Bring in Notra recordings") }, onClick = { open = false; vm.importFromNotra(pluggedIn = false) })
                 }
-                DropdownMenuItem(
-                    text = { Text("Search everything (test)") },
-                    onClick = { open = false; vm.navigate(Screen.SearchTest) },
-                    modifier = Modifier.testTag("menuSearchTest"),
-                )
-                // Storage and BOYA Notra live in Settings, so there's one way in to each.
-                DropdownMenuItem(text = { Text("Models and settings") }, onClick = { open = false; vm.navigate(Screen.Models()) })
+                DropdownMenuItem(text = { Text("Settings") }, onClick = { open = false; vm.navigate(Screen.Settings) }, modifier = Modifier.testTag("menu-settings"))
             }
         }
     }

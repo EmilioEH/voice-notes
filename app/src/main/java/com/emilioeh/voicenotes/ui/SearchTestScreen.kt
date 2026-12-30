@@ -99,7 +99,7 @@ fun SearchTestScreen(vm: AppViewModel, host: @Composable () -> Unit) {
         topBar = {
             TopAppBar(
                 colors = barColors(),
-                title = { Text("Search everything (test)") },
+                title = { Text("Search test") },
                 navigationIcon = { BackButton { vm.back() } },
             )
         },

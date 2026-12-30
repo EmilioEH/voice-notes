@@ -319,7 +319,7 @@ class ScreenshotTest {
                 compose.onNodeWithText("Both about: small steps beat big plans").assertExists()
                 compose.onAllNodesWithTag("link-why").onFirst().assertExists()
                 compose.onAllNodesWithTag("link-keep").onFirst().assertExists()
-                compose.onNodeWithText("Last look: 12 ideas, 6 possible links. The checker read them: 1 passed, 1 close call.").assertExists()
+                compose.onNodeWithText("Last look: 12 ideas, 6 possible insights. The checker read them: 1 passed, 1 close call.").assertExists()
                 compose.onNodeWithTag("links-find").assertExists()
             } else {
                 compose.onNodeWithTag("links-get").assertExists()

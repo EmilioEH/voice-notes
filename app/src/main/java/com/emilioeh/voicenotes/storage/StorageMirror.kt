@@ -494,7 +494,7 @@ class StorageMirror(private val app: VoiceNotesApp) {
 
         private const val README = "Vox Motif saves everything here by itself.\n\n" +
             "The folders with dates in their names are your recordings, with their transcripts and notes. Open, play or copy them as you like.\n\n" +
-            "\"$DATA\" is what the app needs to bring everything back: ticked to-dos, links, folders, voices, listening pieces and settings. Please leave it as it is.\n\n" +
+            "\"$DATA\" is what the app needs to bring everything back: ticked to-dos, insights, folders, voices, listening pieces and settings. Please leave it as it is.\n\n" +
             "On a new phone or after a fresh install, open Vox Motif and pick the same folder again.\n"
 
         fun fileName(t: OutputType) = when (t) {
