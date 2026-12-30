@@ -293,8 +293,8 @@ class LayoutTest {
         compose.onNodeWithTag("menu-settings").performClick()
         waitText("Your folder")
         compose.onNodeWithTag("settings-recording").performClick()
-        runCatching { waitText("Make notes by themselves", 5_000) }
-            .onFailure { problems += "${v.name}: Make notes by themselves isn't under Recording" }
+        runCatching { waitText("Make notes automatically", 5_000) }
+            .onFailure { problems += "${v.name}: Make notes automatically isn't under Recording" }
         E2e.device.pressBack()
         waitText("Your folder")
         E2e.device.pressBack()

@@ -89,7 +89,7 @@ private fun nowOf(vm: AppViewModel, p: SettingsPart): String? {
     val s by vm.core.settings.values.collectAsStateWithLifecycle()
     return when (p) {
         SettingsPart.LOOK -> s.theme.label
-        SettingsPart.RECORDING -> (if (s.liveText) "Live text on" else "Live text off") + (if (s.autoProcess) ", notes made by themselves" else ", notes when you ask")
+        SettingsPart.RECORDING -> (if (s.liveText) "Live text on" else "Live text off") + (if (s.autoProcess) ", notes made automatically" else ", notes when you ask")
         SettingsPart.LISTENING -> {
             val l by vm.core.listener.state.collectAsStateWithLifecycle()
             val added by vm.core.shelf.added.collectAsStateWithLifecycle()
@@ -212,7 +212,7 @@ private fun RecordingPage(vm: AppViewModel) {
         if (s.liveText) NeedsModel(vm, ModelKind.LIVE)
     }
     SettingsGroup("When you stop") {
-        SwitchRow("Make notes by themselves", "The transcript, a summary, to-dos and a title, without asking.", s.autoProcess, "auto-notes-switch") { c -> set.update { copy(autoProcess = c) } }
+        SwitchRow("Make notes automatically", "The transcript, a summary, to-dos and a title, without asking.", s.autoProcess, "auto-notes-switch") { c -> set.update { copy(autoProcess = c) } }
         RowLine()
         SwitchRow("Say who said what", "Labels each person in the transcript. You can name them on each recording.", s.speakerLabels, "speakers-switch") { c -> set.update { copy(speakerLabels = c) } }
         if (s.speakerLabels) NeedsModel(vm, ModelKind.SPEAKER)

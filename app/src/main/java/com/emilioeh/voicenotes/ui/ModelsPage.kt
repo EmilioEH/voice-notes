@@ -135,7 +135,7 @@ internal fun ModelsPage(vm: AppViewModel, at: ModelKind?) {
     val taken = remember(s.installed) { (s.used + s.others).filter { it.id in s.installed }.sumOf { it.sizeBytes } }
     val free = remember(s.installed, s.downloads.keys) { mm.freeBytes() }
     Text(
-        "These run on your phone. " + (if (taken > 0) "Together they take ${formatBytes(taken)}, and " else "") + "${formatBytes(free)} is free.",
+        "These run on your phone." + (if (taken > 0) " Together they take ${formatBytes(taken)}." else "") + (if (free > 0) " You have ${formatBytes(free)} free." else ""),
         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 6.dp).testTag("models-room"),
     )

@@ -86,15 +86,15 @@ class SettingsPagesTest : HomeStage() {
 
     /** The other pages in true black: a pick in the app wins over what the phone is on. */
     @Test @Config(qualifiers = "$FOLDED-notnight") fun oledHome() = run({ ready(it, Theme.OLED) }) {
-        waitTag("recap-card")
+        waitTag("todos")
         shot("oled-today")
         vm.navigate(Screen.Detail(vm.core.store.recordings.value.first().id))
-        until("the note") { !has("recap-card") }
+        until("the note") { !has("todos") }
         shot("oled-note")
     }
 
     @Test @Config(qualifiers = "$FOLDED-night") fun lightWhileThePhoneIsDark() = run({ ready(it, Theme.LIGHT) }) {
-        waitTag("recap-card")
+        waitTag("todos")
         shot("light-on-dark-phone-today")
     }
 

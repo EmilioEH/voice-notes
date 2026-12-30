@@ -2,11 +2,12 @@ package com.emilioeh.voicenotes.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -131,14 +133,16 @@ internal fun SwitchRow(title: String, text: String?, on: Boolean, tag: String, o
     }
 }
 
-/** A choice between a few short answers, as chips that slide sideways when they don't fit. */
+/** A choice between a few short answers, as chips on as many lines as they need. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun <T> ChipsRow(title: String, text: String?, choices: List<Pair<T, String>>, picked: T, tag: String, onPick: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp).testTag(tag)) {
         RowWords(title, text, Modifier.padding(horizontal = 16.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val look = LocalLook.current
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             choices.forEach { (v, label) ->
-                FilterChip(selected = v == picked, onClick = { onPick(v) }, label = { Text(label) }, modifier = Modifier.testTag("$tag-$v"))
+                FilterChip(selected = v == picked, onClick = { onPick(v) }, label = { Text(label) }, modifier = Modifier.testTag("$tag-$v"), colors = FilterChipDefaults.filterChipColors(selectedContainerColor = look.action, selectedLabelColor = look.onAction))
             }
         }
     }

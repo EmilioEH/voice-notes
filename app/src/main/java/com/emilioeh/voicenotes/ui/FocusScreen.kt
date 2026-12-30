@@ -924,7 +924,7 @@ private fun Controls(
         // Record a note, the voice, the sleep timer, mark this moment. Focus mode hides the voice.
         Row(
             Modifier.fillMaxWidth().padding(top = lerpDp(10.dp, 20.dp, f), bottom = lerpDp(12.dp, 28.dp, f)),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = if (focus) Alignment.Top else Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
             Labeled("Note", !focus) { SmallRound(R.drawable.ic_mic, "Record note", lerpDp(52.dp, 80.dp, f), ready, "record-note") { vm.recordNote() } }

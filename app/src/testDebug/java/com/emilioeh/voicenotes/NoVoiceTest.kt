@@ -113,7 +113,7 @@ class NoVoiceTest : HomeStage() {
             val seen = mutableSetOf<String>()
             listOf(SettingsPart.MODELS, SettingsPart.OTHER_MODELS).forEach { page ->
                 vm.navigate(Screen.SettingsPage(page))
-                until(page.title) { app.models.models.value.count { has("model-" + it.id) } > 5 }
+                until(page.title) { has("settings-other-models") == (page == SettingsPart.MODELS) && app.models.models.value.count { has("model-" + it.id) } > 5 }
                 app.models.models.value.filter { has("model-" + it.id) }.forEach { seen += it.id }
             }
             assertEquals(emptyList<String>(), app.models.models.value.filter { it.id !in seen && it.id != ModelCatalog.OLD_VOICE_ID }.map { it.name })
