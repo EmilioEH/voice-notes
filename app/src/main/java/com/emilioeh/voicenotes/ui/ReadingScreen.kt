@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -162,9 +163,9 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 title = {
                     // Tapping it goes from the chapter's time to the whole book's, to none.
                     Column(
-                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = page != null, onClickLabel = "Change the time left") {
+                        Modifier.offset(x = (-6).dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = page != null, onClickLabel = "Change the time left") {
                             vm.core.settings.update { copy(timeLeft = timeLeft.next(page?.starts?.any { it } == true)) }
-                        }.testTag("reading-title"),
+                        }.padding(horizontal = 6.dp).testTag("reading-title"),
                     ) {
                         val title = MaterialTheme.typography.titleLarge
                         Text(read.title, style = if (left == null) title else title.copy(fontSize = 20.sp, lineHeight = 24.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -335,7 +336,8 @@ private fun BookText(
 
     val body = type.body()
     val title = type.heading()
-    val headPad = with(LocalDensity.current) { 12.dp.toPx() }
+    val density = LocalDensity.current
+    val headPad = with(density) { 12.dp.toPx() }
     fun isHeading(b: Int) = read.blocks[b].heading || firsts[b + 1] > firsts[b] && p.headings.getOrElse(firsts[b]) { false }
 
     // A new size or font: the line of the place stays where it is on the screen, and the text grows or shrinks
@@ -346,6 +348,7 @@ private fun BookText(
     val placeNow by rememberUpdatedState(start)
     SideEffect {
         if (set[0] == type) return@SideEffect
+        val lineBefore = with(density) { set[0].line.sp.toPx() }
         set[0] = type
         val b = blockOf(placeNow)
         val old = layouts[b]
@@ -355,7 +358,8 @@ private fun BookText(
         fun lineTop(l: TextLayoutResult) = if (at < l.layoutInput.text.length) l.getLineTop(l.getLineForOffset(at)) else 0f
         val pad = if (isHeading(b)) headPad else 0f
         val y = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == b + 1 }?.let { it.offset + pad + lineTop(old) }
-            ?.takeIf { it >= 0 && it < list.layoutInfo.viewportEndOffset } ?: 0f
+            // Its line may be half under the bar and still be the place (see top()).
+            ?.takeIf { it > -lineBefore && it < list.layoutInfo.viewportEndOffset } ?: 0f
         val new = measurer.measure(read.blocks[b].text, if (isHeading(b)) title else body, constraints = Constraints(maxWidth = old.layoutInput.constraints.maxWidth))
         settling[0] = true
         list.requestScrollToItem(b + 1, (pad + lineTop(new) - y).roundToInt())

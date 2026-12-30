@@ -300,6 +300,58 @@ class ListenTest {
      * A book comes in open at the first chapter of its own contents list, as text and without a sound. Listen
      * goes on from where it was read, Read comes back to where it was heard, and adding it again keeps all that.
      */
+    /** On a real screen: size, fonts, time left and the way back, in the text and in the player. */
+    @Test fun t32_readingComforts() {
+        clearReads()
+        app.settings.update { copy(readSize = com.emilioeh.voicenotes.data.Settings.READ_SIZE, readFont = com.emilioeh.voicenotes.data.ReadFont.USUAL, timeLeft = com.emilioeh.voicenotes.data.TimeLeft.CHAPTER) }
+        val line = "The tide came in twice that day. Not today, said Miss Plum. By evening the boats were level with the wall. A gull walked the length of the rail."
+        fun chapter(n: String) = listOf(Block(n, heading = true)) + List(14) { Block(line) }
+        val read = Read(
+            id = "rcomfort", url = "", title = "The Two Clocks", site = "", createdAt = System.currentTimeMillis(), view = Read.TEXT,
+            blocks = chapter("The harbor") + chapter("Slow time") + chapter("The lamps"),
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitTag("tab-library")
+        scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+        waitTag("reading-left")
+        val d = E2e.device
+        fun swipe() { d.swipe(d.displayWidth / 2, (d.displayHeight * 0.7).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 40); Thread.sleep(900); compose.waitForIdle() }
+        fun place() = app.reads.get(read.id)!!.position
+        swipe()
+        waitFor(5_000, "the place to follow") { place() > 0 }
+        val here = place()
+        snap("32-a-text")
+        compose.onNodeWithTag("type").performClick()
+        waitTag("type-choices")
+        for (t in listOf("type-size-29", "type-font-literata", "type-size-15", "type-font-easy", "type-size-22")) {
+            compose.onNodeWithTag(t).performClick()
+            Thread.sleep(500); compose.waitForIdle()
+            snap("32-b-$t")
+            assertTrue("The place moved after $t: ${place()}, it was $here", place() == here)
+        }
+        d.pressBack()
+        waitFor(5_000, "the choices to close") { compose.onAllNodesWithTag("type-choices", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("contents-list")
+        compose.onNode(hasText("The lamps") and hasAnyAncestor(hasTestTag("contents-list")), useUnmergedTree = true).performClick()
+        waitTag("came-from")
+        Thread.sleep(600)
+        snap("32-c-jumped")
+        assertTrue(place() > here)
+        compose.onNodeWithTag("came-from-back").performClick()
+        waitFor(5_000, "the way back") { place() == here }
+        Thread.sleep(600)
+        snap("32-d-back")
+        compose.onNodeWithTag("listen").performClick()
+        waitTag("read-text", 60_000)
+        Thread.sleep(1_500)
+        snap("32-e-player")
+        assertTrue("the player starts at ${app.listener.state.value.sentence}, not $here", app.listener.state.value.sentence in here..here + 1)
+        app.listener.pause()
+        app.settings.update { copy(readSize = com.emilioeh.voicenotes.data.Settings.READ_SIZE, readFont = com.emilioeh.voicenotes.data.ReadFont.USUAL) }
+    }
+
     @Test fun t31_readFirst_onePlace() {
         clearReads()
         E2e.installModel(phonon())

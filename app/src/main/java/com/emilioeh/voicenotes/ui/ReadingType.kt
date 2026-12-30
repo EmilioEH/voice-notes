@@ -10,7 +10,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -117,7 +119,7 @@ internal fun TypePill(modifier: Modifier = Modifier, onClick: () -> Unit) {
         Text(
             buildAnnotatedString { withStyle(SpanStyle(fontSize = 19.sp)) { append("A") }; withStyle(SpanStyle(fontSize = 14.sp)) { append("a") } },
             style = look, maxLines = 1, softWrap = false,
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
         )
     }
 }
@@ -173,16 +175,17 @@ private fun Choices(type: ReadingType, set: (ReadingType) -> Unit, modifier: Mod
             }
             SizeButton("Bigger", 24, at < sizes.size - 1, "type-bigger") { set(type.copy(size = sizes[at + 1])) }
         }
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Each font is as tall as it wants; the cards and their names still line up.
+        Row(Modifier.height(IntrinsicSize.Max).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ReadFont.entries.forEach { f ->
                 val on = f == type.font
                 val shape = RoundedCornerShape(20.dp)
                 Column(
-                    Modifier.weight(1f).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    Modifier.weight(1f).fillMaxHeight().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .border(if (on) 3.dp else 0.dp, if (on) look.action else Color.Transparent, shape)
                         .selectable(on, role = Role.RadioButton) { set(type.copy(font = f)) }
                         .padding(horizontal = 4.dp, vertical = 12.dp).testTag("type-font-${f.key}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween,
                 ) {
                     val body = MaterialTheme.typography.bodyLarge
                     Text("Ag", style = body.copy(fontSize = 30.sp, lineHeight = 36.sp, fontFamily = f.family() ?: body.fontFamily))

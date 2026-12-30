@@ -139,7 +139,7 @@ class ReadingComfortsTest : HomeStage() {
     @Test @Config(qualifiers = "$FOLDED-notnight") fun pickedAndLast() = run({ ready(it, Theme.PHONE) }) {
         vm.openRead("book")
         until("the text") { has("reading") && has("reading-left") }
-        settle(4_000)
+        swipe(); swipe()
         compose.onRoot().performTouchInput { down(Offset(width * 0.4f, height * 0.6f)); up() }
         settle()
         val here = place()
@@ -205,7 +205,7 @@ class ReadingComfortsTest : HomeStage() {
         shot("$name-back")
         // Reading on over there lets it go.
         jumpTo("Slow time")
-        swipe(0.85f, 0.15f); swipe(0.85f, 0.15f)
+        swipe(0.75f, 0.1f); swipe(0.75f, 0.1f)
         assertFalse("still offered after reading on", has("came-from"))
         // And so does the cross.
         jumpTo("What the lamps said")
