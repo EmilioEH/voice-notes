@@ -5,6 +5,8 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode
 import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.tom_roush.pdfbox.text.TextPosition
+import kotlin.math.roundToInt
 
 /** Pulls the text out of a PDF, page by page, on the phone. */
 object PdfText {
@@ -13,7 +15,7 @@ object PdfText {
     /** A bookmark in the file: its title, the page it goes to (from 1) and how deep it sits. */
     data class Mark(val title: String, val page: Int, val level: Int)
 
-    class Pdf(val pages: List<String>, val title: String?, val marks: List<Mark>)
+    class Pdf(val pages: List<String>, val title: String?, val marks: List<Mark>, val sizes: List<List<Float>> = emptyList())
 
     /** Each page's text, the title saved in the file, if any, and its bookmarks. */
     fun read(context: Context, bytes: ByteArray): Pdf {
@@ -25,14 +27,38 @@ object PdfText {
             throw IllegalStateException(if (locked) "That PDF is locked with a password." else "That PDF couldn't be opened.")
         }
         doc.use { d ->
-            val stripper = PDFTextStripper()
+            val stripper = Sized()
             val count = minOf(d.numberOfPages, MAX_PAGES)
             val pages = (1..count).map { n ->
                 stripper.startPage = n
                 stripper.endPage = n
-                stripper.getText(d)
+                Sized.apart(stripper.getText(d))
             }
-            return Pdf(pages, d.documentInformation?.title, runCatching { marks(d) }.getOrDefault(emptyList()))
+            return Pdf(pages.map { it.first }, d.documentInformation?.title, runCatching { marks(d) }.getOrDefault(emptyList()), pages.map { it.second })
+        }
+    }
+
+    /** Text with the size of its letters noted in front of each run, for [apart] to take out again, line by line. */
+    private class Sized : PDFTextStripper() {
+        override fun writeString(text: String, at: MutableList<TextPosition>) {
+            val pt = at.firstOrNull { it.unicode?.isNotBlank() == true }?.fontSizeInPt ?: 0f
+            super.writeString("$MARK${(BASE + (pt * 2).roundToInt().coerceIn(0, 400)).toChar()}$text", at)
+        }
+
+        companion object {
+            private const val MARK = '\uE000'
+            private const val BASE = 0xE100
+
+            /** The text, and for each of its lines the size most of it is in, in points to the nearest half. */
+            fun apart(noted: String): Pair<String, List<Float>> {
+                val lines = noted.replace("\r", "").split('\n').map { line ->
+                    val runs = line.split(MARK)
+                    val by = HashMap<Int, Int>()
+                    runs.drop(1).forEach { r -> if (r.isNotEmpty()) by[r[0].code - BASE] = (by[r[0].code - BASE] ?: 0) + r.length - 1 }
+                    runs[0] + runs.drop(1).joinToString("") { it.drop(1) } to (by.maxByOrNull { it.value }?.key ?: 0) / 2f
+                }
+                return lines.joinToString("\n") { it.first } to lines.map { it.second }
+            }
         }
     }
 
