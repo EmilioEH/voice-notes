@@ -49,4 +49,15 @@ class ReadingTypeTest {
         assertEquals(14f, t.gap.value)
         assertEquals(listOf(24, 28, 31, 36, 41, 47), Settings.READ_SIZES.map { t.copy(size = it).line })
     }
+
+    /** A way back after a real jump, always to where it started, and none for a small step or once they're back. */
+    @Test fun theWayBack() {
+        val cum = IntArray(1001) { it * 10 }
+        assertEquals(100, wayBackTo(null, 100, 400, cum))
+        assertEquals("backwards too", 400, wayBackTo(null, 400, 100, cum))
+        assertNull("a few lines on", wayBackTo(null, 100, 106, cum))
+        assertEquals("one jump after another", 100, wayBackTo(100, 400, 700, cum))
+        assertNull("moved back by hand", wayBackTo(100, 400, 103, cum))
+        assertNull("nothing open", wayBackTo(null, 0, 5, IntArray(0)))
+    }
 }

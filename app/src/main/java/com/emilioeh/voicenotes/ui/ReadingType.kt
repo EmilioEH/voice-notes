@@ -272,3 +272,25 @@ internal fun Modifier.awakeWhileRead(): Modifier {
     KeepScreenOn(on)
     return pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); touches++ } }
 }
+
+// ------------------------------------------------------------------ the way back after a jump
+
+/** Sentence [sentence] of [readId]: where the reading or listening was before it jumped. */
+internal data class WayBack(val readId: String, val sentence: Int)
+
+/** A jump shorter than this many words (about half a minute of listening) needs no way back. */
+internal const val NEAR_WORDS = 75
+
+/** How long to listen on at the new place before the way back goes. */
+internal var WAY_BACK_MS = 60_000L
+
+/**
+ * The sentence to offer a way back to after going from [from] to [to]: where it all started, also after one
+ * jump on top of another ([now]), or none when that's close by. [cum] counts the words before each sentence.
+ */
+internal fun wayBackTo(now: Int?, from: Int, to: Int, cum: IntArray): Int? {
+    if (cum.isEmpty()) return null
+    val start = now ?: from
+    fun at(i: Int) = cum[i.coerceIn(0, cum.size - 1)]
+    return start.takeIf { kotlin.math.abs(at(to) - at(it)) >= NEAR_WORDS }
+}

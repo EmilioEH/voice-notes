@@ -79,6 +79,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -238,6 +239,21 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val settings by vm.core.settings.values.collectAsStateWithLifecycle()
     val type = ReadingType(settings)
     var typing by remember { mutableStateOf(false) }
+    // Going somewhere from the bar, the outline or the text leaves a way back, until they've listened on there.
+    val way = vm.wayBack?.takeIf { it.readId == id }?.sentence
+    var landings by remember { mutableIntStateOf(0) }
+    val goTo: (Int) -> Unit = { to ->
+        vm.wayBack = wayBackTo(way, listener.state.value.sentence, to, cum)?.let { WayBack(id, it) }
+        landings++
+        listener.seek(to)
+    }
+    val goBack: () -> Unit = { way?.let { listener.seek(it) }; vm.wayBack = null }
+    var heardThere by remember(way, landings) { mutableLongStateOf(0L) }
+    LaunchedEffect(way, landings, s.playing && !s.waiting) {
+        if (way == null || !s.playing || s.waiting) return@LaunchedEffect
+        while (heardThere < WAY_BACK_MS) { delay(1_000); heardThere += 1_000 }
+        vm.wayBack = null
+    }
     val energy by animateFloatAsState(if (s.playing && !s.waiting) s.level else 0f, spring(dampingRatio = 0.6f, stiffness = 200f), label = "energy")
 
     val accent = look.speakers.first()
@@ -308,6 +324,20 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         if (piece != null) LinksQuestion(vm, piece, Modifier.padding(horizontal = if (wide) 4.dp else 16.dp, vertical = 4.dp).widthIn(max = 560.dp))
                     }
                 }
+                val pane: @Composable () -> Unit = {
+                    ReadingPane(
+                        s, type, onWord, onRead = { vm.readText(id) },
+                        // A tap on what's in view is no jump.
+                        onTap = { i, inView -> if (inView && way == null) listener.seek(i) else goTo(i) },
+                        way = way != null, onBack = goBack, onStay = { vm.wayBack = null },
+                    )
+                }
+                // Focus mode has no text for it to sit on: there it's right above the bar.
+                val wayInFocus: @Composable () -> Unit = {
+                    AnimatedVisibility(focus && way != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                        Box(Modifier.padding(vertical = 6.dp)) { CameFromPill(goBack) { vm.wayBack = null } }
+                    }
+                }
                 if (wide) {
                     Row(Modifier.fillMaxSize()) {
                         Column(
@@ -317,7 +347,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             question()
                             Header(s, f, if (focus) null else onWord, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
                             if (s.needsVoice) GetVoice(listener, s, Modifier.widthIn(max = 560.dp).padding(horizontal = 20.dp))
-                            Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.widthIn(max = 560.dp))
+                            wayInFocus()
+                            Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, Modifier.widthIn(max = 560.dp))
                         }
                         AnimatedVisibility(
                             visible = !focus,
@@ -328,7 +359,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                 color = pageColor(),
                                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                                 modifier = Modifier.width(half).fillMaxHeight(),
-                            ) { ReadingPane(listener, s, type, onWord) { vm.readText(id) } }
+                            ) { pane() }
                         }
                     }
                 } else {
@@ -361,9 +392,10 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s, type, onWord) { vm.readText(id) } }
+                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { pane() }
                                 }
-                                Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
+                                wayInFocus()
+                                Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, Modifier.readableWidth())
                             }
                         }
                     }
@@ -379,7 +411,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         }
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
-    if (outlineOpen) OutlineSheet(vm, s, cum, onGo = { listener.seek(it) }, onDismiss = { outlineOpen = false })
+    if (outlineOpen) OutlineSheet(vm, s, cum, onGo = goTo, onDismiss = { outlineOpen = false })
     fixing?.let { WordSheet(vm, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
     AskSheet(vm)
 }
@@ -614,7 +646,13 @@ internal fun paragraphsOf(s: ListenState): List<Para> {
  * Read ([onRead]) turns the whole screen into the text, without the voice.
  */
 @Composable
-private fun ReadingPane(listener: Listener, s: ListenState, type: ReadingType, onWord: (WordAt) -> Unit, onRead: () -> Unit) {
+private fun ReadingPane(
+    s: ListenState, type: ReadingType, onWord: (WordAt) -> Unit, onRead: () -> Unit,
+    /** A sentence was tapped; whether the one being read was in view then. */
+    onTap: (Int, Boolean) -> Unit,
+    /** The way back after a jump, when there's one. */
+    way: Boolean, onBack: () -> Unit, onStay: () -> Unit,
+) {
     val paras = remember(s.sentences, s.paragraphs, s.headings) { paragraphsOf(s) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -641,16 +679,26 @@ private fun ReadingPane(listener: Listener, s: ListenState, type: ReadingType, o
 
     // Open at the place being read.
     LaunchedEffect(paras) { if (paras.isNotEmpty()) { list.scrollToItem(current); centerOn(false) } }
-    // Keep the sentence being read in the middle while playing; when paused, only bring it into
-    // view if it's been moved somewhere off screen (from the outline, say).
+    // Keep the sentence being read in the middle while playing. When paused, a move to another sentence brings
+    // that one out of the soft edges, once; after that the text stays where the reader puts it.
+    var shown by remember(paras) { mutableIntStateOf(-1) }
     LaunchedEffect(current, s.sentence, s.playing, center) {
         if (paras.isEmpty()) return@LaunchedEffect
         if (s.playing) {
             val wait = 4_000 - (System.currentTimeMillis() - touchedAt)
             if (wait > 0) delay(wait)
             centerOn(true)
-        } else if (list.layoutInfo.visibleItemsInfo.none { it.index == current }) {
-            centerOn(false)
+            shown = s.sentence
+        } else if (shown != s.sentence) {
+            fun item() = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == current }
+            if (item() == null) { list.scrollToItem(current); withFrameNanos { } }
+            // Its line is known once its paragraph is laid out: that starts this again.
+            val y = center?.takeIf { it.first == s.sentence }?.third ?: return@LaunchedEffect
+            val at = item()?.let { it.offset + y } ?: return@LaunchedEffect
+            val info = list.layoutInfo
+            val from = (at - info.viewportStartOffset) / (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
+            if (from !in CLEAR_TEXT) centerOn(false)
+            shown = s.sentence
         }
     }
 
@@ -700,7 +748,7 @@ private fun ReadingPane(listener: Listener, s: ListenState, type: ReadingType, o
                 verticalArrangement = Arrangement.spacedBy(type.gap),
             ) {
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                    ParaText(p, s, type, onTap = { i -> listener.seek(i) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
+                    ParaText(p, s, type, onTap = { i -> onTap(i, currentVisible) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
             }
         }
@@ -720,9 +768,17 @@ private fun ReadingPane(listener: Listener, s: ListenState, type: ReadingType, o
             }
         }
 
-        // Back to the sentence being read, when it's scrolled away.
+        // The way back after a jump. It takes the place of the button below, so there's only ever one.
         AnimatedVisibility(
-            visible = !currentVisible && paras.isNotEmpty(),
+            visible = way && paras.isNotEmpty(),
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
+        ) { CameFromPill(onBack, onStay) }
+
+        // To the sentence being read, when it's scrolled away.
+        AnimatedVisibility(
+            visible = !way && !currentVisible && paras.isNotEmpty(),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
@@ -735,7 +791,7 @@ private fun ReadingPane(listener: Listener, s: ListenState, type: ReadingType, o
                 contentColor = look.onAction,
                 modifier = Modifier.testTag("back-to-here"),
             ) {
-                Text("Back to where you are", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                Text("Show the current line", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
             }
         }
     }
@@ -850,6 +906,9 @@ private fun ParaText(p: Para, s: ListenState, type: ReadingType, onTap: (Int) ->
     )
 }
 
+/** The part of the text, from its top to its bottom, where a line is clear of the soft edges. */
+private val CLEAR_TEXT = 0.28f..0.72f
+
 /** How much larger the line being read is drawn than the rest. */
 private const val READ_LINE_SCALE = 1.08f
 
@@ -883,6 +942,7 @@ private fun Controls(
     focus: Boolean,
     onFocus: () -> Unit,
     onFocusCenter: (Offset) -> Unit,
+    onGo: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listener = vm.core.listener
@@ -912,7 +972,7 @@ private fun Controls(
                 onSeek = { frac ->
                     val target = cum[chStart] + frac * (cum[chEnd] - cum[chStart])
                     val i = (chStart until chEnd).lastOrNull { cum[it] <= target } ?: chStart
-                    listener.seek(i)
+                    onGo(i)
                 },
             )
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {

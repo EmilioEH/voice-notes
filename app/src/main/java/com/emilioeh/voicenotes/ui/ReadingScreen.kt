@@ -51,7 +51,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -153,7 +152,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     }
     val left = page?.let { p -> cum?.let { timeLeft(p, it, place, settings.timeLeft, book = read.contents != null) } }
     // Where they were before going somewhere from the outline, offered until they read on over there.
-    var cameFrom by rememberSaveable(id) { mutableStateOf<Int?>(null) }
+    val cameFrom = vm.wayBack?.takeIf { it.readId == id }?.sentence
 
     Scaffold(
         topBar = {
@@ -215,7 +214,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 object : NestedScrollConnection {
                     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                         gone[0] += consumed.y
-                        if (kotlin.math.abs(gone[0]) > far) cameFrom = null
+                        if (kotlin.math.abs(gone[0]) > far) vm.wayBack = null
                         return Offset.Zero
                     }
                 }
@@ -241,7 +240,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 ) {
                     // Its words stay while it fades.
                     val to = remember { cameFrom }
-                    CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; cameFrom = null }, onStay = { cameFrom = null })
+                    CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; vm.wayBack = null }, onStay = { vm.wayBack = null })
                 }
                 ActionPill(
                     text = if (picked) "Listen from here" else "Listen",
@@ -257,8 +256,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     val words = cum
     if (outline && p != null && words != null && words.size == p.sentences.size + 1) {
         val go = { to: Int ->
-            // One jump after another still leads back to where the reading was.
-            if (cameFrom == null && to != place) cameFrom = place
+            vm.wayBack = wayBackTo(cameFrom, place, to, words)?.let { WayBack(id, it) }
             keep(to, tapped = false)
             going = to
         }
@@ -284,7 +282,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
 
 /** The way back after a jump: tap to return, or the cross to stay. */
 @Composable
-private fun CameFromPill(onBack: () -> Unit, onStay: () -> Unit) {
+internal fun CameFromPill(onBack: () -> Unit, onStay: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape, shadowElevation = 6.dp,

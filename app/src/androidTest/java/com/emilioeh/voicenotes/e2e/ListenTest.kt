@@ -296,6 +296,42 @@ class ListenTest {
         snap("30-d-next-chapter")
     }
 
+    /** While the voice reads: a jump along the bar leaves a way back, and listening on there lets it go. */
+    @Test fun t33_wayBackWhileListening() {
+        clearReads()
+        E2e.installModel(phonon())
+        app.models.rescan()
+        val line = "The tide came in twice that day. Not today, said Miss Plum. By evening the boats were level with the wall. A gull walked the length of the rail."
+        val read = Read(
+            id = "rwayback", url = "", title = "The Two Clocks", site = "", createdAt = System.currentTimeMillis(), view = Read.TEXT,
+            blocks = listOf(Block("The harbor", heading = true)) + List(20) { Block(line) },
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        openFromLibrary(read.title)
+        waitTag("read-text", 60_000)
+        waitHeardPast(0 to 0, 240_000, "the first words")
+        val far = com.emilioeh.voicenotes.ui.WAY_BACK_MS
+        fun here() = app.listener.state.value.sentence
+        fun offered() = compose.onAllNodesWithTag("came-from", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        try {
+            val before = here()
+            compose.onNodeWithTag("progress").performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.6f, height / 2f)); up() }
+            waitFor(5_000, "the way back") { offered() }
+            Thread.sleep(700)
+            snap("33-a-jumped")
+            compose.onNodeWithTag("came-from-back").performClick()
+            waitFor(5_000, "going back") { here() in before..before + 1 && !offered() }
+            assertTrue("it stopped playing", app.listener.state.value.playing)
+            com.emilioeh.voicenotes.ui.WAY_BACK_MS = 6_000
+            compose.onNodeWithTag("progress").performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.4f, height / 2f)); up() }
+            waitFor(5_000, "the way back again") { offered() }
+            waitFor(120_000, "listening on to let it go") { !offered() }
+            snap("33-b-listened-on")
+            assertTrue(app.listener.state.value.playing)
+        } finally { com.emilioeh.voicenotes.ui.WAY_BACK_MS = far; app.listener.pause() }
+    }
+
     /** On a real screen: size, fonts, time left and the way back, in the text and in the player. */
     @Test fun t32_readingComforts() {
         clearReads()

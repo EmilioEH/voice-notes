@@ -2,6 +2,9 @@ package com.emilioeh.voicenotes.ui
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.emilioeh.voicenotes.VoiceNotesApp
@@ -12,9 +15,9 @@ import com.emilioeh.voicenotes.listen.Chapter
 import com.emilioeh.voicenotes.listen.ListenState
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.Sentences
+import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.usb.NotraImport
 import com.emilioeh.voicenotes.work.Notifier
-import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.work.RecordingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -269,7 +272,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Opens a piece the way it was left, at its place, without a sound. */
-    fun openRead(id: String) = navigate(placeFor(id))
+    fun openRead(id: String) { wayBack = null; navigate(placeFor(id)) }
+
+    /** Where they were in a piece before a jump, shared by its text and its player, and forgotten when it's closed. */
+    internal var wayBack by mutableStateOf<WayBack?>(null)
 
     /** The piece the player should start as soon as it's open. */
     private var startsPlaying: String? = null
@@ -627,6 +633,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun back(): Boolean {
         if (_stack.value.size <= 1) return false
+        if (_stack.value.last().let { it is Screen.Reading || it is Screen.Focus }) wayBack = null
         _stack.value = _stack.value.dropLast(1)
         return true
     }

@@ -251,6 +251,97 @@ class ReadingComfortsTest : HomeStage() {
     @Test @Config(qualifiers = "$FOLDED-night") fun playerFoldedDark() = player("comfort-player-dark")
     @Test @Config(qualifiers = "$OPEN-notnight") fun playerOpen() = player("comfort-player-open")
 
+    /** Where the line being read is in the player's text, from 0 at its top to 1 at its bottom. */
+    private fun lineInPlayer(): Float {
+        val st = vm.core.listener.state.value
+        val node = compose.onNode(androidx.compose.ui.test.hasTestTag("para-current"), useUnmergedTree = true).fetchSemanticsNode()
+        val out = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(out)
+        val at = out[0].layoutInput.text.text.indexOf(st.sentences[st.sentence])
+        val line = out[0].getLineForOffset(at)
+        val pane = compose.onNode(androidx.compose.ui.test.hasTestTag("reading-text"), useUnmergedTree = true).fetchSemanticsNode()
+        return (node.positionInRoot.y + (out[0].getLineTop(line) + out[0].getLineBottom(line)) / 2 - pane.positionInRoot.y) / pane.size.height
+    }
+    private fun bar(at: Float) { tag("progress").performTouchInput { down(Offset(width * at, height / 2f)); up() }; settle() }
+
+    private fun playerJumps(name: String, theme: Theme = Theme.PHONE) = run({ ready(it, theme) }) {
+        val l = vm.core.listener
+        vm.core.settings.update { copy(readFont = ReadFont.EASY) }
+        compose.runOnIdle { vm.openRead("book") }
+        until("the text") { has("reading") && has("reading-left") }
+        swipe()
+        val here = place()
+        compose.runOnIdle { vm.replaceTop(com.emilioeh.voicenotes.ui.Screen.Focus("book")) }
+        until("the player") { has("para-current") && l.state.value.sentences.isNotEmpty() }
+        settle(4_000)
+        l.clearError()
+        assertFalse("no way back before a jump", has("came-from"))
+
+        // Along the bar, anywhere in the chapter: the line it lands on is clear of the soft edges.
+        for (at in listOf(0.45f, 0.52f, 0.6f, 0.67f, 0.73f, 0.81f, 0.9f)) {
+            bar(at)
+            assertTrue("moved", l.state.value.sentence > here + 3)
+            assertTrue("after $at the line is at ${lineInPlayer()}", lineInPlayer() in 0.25f..0.75f)
+            assertTrue("the way back after $at", has("came-from"))
+            assertFalse("only one button", has("back-to-here"))
+        }
+        shot("$name-jumped")
+        tag("came-from-back").performClick(); settle()
+        assertEquals("back where it was, past every jump", here, l.state.value.sentence)
+        assertFalse(has("came-from"))
+        assertTrue("back at ${lineInPlayer()}", lineInPlayer() in 0.25f..0.75f)
+
+        // A sentence close by in the text is no jump.
+        compose.runOnIdle { l.seek(here) }; settle()
+        tag("para-current").performClick(); settle()
+        assertFalse("a tap close by", has("came-from"))
+
+        // From the outline, then on to the text: the way back goes along.
+        compose.runOnIdle { l.seek(here) }; settle()
+        jumpTo("What the lamps said")
+        assertTrue("the outline's line at ${lineInPlayer()}", lineInPlayer() in 0.25f..0.75f)
+        tag("read-text").performClick()
+        until("the text") { has("reading") && has("came-from") }
+        settle()
+        tag("came-from-back").performClick(); settle()
+        assertEquals(here, place())
+        assertFalse(has("came-from"))
+
+        // The cross stays there. Scrolled away, the other button comes, on its own.
+        compose.runOnIdle { vm.replaceTop(com.emilioeh.voicenotes.ui.Screen.Focus("book")) }
+        until("the player") { has("para-current") }
+        settle(); l.clearError(); settle()
+        bar(0.7f)
+        val there = l.state.value.sentence
+        repeat(3) { tag("reading-text").performTouchInput { swipeUp(startY = height * 0.6f, endY = height * 0.05f) }; settle(2_000) }
+        assertTrue(has("came-from") && !has("back-to-here"))
+        tag("came-from-stay").performClick(); settle()
+        assertEquals(there, l.state.value.sentence)
+        assertTrue(!has("came-from") && has("back-to-here"))
+        shot("$name-scrolled")
+
+        // In focus mode it's above the bar.
+        tag("focus-toggle").performClick(); settle(2_000)
+        bar(0.1f)
+        assertTrue("in focus mode", has("came-from"))
+        shot("$name-focus")
+        tag("focus-toggle").performClick(); settle(2_000)
+        assertTrue(has("came-from"))
+
+        // Closed and opened again, it's forgotten.
+        compose.runOnIdle { vm.back() }
+        until("home") { has("overflow") && !has("read-text") }
+        compose.runOnIdle { vm.openRead("book") }
+        until("the player") { has("read-text") }
+        settle()
+        assertFalse("after closing it", has("came-from"))
+        l.close()
+    }
+
+    @Test @Config(qualifiers = "$FOLDED-night") fun playerJumpsOled() = playerJumps("comfort-playerjump-oled", Theme.OLED)
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun playerJumpsLight() = playerJumps("comfort-playerjump-light")
+    @Test @Config(qualifiers = "$OPEN-night") fun playerJumpsOpen() = playerJumps("comfort-playerjump-open")
+
     private fun staysOn(v: View): Boolean = v.keepScreenOn || v is ViewGroup && (0 until v.childCount).any { staysOn(v.getChildAt(it)) }
 
     /** On while reading, off after a long time without a touch, on again with one, and left alone elsewhere. */
