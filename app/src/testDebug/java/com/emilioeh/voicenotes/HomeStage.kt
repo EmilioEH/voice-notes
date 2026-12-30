@@ -161,7 +161,10 @@ abstract class HomeStage {
         val tags = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("tagged") { androidx.compose.ui.semantics.SemanticsProperties.TestTag in it.config }, useUnmergedTree = true)
             .fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] }
         val snap = androidx.compose.runtime.snapshots.Snapshot.current.hasPendingChanges()
-        throw AssertionError("Never showed: $what. Pages ${runCatching { vm.stack.value }.getOrNull()}, listener ${l?.readId} ${l?.title} preparing ${l?.preparing} loading ${l?.loadingVoice} needs ${l?.needsVoice} error ${l?.error} sentences ${l?.sentences?.size}, pending $snap, on screen $tags")
+        val before = com.emilioeh.voicenotes.ui.Trail.log.toList()
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); compose.mainClock.advanceTimeBy(500)
+        val after = there()
+        throw AssertionError("Never showed: $what. State ${screen.state}, after a nudge $after, clock ${compose.mainClock.currentTime}, trail $before. Pages ${runCatching { vm.stack.value }.getOrNull()}, listener ${l?.readId} ${l?.title} preparing ${l?.preparing} loading ${l?.loadingVoice} needs ${l?.needsVoice} error ${l?.error} sentences ${l?.sentences?.size}, pending $snap, on screen $tags")
     }
 
     protected fun has(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()

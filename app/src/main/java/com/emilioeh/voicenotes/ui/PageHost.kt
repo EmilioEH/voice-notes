@@ -127,6 +127,7 @@ internal class Pages(private val spots: Spots) {
 
     /** Brings the pages in line with [stack]. Called while composing, before the pages are read. */
     fun follow(stack: List<Screen>, still: Boolean) {
+        Trail.add("follow $stack last $last same ${stack == last} all ${all.map { it.key }}")
         if (stack == last) return
         val old = last
         last = stack
@@ -294,4 +295,9 @@ internal fun <T> produceKept(vm: AppViewModel, name: String, initial: T, vararg 
         vm.kept[name] = v
         value = v
     }
+}
+
+object Trail {
+    val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
+    fun add(t: String) { log.add("${System.currentTimeMillis() % 1000000} ${Thread.currentThread().name.take(12)} $t"); while (log.size > 30) log.poll() }
 }

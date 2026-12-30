@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.first
 fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
     val stack by vm.stack.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    Trail.add("root composes $stack")
+    androidx.compose.runtime.SideEffect { Trail.add("root applied $stack") }
+    LaunchedEffect(Unit) { vm.stack.collect { Trail.add("flow says $it") } }
 
     LaunchedEffect(Unit) {
         vm.snack.collect { text ->

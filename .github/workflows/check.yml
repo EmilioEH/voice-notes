@@ -37,9 +37,9 @@ jobs:
         run: |
           bad=0
           for i in 1 2 3 4 5; do
-            ./gradlew --no-daemon :app:testDebugUnitTest --rerun --tests "*AloudTest" --tests "*NoVoiceTest" --tests "*BookPagesTest" --tests "*VoicePickerTest" --tests "*MotionTest" --tests "*HomeScreenshotTest" > /tmp/o.txt 2>&1 || bad=1
+            ./gradlew --no-daemon :app:testDebugUnitTest --rerun --tests "*AloudTest" --tests "*NoVoiceTest" --tests "*BookPagesTest" --tests "*VoicePickerTest" > /tmp/o.txt 2>&1 || bad=1
             echo "ROUND $i"; grep -E "FAILED|tests completed|BUILD" /tmp/o.txt || true
-            grep -rh -A2 "Never showed\|AssertionError" app/build/test-results/testDebugUnitTest/*.xml | cut -c1-1500 | sed "s/^/WHY /" | head -12 || true
+            grep -rh -A2 "Never showed\|AssertionError" app/build/test-results/testDebugUnitTest/*.xml | cut -c1-7000 | sed "s/^/WHY /" | head -12 || true
           done
           rm -rf app/build/outputs/roborazzi
       - name: Tests that ran
