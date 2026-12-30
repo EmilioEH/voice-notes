@@ -1,6 +1,6 @@
 name: Quick code check
-on: { push: { branches: [tmp-blind] } }
-concurrency: { group: blind, cancel-in-progress: true }
+on: { push: { branches: [tmp-blind-old] } }
+concurrency: { group: blind-old, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   check:
