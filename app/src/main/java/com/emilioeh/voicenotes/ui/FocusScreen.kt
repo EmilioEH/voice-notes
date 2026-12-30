@@ -697,7 +697,7 @@ private fun ReadingPane(
             val at = item()?.let { it.offset + y } ?: return@LaunchedEffect
             val info = list.layoutInfo
             val from = (at - info.viewportStartOffset) / (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1)
-            if (from !in CLEAR_TEXT) centerOn(false)
+            if (from < -9f) centerOn(false)
             shown = s.sentence
         }
     }
