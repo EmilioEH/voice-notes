@@ -17,12 +17,12 @@ object Contents {
 
     /** Pages around a book rather than in it, by the names they go by. The book's own marks come first ([Chapter.extra]). */
     private val around = Regex(
-        "^(cover( page)?|front cover|back cover|half[- ]?title( ?page)?|title( ?page)?|copyright.*|dedication|epigraph|frontispiece|" +
+        "^(cover( page)?|front cover|back cover|half[- ]?title( ?page)?|title( ?page)?|copyright.*|dedications?|contributors|epigraph|frontispiece|" +
             "(table of )?contents|also by .*|also available.*|by the same author|(other )?books (by|for|in) .*|other titles.*|more (from|by|books).*|" +
             "praise( for.*)?|about (the|this) (author|illustrator|translator|publisher|book|type).*|acknowledge?ments?|colophon|imprint|credits|" +
             "(photo |image |text )?permissions|newsletter.*|sign up.*|landing page|series page|advert.*|(end)?notes|footnotes|index|bibliography|works cited|" +
-            "references|further reading|glossary|(list of |the )?(figures|illustrations|tables)|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
-            "(an )?excerpt.*|(a )?preview of.*|teaser.*|dedicated to.*|.*project gutenberg.*|" +
+            "references|further reading|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled) )+by .*|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
+            "(an )?excerpt.*|(a )?preview of.*|(.* )?teaser.*|dedicated to.*|.*project gutenberg.*|" +
             // The same few in other languages.
             "couverture|page de titre|table des mati[èe]res|sommaire|d[ée]dicace|remerciements|du m[êe]me auteur|" +
             "umschlag|titelseite|titelblatt|inhalt(sverzeichnis)?|impressum|widmung|danksagung|" +
@@ -84,9 +84,11 @@ object Contents {
     }
 
     private val small = setOf("a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with")
-    private val halves = Regex("^((?:CHAPTER|Chapter|PART|Part|BOOK|Book|ACT|Act)\\s+[\\w-]+[.:]?\\s*[—–-]?\\s*)(?<=[\\s—–-])(\\S.+)$")
+    private val halves = Regex("^((?i:chapter|part|book|act|scene|section|letter|canto|stave|volume|chapitre|livre|partie|acte|sc[èe]ne|kapitel|teil|buch|akt|cap[íi]tulo|libro|acto|escena)\\s+[\\w-]+[.:]?\\s*[—–-]?\\s*)(?<=[\\s—–-])(\\S.+)$")
     /** A picture's caption that got into the title of the chapter it stands over. */
     private val captioned = Regex("^.+[.!?”\"] (CHAPTER\\s+[IVXLC\\d]+)\\.?$")
+    private val numberWord = Regex("^([A-Z]|[IVXLC]+|\\d+)[.:]?$")
+    private val initials = Regex("^(\\p{L}\\.)+\\p{L}?$")
     private val roman = Regex("^(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 
     /** "THE LONG WAY DOWN" reads "The Long Way Down", like the titles around it; anything else stays as it is. */
@@ -97,17 +99,19 @@ object Contents {
         halves.find(t)?.let { m -> val (n, name) = m.destructured; if (t.any { it.isLowerCase() }) return calm(n.trimEnd()) + n.takeLastWhile { it == ' ' } + calm(name) }
         val letters = t.count { it.isLetter() }
         // Nearly all in capitals counts too: "THE VOYAGE HOME—continued".
-        if (letters < 5 || t.count { it.isUpperCase() } < letters * 0.5 || t.split(' ').none { w -> w.count { it.isLetter() } > 1 }) return t
+        if (letters < 5 && !bare.matches(t) || letters < 3 || t.count { it.isUpperCase() } < letters * 0.5 || t.split(' ').none { w -> w.count { it.isLetter() } > 1 }) return t
         if (t.any { it.isLowerCase() } && letters < 12) return t
         val words = t.split(' ')
         return words.mapIndexed { i, w ->
             val bare = w.trim { !it.isLetterOrDigit() }
-            val afterColon = i > 0 && words[i - 1].last() in ":.–—-"
+            // The first word of a sentence, or after a number: "2.3 THE RISE".
+            val afterColon = i > 0 && (words[i - 1].last() in ":.–—-?!" || words[i - 1].none { it.isLetter() } || i > 1 && numberWord.matches(words[i - 1]) && piece.matches(words[i - 2] + " 1") || i == 1 && roman.matches(words[0]))
             when {
-                roman.matches(bare) && bare != "I" -> w
+                roman.matches(bare) && bare != "I" || initials.matches(bare) -> w
                 bare.any { it.isLowerCase() } && bare.takeWhile { it.isUpperCase() }.length < 2 -> w
                 i > 0 && !afterColon && bare.lowercase() in small -> w.lowercase()
                 else -> w.lowercase().let { l -> val k = l.indexOfFirst { it.isLetter() }; if (k < 0) l else l.substring(0, k) + l[k].uppercase() + l.substring(k + 1) }
+                    .replace(Regex("(?<=[:—–,/])\\p{Ll}")) { it.value.uppercase() }
             }
         }.joinToString(" ")
     }
@@ -129,7 +133,7 @@ object Contents {
         val by = key(author).takeIf { it.length >= 6 }
         fun around(i: Int): Boolean {
             val c = list[i]
-            return c.extra || isAround(c.title) || key(c.title) == book ||
+            return c.extra || isAround(c.title) || key(c.title) == book || i == 0 && shortened(key(c.title), book) ||
                 by != null && by in key(c.title) && c.block <= blocks.size / 10 || listsChapters(list, i, blocks)
         }
         val out = BooleanArray(list.size) { around(it) }
@@ -137,7 +141,11 @@ object Contents {
         // The book's word on where it starts leaves nothing over: go by the titles alone.
         if (first < 0) first = out.indexOfFirst { !it }
         // One long piece, named like the book: that's what there is to read.
-        if (first < 0) first = list.indices.firstOrNull { key(list[it].title) == book && !list[it].extra } ?: return list.map { it.copy(level = 0) }
+        if (first < 0) {
+            first = list.indices.firstOrNull { key(list[it].title) == book && !list[it].extra } ?: list.indices.firstOrNull { !list[it].extra && !isAround(list[it].title) } ?: return list.map { it.copy(level = 0) }
+            list = list.mapIndexed { i, c -> if (i == first) c.copy(title = bookTitle) else c }
+            out[first] = false
+        }
         // Something ahead of the contents page or the copyright page: an edition, a second title.
         val start = list[first].block
         val page = front.lastOrNull { b -> b > start && list.count { it.block in start until b } <= 5 }
@@ -148,6 +156,10 @@ object Contents {
             .filterIndexed { i, c -> !(i < first && c.block >= list[first].block) }
         return leveled(marked)
     }
+
+    /** The book's title without its last part: "On the Tides" of "On the Tides, or the Moon's Work". Not a story that a collection is named for. */
+    private fun shortened(title: String, book: String) =
+        title.length >= 10 && book.length > title.length && book.startsWith(title) && !Regex("^(and|und|et|y|e|en)?(other|andere|autres|otr[ao]s|altr[ei]).*").matches(book.drop(title.length))
 
     /** "Chapter IV" and the name on the line under it are one chapter; a lone line under a named one says nothing new. */
     private fun named(list: List<Chapter>): List<Chapter> {
@@ -176,13 +188,15 @@ object Contents {
         fun idle(i: Int): Boolean {
             val c = list[i]
             val next = list.getOrNull(i + 1) ?: return false
-            if (next.block != c.block || c.extra) return false
-            if (key(c.title) == book) return true
+            if (next.block != c.block) return false
+            if (key(c.title) == book || c.extra || isAround(c.title)) return true
+            // One line over all the rest is the book itself, by whatever longer or shorter name.
+            if (!numbered(c.title) && list.drop(i + 1).all { it.level > c.level || it.extra || isAround(it.title) } && list.take(i).none { !it.extra && !isAround(it.title) && key(it.title) != book }) return true
             return next.level < c.level || next.level == c.level && !numbered(c.title)
         }
         val start = list.firstOrNull()?.block
         // A book can group its chapters under plain names: they show up all through it, not only at the front.
-        val names = list.indices.filter { idle(it) && list[it].level <= list[it + 1].level && key(list[it].title) != book && list[it].block != start }
+        val names = list.indices.filter { idle(it) && !idle(it + 1) && list[it].level <= list[it + 1].level && key(list[it].title) != book && !list[it].extra && !isAround(list[it].title) && list[it].block != start }
         val groups = if (names.size >= 3) names.toSet() else emptySet()
         val out = mutableListOf<Chapter>()
         val gone = ArrayDeque<Int>() // levels of the ones left out that the next lines may stand under

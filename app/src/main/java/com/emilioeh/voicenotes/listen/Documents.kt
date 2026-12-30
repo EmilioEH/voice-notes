@@ -65,7 +65,7 @@ object Documents {
         val blocks = mutableListOf<Block>()
         val chapters = mutableListOf<Chapter>()
         val opens = mutableListOf<Chapter>() // how each file starts, for a book with no list and no headings
-        val waiting = mutableListOf<Entry>() // chapters on a page with no text of its own (a picture, or only "Part One")
+        val waiting = mutableListOf<Chapter>() // chapters on a page with no text of its own (a picture, or only "Part One")
         var bodyFrom: Int? = null
         var page = 0
         for (href in spine) {
@@ -103,8 +103,8 @@ object Documents {
             doc.allElements.filter { isNoteOrPageMark(it) }.forEach { it.remove() }
             val found = chapterBlocks(whole, title, pages, order)
             val chapter = found.map { it.first }
-            if (chapter.none { !it.heading }) { waiting += here.filter { aside[it] != true }; continue }
-            waiting.filter { !Contents.isAround(it.title) }.forEach { chapters += Chapter(it.title, blocks.size, it.level) }
+            if (chapter.none { !it.heading }) { here.mapTo(waiting) { Chapter(it.title, 0, it.level, aside[it] == true) }; continue }
+            waiting.mapTo(chapters) { it.copy(block = blocks.size) }
             waiting.clear()
             for (e in here) {
                 val at = e.frag?.let { anchors[it] }?.let { o -> found.indexOfFirst { (_, end) -> end >= o }.let { if (it < 0) found.size else it } } ?: 0

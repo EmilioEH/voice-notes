@@ -123,6 +123,10 @@ class ContentsTest {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
+        assertEquals("2.3 The Rise of the U.S. Fleet—A Beginning", Contents.calm("2.3 THE RISE OF THE U.S. FLEET—A BEGINNING"))
+        assertEquals("Appendix A The Boats", Contents.calm("APPENDIX A THE BOATS"))
+        assertEquals("Scene II. A Room by the Pier", Contents.calm("SCENE II. A ROOM BY THE PIER"))
+        assertEquals("Act I", Contents.calm("ACT I"))
         assertEquals("Chapter II. The Lamp on the Pier", Contents.calm("Chapter II. THE LAMP ON THE PIER"))
         assertEquals("Chapter II. The Lamp", Contents.calm("CHAPTER II. The Lamp"))
         assertEquals("Chapter VII", Contents.calm("A note for Miss Plum. CHAPTER VII."))
@@ -187,6 +191,10 @@ A new one.</pre></section></body></html>""",
                 Chapter("Chapitre II", 9), Chapter("La lampe", 9, 1), Chapter("Livre deuxième—Le soir", 20), Chapter("Chapitre I", 20), Chapter("Trois bateaux", 20, 1),
             )),
         )
+        // The book by another name over everything, and a page with only its title that the file calls a title page.
+        assertEquals(listOf("Act I", "  Scene I", "  Scene II", "Act II"), tidy(listOf(Chapter("The Play of the Low Water", 9), Chapter("ACT I", 9, 1), Chapter("Scene I", 9, 2), Chapter("Scene II", 20, 2), Chapter("ACT II", 30, 1))))
+        assertEquals(listOf("Preface", "One Way", "The Other"), tidy(listOf(Chapter("Preface", 3), Chapter("Half", 9, 0, true), Chapter("One Way", 9, 1), Chapter("The Other", 20, 1))))
+        assertEquals(listOf("Low Water", "(The Full Project Gutenberg License)"), tidy(listOf(Chapter("Low Water", 3), Chapter("by Ann Fields", 3), Chapter("The Full Project Gutenberg License", 80)), author = "Ann Fields", blocks = List(90) { Block(long) }))
         // The names of places group the stories all through this one.
         val places = listOf("North", "South", "East").flatMapIndexed { i, p -> listOf(Chapter(p, 10 + i * 10), Chapter("Tale ${"abc"[i]}", 10 + i * 10), Chapter("Tale ${"xyz"[i]}", 15 + i * 10)) }
         assertEquals(9, tidy(listOf(Chapter("Opening", 0)) + places).size - 1)
