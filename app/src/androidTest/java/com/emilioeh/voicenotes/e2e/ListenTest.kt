@@ -644,14 +644,8 @@ class ListenTest {
                 }
                 waitText(read.title)
                 snap("22-${v.name}-a-home")
-                // On a short screen with big text the row can sit under the Record pill: scroll it up first.
-                val d = E2e.device
-                val low = runCatching { compose.onNodeWithText(read.title).fetchSemanticsNode().boundsInRoot.bottom > d.displayHeight * 0.7f }.getOrDefault(true)
-                if (low) {
-                    d.swipe(d.displayWidth / 2, (d.displayHeight * 0.6).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 20)
-                    Thread.sleep(800); compose.waitForIdle()
-                }
-                compose.onNodeWithText(read.title).performClick()
+                // Opened from the library: a new piece can be far down Today when the text is big.
+                openFromLibrary(read.title, play = false)
                 // A new piece opens to its text.
                 waitTag("reading")
                 waitTag("outline")
