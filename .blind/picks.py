@@ -32,3 +32,4 @@ B=[ # second set, not touched until a fix is made
  ("pdf-content","PDF essays","https://craphound.com/content/Cory_Doctorow_-_Content.pdf"),("pdf-fcic","PDF report","https://fcic-static.law.stanford.edu/cdn_media/fcic-reports/fcic_final_report_full.pdf"),
 ]
 A=A+[("z-"+n,"used while building",G%i) for n,i in [("alice",11),("holmes",1661),("moby",2701),("frankenstein",84),("oz",55),("twocities",98),("pride",1342),("pan",16)]]
+B=B+A
