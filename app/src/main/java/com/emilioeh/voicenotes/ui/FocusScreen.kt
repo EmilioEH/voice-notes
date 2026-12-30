@@ -155,9 +155,10 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(id) {
-        val fresh = listener.state.value.readId != id
         listener.open(id)
-        if (fresh && !listener.state.value.needsVoice) listener.play()
+        vm.core.reads.opened(id, com.emilioeh.voicenotes.listen.Read.PLAYER)
+        // Quiet unless Listen or Play brought us here.
+        if (vm.takeStart(id) && !listener.state.value.needsVoice) listener.play()
     }
     val view = LocalView.current
     DisposableEffect(Unit) {
@@ -325,7 +326,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                 color = pageColor(),
                                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                                 modifier = Modifier.width(half).fillMaxHeight(),
-                            ) { ReadingPane(listener, s, onWord) }
+                            ) { ReadingPane(listener, s, onWord) { vm.readText(id) } }
                         }
                     }
                 } else {
@@ -358,7 +359,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s, onWord) }
+                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s, onWord) { vm.readText(id) } }
                                 }
                                 Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
                             }
@@ -376,7 +377,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         }
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
-    if (outlineOpen) OutlineSheet(vm, s, cum, onDismiss = { outlineOpen = false })
+    if (outlineOpen) OutlineSheet(vm, s, cum, onGo = { listener.seek(it) }, onDismiss = { outlineOpen = false })
     fixing?.let { WordSheet(vm, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
     AskSheet(vm)
 }
@@ -607,10 +608,11 @@ internal fun paragraphsOf(s: ListenState): List<Para> {
 /**
  * The page as paragraphs, with the sentence being read lit up and its word lit brighter. While
  * playing, the sentence being read stays in the middle of the view (after you scroll, it waits a
- * few seconds). Tap a sentence to go there; the Outline button finds chapters, pages and words.
+ * few seconds). Tap a sentence to go there; the Outline button finds chapters, pages and words, and
+ * Read ([onRead]) turns the whole screen into the text, without the voice.
  */
 @Composable
-private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> Unit) {
+private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> Unit, onRead: () -> Unit) {
     val paras = remember(s.sentences, s.paragraphs, s.headings) { paragraphsOf(s) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -687,6 +689,20 @@ private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> 
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
                     ParaText(p, s, onTap = { i -> listener.seek(i) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
+            }
+        }
+
+        if (paras.isNotEmpty()) Surface(
+            onClick = onRead,
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp).testTag("read-text").semantics { contentDescription = "Read it yourself" },
+        ) {
+            Row(Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconRes(R.drawable.ic_read, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Read", style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
             }
         }
 
@@ -863,7 +879,7 @@ private fun Controls(
     val cum = remember(s.sentences) {
         IntArray(n + 1).also { c -> for (i in 0 until n) c[i + 1] = c[i] + ListenState.splitWords(s.sentences[i]).size }
     }
-    val chapters = remember(s.sentences, s.headings) { s.headings.indices.filter { s.headings[it] } }
+    val chapters = remember(s.sentences, s.starts) { s.starts.indices.filter { s.starts[it] } }
     val sentence = s.sentence.coerceIn(0, maxOf(0, n - 1))
     val chStart = chapters.lastOrNull { it <= sentence } ?: 0
     val chEnd = chapters.firstOrNull { it > sentence } ?: n
@@ -1162,12 +1178,12 @@ private fun AskPill(big: Float, words: Boolean, back: Boolean, onClick: () -> Un
     }
 }
 
-/** Outline at top right, beside Ask: tap for contents, search and your marks. */
+/** Outline at top right: tap for contents, search and your marks. */
 @Composable
-private fun OutlinePill(s: ListenState, big: Float, words: Boolean, onClick: () -> Unit) {
+internal fun OutlinePill(s: ListenState, big: Float, words: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val sentence = s.sentence.coerceIn(0, maxOf(0, s.sentences.size - 1))
-    val chapter = s.headings.indices.lastOrNull { it <= sentence && s.headings[it] }?.let { s.sentences[it].trimEnd('.') }
+    val chapter = s.chapters.lastOrNull { it.sentence <= sentence }?.title
     val page = s.pages.getOrNull(sentence)?.takeIf { it > 0 }
     val where = chapter ?: page?.let { "Page $it" } ?: "Outline"
     Surface(

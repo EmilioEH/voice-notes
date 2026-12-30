@@ -214,7 +214,7 @@ private fun workNow(vm: AppViewModel): Work? {
     val title = job?.let { vm.core.store.get(it.recordingId)?.title }
     val words: AnnotatedString = when {
         importing || notra -> AnnotatedString("Bringing in your recordings")
-        fetching -> AnnotatedString("Getting it ready to listen to")
+        fetching -> AnnotatedString("Getting it ready")
         job is Job.Transcribe -> about("Turning ", title, " into words")
         job is Job.Speakers -> about("Finding who talks in ", title)
         job is Job.Generate -> about("Writing notes for ", title)
@@ -379,12 +379,12 @@ private fun ListenTile(vm: AppViewModel, actions: AppActions, piece: Pair<Read, 
     }
     val (r, left) = piece
     val spots = LocalSpots.current
-    val open = { spots.tap("listen"); vm.navigate(Screen.Focus(r.id)) }
+    val open = { spots.tap("listen"); vm.openRead(r.id) }
     Column(
         modifier.heightIn(min = 174.dp).spot("listen").clip(TileShape).background(ink.listen).clickable(onClick = open)
             .padding(start = 16.dp, end = 16.dp, top = 15.dp, bottom = 14.dp).testTag("listen"),
     ) {
-        Text("Keep listening", style = MaterialTheme.typography.labelLarge, color = ink.listenMute)
+        Text(if (r.view == Read.TEXT) "Keep reading" else "Keep listening", style = MaterialTheme.typography.labelLarge, color = ink.listenMute)
         Text(r.title, style = homeTitle(19, 23), color = ink.onListen, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
         Spacer(Modifier.weight(1f))
         Text(Today.minutesText(left) + " left", style = MaterialTheme.typography.bodyMedium, color = ink.listenMute, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
@@ -392,9 +392,8 @@ private fun ListenTile(vm: AppViewModel, actions: AppActions, piece: Pair<Read, 
             WindingProgress(Today.fraction(r), Modifier.weight(1f).height(24.dp))
             Surface(
                 onClick = {
-                    // The player starts a piece it wasn't on by itself; one it's already on has to be told.
-                    if (vm.core.listener.state.value.readId == r.id) vm.core.listener.play()
-                    open()
+                    spots.tap("listen")
+                    vm.listen(r.id)
                 },
                 shape = CircleShape, color = ink.onListen, contentColor = ink.dock, modifier = Modifier.size(46.dp).testTag("listen-play"),
             ) { Box(contentAlignment = Alignment.Center) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_play), contentDescription = "Play", modifier = Modifier.size(26.dp)) } }

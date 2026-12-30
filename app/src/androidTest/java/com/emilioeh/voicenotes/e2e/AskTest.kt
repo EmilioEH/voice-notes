@@ -178,6 +178,8 @@ class AskTest {
             runCatching { compose.onAllNodesWithText(nap.title, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
         compose.onNodeWithText(nap.title).performClick()
+        waitTag("outline")
+        compose.onNodeWithTag("listen").performClick()
         compose.waitForIdle()
         waitTag("ask")
         E2e.waitFor(240_000, "the first words") {

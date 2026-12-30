@@ -8,7 +8,11 @@ import org.jsoup.nodes.Element
 /** [page]: the PDF page the block starts on, from 1; 0 when the source has no pages. */
 data class Block(val text: String, val heading: Boolean = false, val page: Int = 0)
 
-data class Article(val title: String, val site: String, val blocks: List<Block>) {
+data class Article(
+    val title: String, val site: String, val blocks: List<Block>,
+    /** A book's own contents list, or null for a source that can't have one. */
+    val contents: List<Chapter>? = null,
+) {
     val words: Int get() = blocks.sumOf { b -> b.text.split(Regex("\\s+")).count { it.isNotBlank() } }
 }
 

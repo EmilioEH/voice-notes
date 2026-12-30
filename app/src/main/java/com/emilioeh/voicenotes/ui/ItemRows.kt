@@ -113,7 +113,7 @@ fun EntryRow(
             Modifier.fillMaxWidth().spot(e.key).clip(RoundedCornerShape(24.dp))
                 .background(if (piece) MaterialTheme.colorScheme.tertiaryContainer else ink.panel)
                 .combinedClickable(
-                    onClick = { spots.tap(e.key); vm.navigate(if (piece) Screen.Focus(e.id) else Screen.Detail(e.id)) },
+                    onClick = { spots.tap(e.key); if (piece) vm.openRead(e.id) else vm.navigate(Screen.Detail(e.id)) },
                     onLongClick = { menu = true },
                 )
                 .testTag(if (piece) "read-row" else "rec-row")

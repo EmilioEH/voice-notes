@@ -12,13 +12,13 @@ object Today {
     fun finished(r: Read): Boolean = r.sentences > 0 && r.position >= r.sentences - 1
 
     /**
-     * The piece started last and not finished: the one that's open now ([openId]), or the one listened
-     * to most recently.
+     * The piece started last and not finished: the one that's open now ([openId]), or the one read
+     * or listened to most recently.
      */
     fun keepListening(reads: List<Read>, openId: String? = null): Read? {
         val going = reads.filter { started(it) && !finished(it) }
         return going.firstOrNull { it.id == openId }
-            ?: going.maxWithOrNull(compareBy<Read> { it.heardDays.maxOrNull() ?: 0L }.thenBy { it.createdAt })
+            ?: going.maxWithOrNull(compareBy<Read> { it.openedAt }.thenBy { it.heardDays.maxOrNull() ?: 0L }.thenBy { it.createdAt })
     }
 
     /** How far along a piece is, 0 to 1. */

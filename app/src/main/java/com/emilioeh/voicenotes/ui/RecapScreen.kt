@@ -279,7 +279,7 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
                 day.heard.forEach { h ->
                     item(key = "heard-" + h.read.id) {
                         val spots = LocalSpots.current
-                        HeardRow(h, onOpen = { spots.tap("read:" + h.read.id); vm.navigate(Screen.Focus(h.read.id)) }) { m -> vm.listenFrom(h.read.id, m.sentence) }
+                        HeardRow(h, onOpen = { spots.tap("read:" + h.read.id); vm.openRead(h.read.id) }) { m -> vm.listenFrom(h.read.id, m.sentence) }
                     }
                 }
 

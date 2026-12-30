@@ -106,15 +106,27 @@ class ListenTest {
         try { compose.waitUntil(timeoutMs) { seen(text) } } catch (t: Throwable) { snap("zz-no-text"); throw t }
     }
 
-    /** Opens a piece from the library: on Today a new one can sit under the bar, and the tap would land there. */
-    private fun openFromLibrary(title: String) {
+    /** Opens a piece from the library and presses Listen: on Today a new one can sit under the bar, and the tap would land there. */
+    private fun openFromLibrary(title: String, play: Boolean = true) {
         waitTag("tab-library")
         compose.onNodeWithTag("tab-library").performClick()
         waitTag("new-folder")
         waitText(title)
         compose.waitForIdle()
         compose.onNodeWithText(title).performClick()
+        if (play) startListening()
     }
+
+    /** From wherever a piece opened, its text or the player, to the player reading aloud. */
+    private fun startListening() {
+        waitFor(60_000, "the text or the player") { tagged("listen") || tagged("play") }
+        if (tagged("play")) { if (!app.listener.state.value.let { it.playing || it.needsVoice }) compose.onNodeWithTag("play").performClick(); return }
+        waitFor(60_000, "the text to be ready") { tagged("outline") }
+        compose.onNodeWithTag("listen").performClick()
+        waitTag("play")
+    }
+
+    private fun tagged(t: String) = runCatching { compose.onAllNodesWithTag(t, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
     /** What the reading threads are doing, and the end of the engine log, for when something hangs. */
     private fun diagnose() {
@@ -155,8 +167,8 @@ class ListenTest {
         app.models.rescan()
 
         scenario = ActivityScenario.launch(share("Worth a listen https://en.wikipedia.org/wiki/Sleep", "Sleep - Wikipedia"))
-        // A shared link opens straight in the player.
-        try { waitTag("play", 90_000) } catch (t: Throwable) {
+        // A shared link opens to its text, quiet.
+        try { waitTag("listen", 90_000); waitTag("outline", 60_000) } catch (t: Throwable) {
             snap("20-zz-not-opened")
             val c = java.net.URL("https://en.wikipedia.org/wiki/Sleep").openConnection() as java.net.HttpURLConnection
             throw AssertionError("The shared page didn't open. The site answers ${runCatching { c.responseCode }}, asked if ${app.settings.current.folderAsked}, saved ${app.reads.reads.value.size}", t)
@@ -168,7 +180,9 @@ class ListenTest {
         assertTrue("Too little text: ${read.words} words", read.words > 300)
         assertTrue("Footnote marks left in: ${Regex("\\[\\d+]").find(all)?.value}", !Regex("\\[\\d+]").containsMatchIn(all))
         assertTrue("Wikipedia menu left in", !all.contains("Jump to content"))
-        snap("20-a-player-opened")
+        snap("20-a-text-opened")
+        assertTrue("Playing before Listen", !app.listener.state.value.playing)
+        startListening()
         compose.waitForIdle()
         // The 2-core emulator is slow: give it room.
         // The voice loads while the text is prepared, so either can be ready first.
@@ -282,6 +296,84 @@ class ListenTest {
         snap("30-d-next-chapter")
     }
 
+    /**
+     * A book comes in open at the first chapter of its own contents list, as text and without a sound. Listen
+     * goes on from where it was read, Read comes back to where it was heard, and adding it again keeps all that.
+     */
+    @Test fun t31_readFirst_onePlace() {
+        clearReads()
+        E2e.installModel(phonon())
+        app.models.rescan()
+        val names = listOf("The Reader of Maps", "Miss Plum", "The Hat and the Glue")
+        val line = "The tide came in twice that day. “Not today,” said Miss Plum. By evening the 3 boats were level with the wall. A gull walked the length of the rail."
+        val f = java.io.File(app.cacheDir, "marigold.epub")
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
+            fun put(n: String, t: String) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() }
+            put("META-INF/container.xml", """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""")
+            val ids = listOf("half", "c0", "c1", "c2")
+            put("book.opf", """<package><metadata><dc:title>Marigold</dc:title><dc:creator>Ann Made-up</dc:creator></metadata><manifest><item id="toc" href="toc.ncx" media-type="application/x-dtbncx+xml"/>""" +
+                ids.joinToString("") { """<item id="$it" href="$it.xhtml" media-type="application/xhtml+xml"/>""" } + """</manifest><spine toc="toc">""" + ids.joinToString("") { """<itemref idref="$it"/>""" } + "</spine></package>")
+            put("toc.ncx", "<ncx><navMap>" + (listOf("BOOKS FOR CHILDREN") + names.map { it.uppercase() }).mapIndexed { i, n -> """<navPoint><navLabel><text>$n</text></navLabel><content src="${ids[i]}.xhtml"/></navPoint>""" }.joinToString("") + "</navMap></ncx>")
+            put("half.xhtml", "<html><body><p>BOOKS FOR CHILDREN</p><p>The Paper Boat</p></body></html>")
+            names.forEachIndexed { i, n -> put("c$i.xhtml", "<html><body><p>$n</p>" + "<p>$line</p>".repeat(12) + "</body></html>") }
+        }
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitTag("tab-library")
+        val vm = { act: (com.emilioeh.voicenotes.ui.AppViewModel) -> Unit -> scenario!!.onActivity { act(androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java]) } }
+        vm { it.importDocument(android.net.Uri.fromFile(f)) }
+        waitTag("reading", 60_000)
+        waitTag("outline")
+        waitText(names[0])
+        snap("31-a-opened")
+        val book = app.reads.reads.value.first()
+        assertTrue("Playing by itself", !app.listener.state.value.playing)
+        assertTrue("It didn't open at the first chapter: ${book.position}", book.position > 0)
+
+        // Read on by hand.
+        val d = E2e.device
+        repeat(2) { d.swipe(d.displayWidth / 2, (d.displayHeight * 0.7).toInt(), d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), 40); Thread.sleep(700); compose.waitForIdle() }
+        waitFor(5_000, "the place to follow the reading") { app.reads.get(book.id)!!.position > book.position }
+        val read = app.reads.get(book.id)!!.position
+        snap("31-b-read-on")
+        compose.onNodeWithTag("listen").performClick()
+        waitFor(60_000, "the player") { app.listener.state.value.let { it.readId == book.id && it.sentences.isNotEmpty() } }
+        assertTrue("Listening starts at ${app.listener.state.value.sentence}, reading was at $read", app.listener.state.value.sentence in read..read + 1)
+        waitHeardPast(read to 0, 240_000, "the voice to go on from there")
+        waitFor(120_000, "a few sentences") { app.listener.state.value.sentence >= read + 3 }
+        snap("31-c-player")
+        compose.onNodeWithTag("read-text").performClick()
+        waitTag("reading")
+        val heard = app.listener.state.value.sentence
+        assertTrue("Still playing", !app.listener.state.value.playing)
+        Thread.sleep(500); compose.waitForIdle()
+        snap("31-d-text-again")
+        assertTrue("The text is at ${app.reads.get(book.id)!!.position}, listening was at $heard", app.reads.get(book.id)!!.position == heard)
+
+        // The outline is the book's own list, and goes to a chapter.
+        compose.onNodeWithTag("outline").performClick()
+        waitTag("contents-front")
+        snap("31-e-outline")
+        compose.onNode(hasText(names[2]) and hasAnyAncestor(hasTestTag("contents-list")), useUnmergedTree = true).performClick()
+        waitFor(10_000, "the last chapter") { app.reads.get(book.id)!!.position > heard + 5 }
+        compose.waitForIdle()
+        snap("31-f-chapter")
+        val at = app.reads.get(book.id)!!.position
+
+        // Left and opened again: the text, at that place.
+        E2e.device.pressBack(); compose.waitForIdle()
+        openFromLibrary("Marigold", play = false)
+        waitTag("reading"); waitTag("outline")
+        Thread.sleep(800); compose.waitForIdle()
+        snap("31-g-opened-again")
+        assertTrue("The place moved: ${app.reads.get(book.id)!!.position} instead of $at", app.reads.get(book.id)!!.position == at)
+
+        // The same file again doesn't make a second book.
+        vm { it.importDocument(android.net.Uri.fromFile(f)) }
+        Thread.sleep(4_000); compose.waitForIdle()
+        assertTrue("${app.reads.reads.value.size} books after adding it twice", app.reads.reads.value.size == 1)
+        assertTrue("The place was lost", app.reads.get(book.id)!!.position == at)
+    }
+
     /** The list of voices in the player: hear one, pick one, keep a favorite; the piece goes on in the new voice. */
     @Test fun t21_pickAVoice() {
         clearReads()
@@ -292,7 +384,7 @@ class ListenTest {
             "But the team was worried. Costs rose too, and nobody knew why. " +
             "Then Maria found the answer. It was a billing mistake from March. ".repeat(12)
         scenario = ActivityScenario.launch(share(text, "Voice test"))
-        waitTag("play", 30_000)
+        startListening()
         waitHeardPast(0 to 0, 240_000, "the first words")
         val teddy = Voices.all.first { it.name == "Teddy" }
         compose.onNodeWithTag("voice-chip").performClick()
@@ -557,9 +649,12 @@ class ListenTest {
                     Thread.sleep(800); compose.waitForIdle()
                 }
                 compose.onNodeWithText(read.title).performClick()
-                // Opening a piece goes straight to the player.
+                // A new piece opens to its text.
+                waitTag("reading")
+                waitTag("outline")
+                snap("22-${v.name}-a1-text")
+                startListening()
                 waitTag("mark")
-                if (compose.onAllNodesWithTag("listen").fetchSemanticsNodes().isNotEmpty()) problems += "${v.name}: opened the text page, not the player"
                 snap("22-${v.name}-b-player")
                 waitFor(240_000, "words in focus mode") {
                     val s = app.listener.state.value

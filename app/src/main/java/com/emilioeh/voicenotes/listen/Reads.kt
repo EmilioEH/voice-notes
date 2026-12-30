@@ -62,6 +62,12 @@ data class Read(
     val said: Map<String, String> = emptyMap(),
     /** The same for one place only: "sentence:word", counted from 0. */
     val saidAt: Map<String, String> = emptyMap(),
+    /** The contents list its file came with; null when it was saved before the app kept it, or has none to keep. */
+    val contents: List<Chapter>? = null,
+    /** How it was open last: [TEXT] or [PLAYER]. Null when that wasn't noted yet. */
+    val view: String? = null,
+    /** When it was open last. */
+    val openedAt: Long = 0,
 ) {
     /** Their choices for words in sentence [i], by the word's place in it. */
     fun saidHere(i: Int): Map<Int, String> =
@@ -79,10 +85,15 @@ data class Read(
         .apply { if (links != null) put("links", links) }
         .apply { if (said.isNotEmpty()) put("said", JSONObject(said)) }
         .apply { if (saidAt.isNotEmpty()) put("saidAt", JSONObject(saidAt)) }
+        .apply { if (contents != null) put("contents", Contents.toJson(contents)) }
+        .apply { if (view != null) put("view", view).put("openedAt", openedAt) }
         .apply { if (moments.isNotEmpty()) put("moments", JSONArray().apply { moments.forEach { put(it.toJson()) } }) }
         .put("blocks", JSONArray().apply { blocks.forEach { put(JSONObject().put("t", it.text).put("h", it.heading).apply { if (it.page > 0) put("p", it.page) }) } })
 
     companion object {
+        const val TEXT = "text"
+        const val PLAYER = "player"
+
         private fun texts(o: JSONObject?): Map<String, String> = o?.let { x -> x.keys().asSequence().associateWith { x.getString(it) } }.orEmpty()
 
         fun fromJson(o: JSONObject): Read {
@@ -97,6 +108,8 @@ data class Read(
                 heardDays = o.optJSONArray("heard")?.let { h -> (0 until h.length()).map { h.getLong(it) } }.orEmpty(),
                 links = if (o.has("links")) o.optBoolean("links") else null,
                 said = texts(o.optJSONObject("said")), saidAt = texts(o.optJSONObject("saidAt")),
+                contents = o.optJSONArray("contents")?.let(Contents::fromJson),
+                view = o.optString("view").ifBlank { null }, openedAt = o.optLong("openedAt"),
             )
         }
     }
@@ -167,6 +180,13 @@ class ReadStore(context: Context) {
             unsaved.remove(id) // first, so a place noted from here on is written again
             get(id)?.let(::write)
         }
+    }
+
+    /** It's open now, as [view], which is how it opens the next time. */
+    @Synchronized
+    fun opened(id: String, view: String) {
+        val r = get(id) ?: return
+        setPlace(r.copy(view = view, openedAt = System.currentTimeMillis()))
     }
 
     /** Keeps the answer to whether links and fact checks look into it. */
@@ -255,8 +275,8 @@ class ReadStore(context: Context) {
     private fun document(bytes: ByteArray, mime: String?, name: String?): Article =
         when (Documents.kindOf(bytes.copyOf(minOf(bytes.size, 8)), mime, name)) {
             Documents.Kind.PDF -> {
-                val (pages, info) = PdfText.read(appContext, bytes)
-                Documents.pdf(pages, info, Documents.titleFromName(name))
+                val pdf = PdfText.read(appContext, bytes)
+                Documents.pdf(pdf.pages, pdf.title, Documents.titleFromName(name), pdf.marks)
             }
             Documents.Kind.EPUB -> Documents.epub(bytes, Documents.titleFromName(name))
             null -> throw IllegalStateException("Only web pages, PDF and EPUB files can be read aloud.")
@@ -264,13 +284,38 @@ class ReadStore(context: Context) {
 
     private fun saveArticle(url: String, article: Article): Read {
         if (article.blocks.isEmpty()) throw IllegalStateException("No text was found to read.")
+        again(url, article)?.let { return it }
         val r = Read(
             id = "r" + System.currentTimeMillis().toString(36),
             url = url, title = article.title, site = article.site,
-            createdAt = System.currentTimeMillis(), blocks = article.blocks,
-        )
+            createdAt = System.currentTimeMillis(), blocks = article.blocks, contents = article.contents, view = Read.TEXT,
+        ).let { startAtChapterOne(it) }
         save(r)
         return r
+    }
+
+    /** A book opens at its first chapter, with the front pages above it. */
+    private fun startAtChapterOne(r: Read): Read {
+        val list = r.contents?.takeIf { r.site != "PDF" } ?: return r
+        val first = list.firstOrNull { !it.extra }?.block ?: return r
+        if (first == 0 || first > r.blocks.size / 4) return r
+        val (sentences, from) = kotlinx.coroutines.runBlocking { Sentences.of(r.blocks) }
+        return r.copy(position = from.indexOfFirst { it >= first }.coerceAtLeast(0), sentences = sentences.size)
+    }
+
+    /**
+     * The same book added again: the one that's here gets the outline of the new copy and keeps its place,
+     * marks and folder. Null when it isn't here yet.
+     */
+    @Synchronized
+    private fun again(url: String, article: Article): Read? {
+        if (url.isNotBlank() || article.contents == null) return null
+        val key = Contents.key(article.title)
+        for (old in _reads.value.filter { it.url.isBlank() && it.site == article.site && Contents.key(it.title) == key }) {
+            val where = Contents.match(old.blocks, article.blocks) ?: continue
+            return old.copy(contents = Contents.moved(article.contents, where)).also { save(it) }
+        }
+        return null
     }
 
     /**

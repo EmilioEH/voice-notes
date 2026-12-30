@@ -7,6 +7,11 @@ import androidx.lifecycle.viewModelScope
 import com.emilioeh.voicenotes.VoiceNotesApp
 import com.emilioeh.voicenotes.audio.Importer
 import com.emilioeh.voicenotes.data.ListQuery
+import com.emilioeh.voicenotes.listen.Block
+import com.emilioeh.voicenotes.listen.Chapter
+import com.emilioeh.voicenotes.listen.ListenState
+import com.emilioeh.voicenotes.listen.Read
+import com.emilioeh.voicenotes.listen.Sentences
 import com.emilioeh.voicenotes.usb.NotraImport
 import com.emilioeh.voicenotes.work.Notifier
 import com.emilioeh.voicenotes.models.ModelKind
@@ -44,7 +49,7 @@ sealed class Screen {
     data class HfBrowser(val kind: ModelKind) : Screen()
     data object Runs : Screen()
     data class FolderView(val id: String) : Screen()
-    /** A web page saved to listen to, as a clean reading page. */
+    /** The text of a page, a file or a book, to read. With [jump] it shows a passage found there and keeps its place where it was. */
     data class Reading(val id: String, val jump: Jump? = null) : Screen()
     /** Focus mode: listening to a saved page with big controls. */
     data class Focus(val id: String) : Screen()
@@ -219,7 +224,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importShared(text: String, subject: String?, folderId: String? = null) {
         viewModelScope.launch {
             _fetching.value = true
-            message("Getting the page ready to listen…")
+            message("Getting the page ready…")
             val r = runCatching { withContext(Dispatchers.IO) { core.reads.addFromShare(text, subject) } }
             _fetching.value = false
             r.onSuccess { read -> openNew(read.id, folderId) }
@@ -246,12 +251,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Something new to listen to: file it in [folderId] (if it still exists) and open the player, with back going to that folder. */
+    /** Something new to listen to: file it in [folderId] (if it still exists) and open it, with back going to that folder. */
     private fun openNew(readId: String, folderId: String?) {
         val folder = core.folders.get(folderId)
         if (folder != null) core.reads.setFolder(readId, folder.id)
         val under = if (folder != null) folderStack(folder.id) else listOf(Screen.Home) + _stack.value.filter { it == Screen.Library }.take(1)
-        _stack.value = under + Screen.Focus(readId)
+        _stack.value = under + placeFor(readId)
+    }
+
+    /** Text or player, whichever [id] was open in last; a new piece opens to its text. What's playing stays in the player. */
+    private fun placeFor(id: String): Screen {
+        val r = core.reads.get(id)
+        val playing = core.listener.state.value.let { it.readId == id && it.playing }
+        // Before the app noted how a piece was open, it was always in the player.
+        val player = playing || r?.view == Read.PLAYER || r?.view == null && (r?.sentences ?: 0) > 0
+        return if (player) Screen.Focus(id) else Screen.Reading(id)
+    }
+
+    /** Opens a piece the way it was left, at its place, without a sound. */
+    fun openRead(id: String) = navigate(placeFor(id))
+
+    /** The piece the player should start as soon as it's open. */
+    private var startsPlaying: String? = null
+    internal fun takeStart(id: String): Boolean = (startsPlaying == id).also { if (it) startsPlaying = null }
+
+    /** Reads [id] aloud, from [sentence] or from its place. */
+    fun listen(id: String, sentence: Int? = null) {
+        if (sentence != null) placeAt(id, sentence)
+        startsPlaying = id
+        val stack = _stack.value
+        when (val top = stack.last()) {
+            // The text and the player are two sides of one page: back leaves both.
+            is Screen.Reading -> _stack.value = (stack.dropLast(1).let { if (it.lastOrNull() == Screen.Focus(id)) it.dropLast(1) else it }) + Screen.Focus(id)
+            else -> if (top == Screen.Focus(id)) core.listener.play().also { startsPlaying = null } else navigate(Screen.Focus(id))
+        }
+    }
+
+    /** From the player to the text, at the same place. */
+    fun readText(id: String) {
+        val l = core.listener
+        if (l.state.value.readId == id) l.pause()
+        core.reads.opened(id, Read.TEXT)
+        replaceTop(Screen.Reading(id))
+    }
+
+    /** The one place reading and listening share. */
+    fun placeAt(id: String, sentence: Int, of: Int = core.reads.get(id)?.sentences ?: 0) {
+        val l = core.listener
+        if (l.state.value.let { it.readId == id && it.sentences.isNotEmpty() }) l.readTo(sentence)
+        else core.reads.setPosition(id, sentence, of, heard = false)
+    }
+
+    /** The text of the piece looked at last, cut into sentences, so turning back to it is instant. */
+    private var text: Triple<List<Block>, List<Chapter>?, ListenState>? = null
+
+    /** [r]'s text with its chapters, prepared off the main thread. */
+    suspend fun textOf(r: Read): ListenState {
+        text?.let { (b, c, t) -> if (b === r.blocks && c === r.contents && t.readId == r.id) return t }
+        return withContext(Dispatchers.Default) {
+            val (sentences, from) = Sentences.of(r.blocks)
+            ListenState.of(r, sentences.map { it.first }, from)
+        }.also { text = Triple(r.blocks, r.contents, it) }
     }
 
     /** Today, the Library, then each folder down to [folderId]. */
@@ -281,10 +341,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importDocument(uri: Uri, folderId: String? = null) {
         viewModelScope.launch {
             _fetching.value = true
-            message("Getting the file ready to listen…")
+            message("Getting the file ready…")
+            val started = System.currentTimeMillis()
             val r = runCatching { core.reads.addDocument(uri) }
             _fetching.value = false
-            r.onSuccess { read -> openNew(read.id, folderId) }
+            r.onSuccess { read ->
+                val old = read.createdAt < started
+                openNew(read.id, folderId ?: read.folderId)
+                if (old) message("You already had this book. It kept its place, and its outline is up to date.")
+            }
                 .onFailure {
                     android.util.Log.w("VoiceNotesListen", "file failed", it)
                     message(it.message ?: "Couldn't open that file.")
@@ -292,13 +357,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Opens focus mode at a marked passage. */
-    fun listenFrom(readId: String, sentence: Int) {
-        val listener = core.listener
-        if (listener.state.value.readId == readId) listener.seek(sentence)
-        else core.reads.get(readId)?.let { core.reads.setPosition(readId, sentence, it.sentences, heard = false) }
-        navigate(Screen.Focus(readId))
-    }
+    /** Plays from a marked passage. */
+    fun listenFrom(readId: String, sentence: Int) = listen(readId, sentence)
 
     /** Saves the passage being listened to as a moment. */
     fun markMoment() {

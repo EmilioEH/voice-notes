@@ -24,7 +24,7 @@ internal object SleepRules {
 
     /**
      * The sentence the next chapter starts with, coming from sentence [at], or how many there are when this
-     * is the last one. A heading straight after another ("Chapter 2", then its title) starts nothing new.
+     * is the last one. [headings] says of each sentence whether a chapter starts at it. A heading straight after another ("Chapter 2", then its title) starts nothing new.
      */
     fun chapterEnd(headings: List<Boolean>, at: Int): Int {
         var i = at.coerceAtLeast(0)

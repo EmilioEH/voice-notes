@@ -78,6 +78,10 @@ data class ListenState(
     val paragraphs: List<Int> = emptyList(),
     /** Which sentences are headings (chapters and sections). */
     val headings: List<Boolean> = emptyList(),
+    /** What the outline lists (see [Contents.of]). */
+    val chapters: List<ChapterAt> = emptyList(),
+    /** Which sentences a chapter starts at. */
+    val starts: List<Boolean> = emptyList(),
     /** The PDF page each sentence is on, from 1; empty when the piece has no pages. */
     val pages: List<Int> = emptyList(),
     /** Seconds of speech per word at normal speed, measured from what the voice has made (0 until it has made some). */
@@ -89,6 +93,20 @@ data class ListenState(
     val secPerWord: Float get() = (if (measuredSecPerWord > 0f) measuredSecPerWord else 0.4f) / speed.coerceAtLeast(0.25f)
 
     companion object {
+        /** What there is to know of [r]'s text, cut into [sentences] that come from the blocks [blockOf]; paused, at its place. */
+        fun of(r: Read, sentences: List<String>, blockOf: IntArray): ListenState {
+            val chapters = Contents.at(Contents.of(r), blockOf)
+            val begins = BooleanArray(sentences.size).also { b -> chapters.forEach { b[it.sentence] = true } }
+            // A chapter's title is a heading, also in a book that only shows it by its size.
+            val titled = chapters.filter { c -> r.blocks.getOrNull(blockOf[c.sentence])?.text?.let { Contents.same(c.title, it) } == true }.mapTo(HashSet()) { blockOf[it.sentence] }
+            return ListenState(
+                readId = r.id, title = r.title, sentences = sentences, sentence = r.position.coerceIn(0, maxOf(0, sentences.size - 1)),
+                paragraphs = blockOf.toList(), headings = blockOf.map { it in titled || r.blocks.getOrNull(it)?.heading == true },
+                chapters = chapters, starts = begins.asList(),
+                pages = if (r.blocks.any { it.page > 0 }) blockOf.map { r.blocks.getOrNull(it)?.page ?: 0 } else emptyList(),
+            )
+        }
+
         fun splitWords(s: String) = s.split(Regex("\\s+")).filter { it.isNotBlank() }
     }
 }
@@ -217,28 +235,28 @@ class Listener(
         val installed = VOICE_ID in models.installed.value
         // The voice loads while the text is prepared.
         if (installed) loadVoice()
-        val ps = withContext(Dispatchers.Default) {
+        val (ps, text) = withContext(Dispatchers.Default) {
             cacheRoot.deleteRecursively()
             Said.load(context)
-            Sentences.of(r.blocks)
-        }.let { (sentences, from) -> if (opening == readId) blockOf = from; sentences }
+            val (sentences, from) = Sentences.of(r.blocks)
+            if (opening == readId) blockOf = from
+            sentences to ListenState.of(r, sentences.map { it.first }, from)
+        }
         if (opening != readId) return
         opening = null
         note("prepared ${r.blocks.size} blocks into ${ps.size} sentences in ${System.currentTimeMillis() - t0} ms")
         pairs = ps
         spokenSec = 0.0; spokenWords = 0
-        cursor = r.position.coerceIn(0, maxOf(0, ps.size - 1))
+        cursor = text.sentence
         val there = VOICE_ID in models.installed.value // it may have come while the text was prepared
         // The voice may finish loading, or fail to, at this very moment: what it says about that stays.
-        _state.update { was -> ListenState(
-            readId = r.id, error = was.error, title = r.title, sentences = ps.map { it.first }, sentence = cursor,
-            paragraphs = blockOf.toList(), headings = blockOf.map { r.blocks.getOrNull(it)?.heading == true },
-            pages = if (r.blocks.any { it.page > 0 }) blockOf.map { r.blocks.getOrNull(it)?.page ?: 0 } else emptyList(),
+        _state.update { was -> text.copy(
+            error = was.error,
             needsVoice = !there, voice = was.voice,
             speed = prefs.getFloat(PREF_SPEED, 1f), loadingVoice = there && phonon == null && was.error == null,
         ) }
         openedAt = System.currentTimeMillis()
-        reads.setPosition(r.id, cursor, ps.size)
+        reads.setPosition(r.id, cursor, ps.size, heard = false)
         if (there) loadVoice()
         followVoice() // shows a download that's already going
     }
@@ -339,9 +357,12 @@ class Listener(
         seek(target.coerceAtLeast(0))
     }
 
+    /** Follows a place reached by reading, not listening. */
+    fun readTo(sentence: Int) = seek(sentence, heard = false)
+
     fun forward() = seek((_state.value.sentence + 1).coerceAtMost(maxOf(0, pairs.size - 1)))
 
-    fun seek(sentence: Int) {
+    fun seek(sentence: Int, heard: Boolean = true) {
         if (pairs.isEmpty()) return
         cursor = sentence.coerceIn(0, pairs.size - 1)
         _state.update { it.copy(sentence = cursor, word = 0, finished = false) }
@@ -351,7 +372,7 @@ class Listener(
         player?.seek(cursor)
         // Work for the old place stops, so the new one starts right away.
         if (!made.containsKey(cursor) && making >= 0 && making != cursor) phonon?.stop()
-        _state.value.readId?.let { reads.setPosition(it, cursor, pairs.size) }
+        _state.value.readId?.let { reads.setPosition(it, cursor, pairs.size, heard) }
     }
 
     /**
@@ -459,7 +480,7 @@ class Listener(
 
     internal fun startSleep(s: Sleep) {
         clearSleep()
-        if (s.minutes == null) stopAt = SleepRules.chapterEnd(_state.value.headings, _state.value.sentence)
+        if (s.minutes == null) stopAt = SleepRules.chapterEnd(_state.value.starts, _state.value.sentence)
         _sleep.value = s
         note("sleep timer: ${s.minutes?.let { "$it min" } ?: "end of chapter, sentence $stopAt"}")
         sleepJob = restScope.launch { countSleep() }
@@ -485,7 +506,7 @@ class Listener(
             for (i in s.sentences.indices) c[i + 1] = c[i] + ListenState.splitWords(s.sentences[i]).size
             wordsBefore = s.sentences to c
         }
-        val end = SleepRules.chapterEnd(s.headings, s.sentence).coerceAtMost(s.sentences.size)
+        val end = SleepRules.chapterEnd(s.starts, s.sentence).coerceAtMost(s.sentences.size)
         if (s.sentence >= s.sentences.size) return 0
         return ((cum[end] - cum[s.sentence] - s.word).coerceAtLeast(0) * s.secPerWord * 1000).toLong()
     }
@@ -1107,7 +1128,7 @@ class Listener(
                         written = 0; segs.clear(); wSentence = s; wOffset = 0; buf = null
                         heardOffset = 0; flowing = false; dryAt = 0L
                         // "End of chapter" means the one gone to.
-                        if (stopAt >= 0) stopAt = SleepRules.chapterEnd(_state.value.headings, s)
+                        if (stopAt >= 0) stopAt = SleepRules.chapterEnd(_state.value.starts, s)
                         onHeard(s, 0, waiting = false, ended = false)
                     }
                     val t = track ?: newTrack(sampleRate).also { track = it }
