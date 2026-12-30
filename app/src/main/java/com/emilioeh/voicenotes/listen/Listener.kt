@@ -301,8 +301,9 @@ class Listener(
         sleepOnPlay(starting = !s.playing)
         val now = System.currentTimeMillis()
         if (!s.playing && (asked == null || now - openedAt > 1_500)) asked = Asked("play", now)
-        if (phonon == null) loadVoice()
+        // Before the voice is asked for: if it fails right away, what it says about that stays.
         _state.update { it.copy(playing = true, finished = false, error = null) }
+        if (phonon == null) loadVoice()
         startMaking()
         val p = player ?: SentencePlayer().also { player = it; it.start(cursor) }
         p.paused = false
