@@ -154,6 +154,8 @@ abstract class HomeStage {
         for (i in 0 until 160) {
             if (there()) { compose.mainClock.advanceTimeBy(1_000); return }
             Thread.sleep(40)
+            // What waits on Android's own queue: a page can hear of its first change through it.
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             compose.mainClock.advanceTimeBy(100)
         }
         // Everything that tells a slow page from a stuck one.

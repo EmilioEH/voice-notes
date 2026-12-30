@@ -187,6 +187,8 @@ class Listener(
         e.giveUp = { !askHold }
     }
     private var player: SentencePlayer? = null
+    /** Held while the place moves, so what the player still says of the old one never undoes a skip. */
+    private val placing = Any()
     private val cacheRoot = File(context.cacheDir, "listen")
     private val prefs = context.getSharedPreferences("listen", Context.MODE_PRIVATE)
 
@@ -363,7 +365,7 @@ class Listener(
 
     fun forward() = seek((_state.value.sentence + 1).coerceAtMost(maxOf(0, pairs.size - 1)))
 
-    fun seek(sentence: Int, heard: Boolean = true) {
+    fun seek(sentence: Int, heard: Boolean = true): Unit = synchronized(placing) {
         if (pairs.isEmpty()) return
         cursor = sentence.coerceIn(0, pairs.size - 1)
         _state.update { it.copy(sentence = cursor, word = 0, finished = false) }
@@ -1098,6 +1100,11 @@ class Listener(
 
         fun seek(sentence: Int) { seekTo.set(sentence) }
 
+        /** Says what's heard, unless a skip is waiting: then it's already the past. */
+        private fun report(sentence: Int, offset: Int, waiting: Boolean = false, ended: Boolean = false) = synchronized(placing) {
+            if (seekTo.get() == null) onHeard(sentence, offset, waiting, ended)
+        }
+
         fun stop() {
             stopped = true
             if (::thread.isInitialized) thread.interrupt()
@@ -1130,7 +1137,7 @@ class Listener(
                         heardOffset = 0; flowing = false; dryAt = 0L
                         // "End of chapter" means the one gone to.
                         if (stopAt >= 0) stopAt = SleepRules.chapterEnd(_state.value.starts, s)
-                        onHeard(s, 0, waiting = false, ended = false)
+                        report(s, 0)
                     }
                     val t = track ?: newTrack(sampleRate).also { track = it }
                     _state.value.speed.let { if (it != trackSpeed) { t.speed(it); trackSpeed = it } }
@@ -1143,8 +1150,7 @@ class Listener(
                     volume.let { if (it != trackVolume) { t.setVolume(it); trackVolume = it } }
                     if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
 
-                    // What's being heard now. With a skip waiting, it's already the past.
-                    if (seekTo.get() != null) continue
+                    // What's being heard now.
                     val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
                     val seg = segs.lastOrNull { it.frame <= head }
                     val starving = head >= written
@@ -1159,7 +1165,7 @@ class Listener(
                     if (seg != null && !(held && head == 0L)) {
                         heardOffset = seg.offset + (head - seg.frame).toInt()
                         val ended = wSentence >= pairs.size && starving
-                        onHeard(seg.sentence, heardOffset, waiting = held, ended = ended)
+                        report(seg.sentence, heardOffset, waiting = held, ended = ended)
                         if (head > 0) asked?.let { q ->
                             asked = null
                             note("first sound ${System.currentTimeMillis() - q.at} ms after ${q.what}, sentence ${seg.sentence} of ${ListenState.splitWords(pairs[seg.sentence].first).size} words")
@@ -1169,7 +1175,7 @@ class Listener(
                             lastSentence = seg.sentence
                             segs.removeAll { it.frame < seg.frame }
                         }
-                    } else if (held) onHeard(wSentence, 0, waiting = true, ended = false)
+                    } else if (held) report(wSentence, 0, waiting = true)
 
                     if (wSentence >= minOf(pairs.size, stop)) { Thread.sleep(30); continue }
                     if (m == null || !flowing && !enough(m, wOffset)) { Thread.sleep(15); continue }
