@@ -68,6 +68,8 @@ object Documents {
         var page = 0
         for (href in spine) {
             val path = resolve(base, href)
+            // The book can start on a page that has nothing to read, like one that only says "Part One".
+            if (body == path && bodyFrom == null) bodyFrom = blocks.size
             val doc = pageAt(path) ?: continue
             val here = entries.filter { it.path == path }
             if (path in listPages && here.none { it.frag != null || !isBackMatter(it.title) }) continue
@@ -97,7 +99,6 @@ object Documents {
             val first = chapter.firstOrNull { it.heading }?.text
             if (first != null && isBackMatter(first)) continue
             if (chapter.none { !it.heading }) { waiting += here; continue }
-            if (body == path && bodyFrom == null) bodyFrom = blocks.size
             waiting.filter { !Contents.isAround(it.title) }.forEach { chapters += Chapter(it.title, blocks.size, it.level) }
             waiting.clear()
             for (e in here) {

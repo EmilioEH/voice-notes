@@ -124,13 +124,6 @@ class ContentsTest {
         assertEquals(listOf("$long And so on.", "The end."), moved.map { old[it.block + 1] })
     }
 
-    @Test fun kept() {
-        val r = Read("r", "", "Low Water", "Ann", 5, listOf(Block(long)), contents = listOf(Chapter("One", 0), Chapter("Two", 0, 1), Chapter("Notes", 0, 0, true)), view = Read.PLAYER, openedAt = 7)
-        assertEquals(r, Read.fromJson(org.json.JSONObject(r.toJson().toString())))
-        val before = org.json.JSONObject(r.toJson().toString()).apply { remove("contents"); remove("view"); remove("openedAt") }
-        assertEquals(r.copy(contents = null, view = null, openedAt = 0), Read.fromJson(before))
-    }
-
     /** The written words beside the spoken ones: quote marks, numbers and short forms don't throw it off. */
     @Test fun whereEachSentenceIsWritten() {
         val text = "Mr. Fennel paid \$12 in 1984. “Is that all?” said Miss Plum. He nodded… It was 9:30, and the 2nd boat had gone."

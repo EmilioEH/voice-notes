@@ -144,4 +144,12 @@ class BookPagesTest : HomeStage() {
         assertEquals("text", opens(r.copy(view = Read.TEXT, sentences = 90)))
         assertEquals("player", opens(r.copy(view = Read.PLAYER, sentences = 90)))
     }
+
+    /** The outline and how it was left are saved, and pieces from before this version still open. */
+    @Test fun kept() {
+        val r = Read("r", "", "Low Water", "Ann", 5, listOf(Block(said)), contents = listOf(Chapter("One", 0), Chapter("Two", 0, 1), Chapter("Notes", 0, 0, true)), view = Read.PLAYER, openedAt = 7)
+        assertEquals(r, Read.fromJson(org.json.JSONObject(r.toJson().toString())))
+        val before = org.json.JSONObject(r.toJson().toString()).apply { remove("contents"); remove("view"); remove("openedAt") }
+        assertEquals(r.copy(contents = null, view = null, openedAt = 0), Read.fromJson(before))
+    }
 }
