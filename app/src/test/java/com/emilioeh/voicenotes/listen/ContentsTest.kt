@@ -198,8 +198,9 @@ A new one.</pre></section></body></html>""",
 
     /** PDFs: bookmarks land on their own titles in order, and without any the size of the letters tells. */
     @Test fun pdfs() {
-        val body = List(12) { "The tide came in twice that day and nobody on the pier looked at the clock at all." }
-        fun page(vararg top: String) = (top.toList() + body).joinToString("\n")
+        val words = "tide lamp gull rope wind boat rail wall storm bell net sail".split(' ')
+        val body = HashSet<String>()
+        fun page(vararg top: String) = (top.toList() + words.map { "The $it by the ${top[0].lowercase()} went past twice and nobody on the pier looked up at all." }.onEach { body += it }).joinToString("\n")
         val pages = listOf(page("Low Water"), page("Chapter 1", "The Pier"), page("1.1 Boats", "They came."), page("Chapter 2", "The Lamp"), page("LOOK OUT"), page("Chapter 3", "The Gull"))
         val marked = Documents.pdf(pages, "Low Water", null, listOf(PdfText.Mark("The Pier", 2, 0), PdfText.Mark("Boats", 3, 1), PdfText.Mark("Odd One", 1, 0), PdfText.Mark("The Lamp", 4, 0), PdfText.Mark("The Gull", 6, 0)))
         val c = marked.contents!!

@@ -124,6 +124,7 @@ object Contents {
             .map { if (key(it.title) == book) it.copy(title = bookTitle) else it }
             .sortedBy { it.block }.distinctBy { it.block to key(it.title) }
         list = named(list)
+        val front = list.filter { before.matches(it.title) }.map { it.block }
         list = withText(list, book)
         val by = key(author).takeIf { it.length >= 6 }
         fun around(i: Int): Boolean {
@@ -138,8 +139,9 @@ object Contents {
         // One long piece, named like the book: that's what there is to read.
         if (first < 0) first = list.indices.firstOrNull { key(list[it].title) == book && !list[it].extra } ?: return list.map { it.copy(level = 0) }
         // Something ahead of the contents page or the copyright page: an edition, a second title.
-        val page = list.take(first + 6).indexOfLast { before.matches(it.title) }
-        if (page > first && (first..page).none { numbered(list[it].title) }) (page + 1..list.lastIndex).firstOrNull { !out[it] }?.let { first = it }
+        val start = list[first].block
+        val page = front.lastOrNull { b -> b > start && list.count { it.block in start until b } <= 5 }
+        if (page != null && list.none { it.block in start until page && numbered(it.title) }) list.indices.firstOrNull { !out[it] && list[it].block >= page }?.let { first = it }
         val last = maxOf(first, out.indexOfLast { !it })
         val marked = list.mapIndexed { i, c -> c.copy(extra = i < first || i > last) }
             // Pages with nothing of their own to read would only lead to the chapter after them.
@@ -158,7 +160,7 @@ object Contents {
             val label = bare.matches(a.title)
             val under = b != null && b.block == a.block && !bare.matches(b.title) && !b.extra && !isAround(b.title) && b.level >= a.level &&
                 // Its only one: with more beside it, the first line is a part and holds them.
-                if (b.level > a.level) c == null || c.level < b.level else label && !piece.matches(b.title) && (c == null || bare.matches(c.title) || piece.matches(c.title))
+                if (b.level > a.level) (c == null || c.level < b.level) && !numbered(b.title) else label && !piece.matches(b.title) && (c == null || bare.matches(c.title) || piece.matches(c.title))
             if (under && label) { out += a.copy(title = a.title.trimEnd('.', ':', ' ') + ": " + b!!.title); i += 2; continue }
             if (under && !numbered(b!!.title)) { out += a; i += 2; continue }
             out += a; i++
