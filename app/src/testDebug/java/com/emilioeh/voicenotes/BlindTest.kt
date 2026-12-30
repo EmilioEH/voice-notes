@@ -26,7 +26,7 @@ class BlindTest {
                 val t0 = System.currentTimeMillis()
                 val a = if (f.extension == "pdf") PdfText.read(RuntimeEnvironment.getApplication(), bytes).let { p ->
                     o.put("marks", JSONArray().apply { p.marks.forEach { put(JSONArray().put(it.level).put(it.title).put(it.page)) } }); o.put("pages", p.pages.size)
-                    Documents.pdf(p.pages, p.title, name, p.marks)
+                    Documents.pdf(p.pages, p.title, name, p.marks, p.sizes)
                 } else Documents.epub(bytes, name)
                 o.put("ms", System.currentTimeMillis() - t0)
                 val r = Read("r", "", a.title, a.site, 0, a.blocks, contents = a.contents)
