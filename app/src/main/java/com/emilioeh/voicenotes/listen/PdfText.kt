@@ -49,13 +49,23 @@ object PdfText {
             private const val MARK = '\uE000'
             private const val BASE = 0xE100
 
+            /** Older Adobe fonts keep their other set of digits, and more, in places that have no character of their own. */
+            private fun plain(s: String) = if (s.none { it in '\uE000'..'\uF8FF' }) s else buildString {
+                for (c in s) when (c) {
+                    in '\uF643'..'\uF64C' -> append('0' + (c - '\uF643'))
+                    in '\uF730'..'\uF739' -> append('0' + (c - '\uF730'))
+                    in '\uE000'..'\uF8FF' -> Unit
+                    else -> append(c)
+                }
+            }
+
             /** The text, and for each of its lines the size most of it is in, in points to the nearest half. */
             fun apart(noted: String): Pair<String, List<Float>> {
                 val lines = noted.replace("\r", "").split('\n').map { line ->
                     val runs = line.split(MARK)
                     val by = HashMap<Int, Int>()
                     runs.drop(1).forEach { r -> if (r.isNotEmpty()) by[r[0].code - BASE] = (by[r[0].code - BASE] ?: 0) + r.length - 1 }
-                    runs[0] + runs.drop(1).joinToString("") { it.drop(1) } to (by.maxByOrNull { it.value }?.key ?: 0) / 2f
+                    (runs[0] + runs.drop(1).joinToString("") { it.drop(1) }).let(::plain) to (by.maxByOrNull { it.value }?.key ?: 0) / 2f
                 }
                 return lines.joinToString("\n") { it.first } to lines.map { it.second }
             }
