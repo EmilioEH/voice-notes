@@ -154,4 +154,59 @@ class ContentsTest {
         val twice = "Yes. No. Yes. No. Maybe so."
         assertEquals(listOf(0, 5, 9, 14, 18), Written.starts(twice, listOf("Yes.", "No.", "Yes.", "No.", "Maybe so.")).toList())
     }
+
+    /** Text in whatever tags a maker used, a chapter on a "page break", and pages the file itself calls something else. */
+    @Test fun anyWayItsPutTogether() {
+        val nav = """<html><body><nav epub:type="toc"><ol><li><a href="text/a.xhtml">Low Water</a><ol><li><a href="text/c1.xhtml">I</a></li><li><a href="text/c2.xhtml">II</a></li></ol></li><li><a href="text/z.xhtml">How This Was Made</a></li></ol></nav></body></html>"""
+        val pages = listOf("a", "c1", "c2", "z")
+        val a = Documents.epub(
+            zip(
+                "OEBPS/book.opf" to opf("Low Water", pages, """<item id="nav" properties="nav" href="nav.xhtml"/>"""),
+                "OEBPS/nav.xhtml" to nav,
+                "OEBPS/text/a.xhtml" to "<html><body><h1>Low Water</h1></body></html>",
+                "OEBPS/text/c1.xhtml" to """<html><body><section class="page-break-before"><h2>I</h2><div class="poem"><div>The tide goes out,</div><div>the <i>gull</i> comes in.</div></div><pre>One line,
+another.
+
+A new one.</pre></section></body></html>""",
+                "OEBPS/text/c2.xhtml" to "<html><body><h2>II</h2>Bare words on the page.<dl><dt>Pier</dt><dd>$long</dd></dl></body></html>",
+                "OEBPS/text/z.xhtml" to """<html><body epub:type="backmatter"><section epub:type="colophon"><h2>How This Was Made</h2><p>Set by hand.</p></section></body></html>""",
+            ),
+            null,
+        )
+        assertEquals(listOf("I", "The tide goes out,", "the gull comes in.", "One line, another.", "A new one.", "II", "Bare words on the page.", "Pier", long, "How This Was Made", "Set by hand."), a.blocks.map { it.text })
+        assertEquals(listOf("I", "II", "(How This Was Made)"), list(a.contents!!))
+    }
+
+    /** What isn't a chapter shows by where it leads, in any language: nothing under it, or only the names of the chapters. */
+    @Test fun strayLines() {
+        fun tidy(c: List<Chapter>, book: String = "Low Water", author: String = "", blocks: List<Block> = emptyList()) = list(Contents.tidy(c, book, null, blocks, author))
+        assertEquals(
+            listOf("Tome I—L'Eau", "Livre premier—Un pont", "Chapitre I: Le quai", "Chapitre II: La lampe", "Livre deuxième—Le soir", "Chapitre I: Trois bateaux"),
+            tidy(listOf(
+                Chapter("Un roman", 3), Chapter("Tome I—L'Eau", 3), Chapter("(1862)", 3, 1), Chapter("Livre premier—Un pont", 3), Chapter("Chapitre I", 3), Chapter("Le quai", 3, 1),
+                Chapter("Chapitre II", 9), Chapter("La lampe", 9, 1), Chapter("Livre deuxième—Le soir", 20), Chapter("Chapitre I", 20), Chapter("Trois bateaux", 20, 1),
+            )),
+        )
+        // The names of places group the stories all through this one.
+        val places = listOf("North", "South", "East").flatMapIndexed { i, p -> listOf(Chapter(p, 10 + i * 10), Chapter("Tale ${"abc"[i]}", 10 + i * 10), Chapter("Tale ${"xyz"[i]}", 15 + i * 10)) }
+        assertEquals(9, tidy(listOf(Chapter("Opening", 0)) + places).size - 1)
+        // A page that lists the chapters, under a name nobody would think of.
+        val names = listOf("The Pier", "The Lamp", "The Gull", "The Wall", "The Rail", "The Boat")
+        val text = (listOf("What You Will Find") + names).map { Block(it) } + names.flatMap { listOf(Block(it, heading = true)) + List(3) { Block(long) } }
+        assertEquals(names, tidy(listOf(Chapter("What You Will Find", 0)) + names.mapIndexed { i, n -> Chapter(n, 7 + i * 4) }, blocks = text).filter { !it.startsWith("(") })
+    }
+
+    /** PDFs: bookmarks land on their own titles in order, and without any the size of the letters tells. */
+    @Test fun pdfs() {
+        val body = List(12) { "The tide came in twice that day and nobody on the pier looked at the clock at all." }
+        fun page(vararg top: String) = (top.toList() + body).joinToString("\n")
+        val pages = listOf(page("Low Water"), page("Chapter 1", "The Pier"), page("1.1 Boats", "They came."), page("Chapter 2", "The Lamp"), page("LOOK OUT"), page("Chapter 3", "The Gull"))
+        val marked = Documents.pdf(pages, "Low Water", null, listOf(PdfText.Mark("The Pier", 2, 0), PdfText.Mark("Boats", 3, 1), PdfText.Mark("Odd One", 1, 0), PdfText.Mark("The Lamp", 4, 0), PdfText.Mark("The Gull", 6, 0)))
+        val c = marked.contents!!
+        assertEquals(listOf("The Pier", "  Boats", "The Lamp", "The Gull"), list(c.filter { it.title != "Odd One" }))
+        assertEquals(listOf("The Pier", "1.1 Boats", "The Lamp", "The Gull"), c.filter { it.title != "Odd One" }.map { marked.blocks[it.block].text })
+        val sizes = pages.map { p -> p.split("\n").map { if (it in body) 10f else if (it == "LOOK OUT" || it == "They came.") 10f else if (it == "1.1 Boats") 12f else 18f } }
+        val sized = Documents.pdf(pages, "Low Water", null, emptyList(), sizes)
+        assertEquals(listOf("Chapter 1 The Pier", "Chapter 2 The Lamp", "Chapter 3 The Gull"), sized.contents!!.filter { !it.extra }.map { it.title })
+    }
 }

@@ -277,7 +277,7 @@ class ReadStore(context: Context) {
         when (Documents.kindOf(bytes.copyOf(minOf(bytes.size, 8)), mime, name)) {
             Documents.Kind.PDF -> {
                 val pdf = PdfText.read(appContext, bytes)
-                Documents.pdf(pdf.pages, pdf.title, Documents.titleFromName(name), pdf.marks)
+                Documents.pdf(pdf.pages, pdf.title, Documents.titleFromName(name), pdf.marks, pdf.sizes)
             }
             Documents.Kind.EPUB -> Documents.epub(bytes, Documents.titleFromName(name))
             null -> throw IllegalStateException("Only web pages, PDF and EPUB files can be read aloud.")
