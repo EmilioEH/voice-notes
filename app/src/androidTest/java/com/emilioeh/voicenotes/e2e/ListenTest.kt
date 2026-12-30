@@ -296,10 +296,6 @@ class ListenTest {
         snap("30-d-next-chapter")
     }
 
-    /**
-     * A book comes in open at the first chapter of its own contents list, as text and without a sound. Listen
-     * goes on from where it was read, Read comes back to where it was heard, and adding it again keeps all that.
-     */
     /** On a real screen: size, fonts, time left and the way back, in the text and in the player. */
     @Test fun t32_readingComforts() {
         clearReads()
@@ -352,6 +348,10 @@ class ListenTest {
         app.settings.update { copy(readSize = com.emilioeh.voicenotes.data.Settings.READ_SIZE, readFont = com.emilioeh.voicenotes.data.ReadFont.USUAL) }
     }
 
+    /**
+     * A book comes in open at the first chapter of its own contents list, as text and without a sound. Listen
+     * goes on from where it was read, Read comes back to where it was heard, and adding it again keeps all that.
+     */
     @Test fun t31_readFirst_onePlace() {
         clearReads()
         E2e.installModel(phonon())
