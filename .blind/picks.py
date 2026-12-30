@@ -31,5 +31,16 @@ B=[ # second set, not touched until a fix is made
  ("pdf-freeculture","PDF book","https://www.free-culture.cc/freeculture.pdf"),("pdf-publicdomain","PDF book","https://thepublicdomain.org/thepublicdomain1.pdf"),
  ("pdf-content","PDF essays","https://craphound.com/content/Cory_Doctorow_-_Content.pdf"),("pdf-fcic","PDF report","https://fcic-static.law.stanford.edu/cdn_media/fcic-reports/fcic_final_report_full.pdf"),
 ]
+
+C=[ # third set, picked before looking, after the second one showed what PDFs still missed
+ ("janeeyre","novel",G%1260),("montecristo-fr","French novel",G%17989),("germinal-fr","French novel",G%5711),("regenta-es","Spanish novel",G%17073),
+ ("ulysses","novel",G%4300),("karamazov","novel",G%28054),("leviathan","nonfiction",G%3207),("comedy","poem",G%8800),("beowulf","poem",G%16328),
+ ("poe2","stories",G%2148),("princess-mars","novel",G%62),("trial","novel",G%7849),("macbeth","play",G%1533),("buddenbrooks-de","German novel",G%34811),
+ ("idpf-georgia","reference sample",ID%"georgia-pls-ssml.epub"),("idpf-moby","novel sample",ID%"moby-dick.epub"),
+ ("pdf-eloquentjs","PDF manual","https://eloquentjavascript.net/Eloquent_JavaScript.pdf"),("pdf-thinkbayes","PDF textbook","https://greenteapress.com/thinkbayes/thinkbayes.pdf"),
+ ("pdf-benkler","PDF book","http://www.benkler.org/Benkler_Wealth_Of_Networks.pdf"),("pdf-mackay","PDF textbook","https://www.inference.org.uk/itprnn/book.pdf"),
+ ("pdf-downandout","PDF novel","https://craphound.com/down/Cory_Doctorow_-_Down_and_Out_in_the_Magic_Kingdom.pdf"),
+ ("pdf-someone","PDF novel","https://craphound.com/someone/Cory_Doctorow_-_Someone_Comes_to_Town_Someone_Leaves_Town.pdf"),
+]
 A=A+[("z-"+n,"used while building",G%i) for n,i in [("alice",11),("holmes",1661),("moby",2701),("frankenstein",84),("oz",55),("twocities",98),("pride",1342),("pan",16)]]
-B=B+A
+B=C+B+A
