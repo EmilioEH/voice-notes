@@ -40,7 +40,7 @@ object Contents {
 
     /** A piece of a book by its name: "Part One", "Livre premier", "Akt 2", in the languages books here mostly come in. */
     private val piece = Regex(
-        "^(the )?((first|second|third|fourth|fifth|sixth|last|\\d+(st|nd|rd|th)) )?(chapter|part|book|section|act|scene|canto|volume|stave|letter|" +
+        "^(the )?((first|second|third|fourth|fifth|sixth|last|\\d+(st|nd|rd|th)) )?(chapter|part|book|section|act|scene|canto|volume|stave|letter|appendix|annexe|anhang|ap[ée]ndice|" +
             "chapitre|partie|livre|tome|acte|sc[èe]ne|chant|premi[èe]re partie|deuxi[èe]me partie|troisi[èe]me partie|" +
             "kapitel|teil|buch|band|akt|aufzug|szene|gesang|(erste[rs]?|zweite[rs]?|dritte[rs]?|vierte[rs]?) (teil|buch|kapitel|akt|aufzug)|" +
             "cap[íi]tulo|parte|libro|acto|escena|tomo|(primera|segunda|tercera|cuarta) parte|capitolo|atto|scena|ato|cena|livro|" +
@@ -108,6 +108,7 @@ object Contents {
             val afterColon = i > 0 && (words[i - 1].last() in ":.–—-?!" || words[i - 1].none { it.isLetter() } || i > 1 && numberWord.matches(words[i - 1]) && piece.matches(words[i - 2] + " 1") || i == 1 && roman.matches(words[0]))
             when {
                 roman.matches(bare) && bare != "I" || initials.matches(bare) -> w
+                i == 1 && bare.length == 1 && piece.matches(words[0]) -> w
                 bare.any { it.isLowerCase() } && bare.takeWhile { it.isUpperCase() }.length < 2 -> w
                 i > 0 && !afterColon && bare.lowercase() in small -> w.lowercase()
                 else -> w.lowercase().let { l -> val k = l.indexOfFirst { it.isLetter() }; if (k < 0) l else l.substring(0, k) + l[k].uppercase() + l.substring(k + 1) }
