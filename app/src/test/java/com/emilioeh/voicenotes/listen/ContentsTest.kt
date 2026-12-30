@@ -123,7 +123,7 @@ class ContentsTest {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
-        assertEquals("The Lamp—continued", Contents.calm("THE LAMP—continued"))
+        assertEquals("The Lamp on the Pier—continued", Contents.calm("THE LAMP ON THE PIER—continued"))
         assertEquals("2.3 The Rise of the U.S. Fleet—A Beginning", Contents.calm("2.3 THE RISE OF THE U.S. FLEET—A BEGINNING"))
         assertEquals("Appendix A The Boats", Contents.calm("APPENDIX A THE BOATS"))
         assertEquals("Scene II. A Room by the Pier", Contents.calm("SCENE II. A ROOM BY THE PIER"))
@@ -169,7 +169,7 @@ class ContentsTest {
                 "OEBPS/book.opf" to opf("Low Water", pages, """<item id="nav" properties="nav" href="nav.xhtml"/>"""),
                 "OEBPS/nav.xhtml" to nav,
                 "OEBPS/text/a.xhtml" to "<html><body><h1>Low Water</h1></body></html>",
-                "OEBPS/text/c1.xhtml" to """<html><body><section class="page-break-before"><h2>I</h2><div class="poem"><div>The tide goes out,</div><div>the <i>gull</i> comes in.</div></div><pre>One line,
+                "OEBPS/text/c1.xhtml" to """<html><body><section class="page-break-before"><h2>I</h2><div class="poem"><div>The tide goes out,</div><div>the <i>gull</i> comes in.</div><p>So <math><mrow><mi>x</mi><mo>+</mo><mn>2</mn></mrow></math> boats.</p></div><pre>One line,
 another.
 
 A new one.</pre></section></body></html>""",
@@ -178,7 +178,7 @@ A new one.</pre></section></body></html>""",
             ),
             null,
         )
-        assertEquals(listOf("I", "The tide goes out,", "the gull comes in.", "One line, another.", "A new one.", "II", "Bare words on the page.", "Pier", long, "How This Was Made", "Set by hand."), a.blocks.map { it.text })
+        assertEquals(listOf("I", "The tide goes out,", "the gull comes in.", "So x+2 boats.", "One line, another.", "A new one.", "II", "Bare words on the page.", "Pier", long, "How This Was Made", "Set by hand."), a.blocks.map { it.text })
         assertEquals(listOf("I", "II", "(How This Was Made)"), list(a.contents!!))
     }
 
@@ -214,9 +214,33 @@ A new one.</pre></section></body></html>""",
         val marked = Documents.pdf(pages, "Low Water", null, listOf(PdfText.Mark("The Pier", 2, 0), PdfText.Mark("Boats", 3, 1), PdfText.Mark("Odd One", 1, 0), PdfText.Mark("The Lamp", 4, 0), PdfText.Mark("The Gull", 6, 0)))
         val c = marked.contents!!
         assertEquals(listOf("The Pier", "  Boats", "The Lamp", "The Gull"), list(c.filter { it.title != "Odd One" }))
-        assertEquals(listOf("The Pier", "1.1 Boats", "The Lamp", "The Gull"), c.filter { it.title != "Odd One" }.map { marked.blocks[it.block].text })
+        assertEquals(listOf("Chapter 1 The Pier", "1.1 Boats", "Chapter 2 The Lamp", "Chapter 3 The Gull"), c.filter { it.title != "Odd One" }.map { marked.blocks[it.block].text })
         val sizes = pages.map { p -> p.split("\n").map { if (it in body) 10f else if (it == "LOOK OUT" || it == "They came.") 10f else if (it == "1.1 Boats") 12f else 18f } }
         val sized = Documents.pdf(pages, "Low Water", null, emptyList(), sizes)
         assertEquals(listOf("Chapter 1 The Pier", "Chapter 2 The Lamp", "Chapter 3 The Gull"), sized.contents!!.filter { !it.extra }.map { it.title })
+    }
+
+    /** What a second round of books never seen before showed. */
+    @Test fun moreStrayLines() {
+        fun tidy(c: List<Chapter>, book: String = "Low Water") = list(Contents.tidy(c, book, null, List(100) { Block(long) }))
+        val parts = listOf("Book One", "Book Two", "Book Three", "First Epilogue", "The Later Years").flatMapIndexed { i, p -> listOf(Chapter(p, 5 + i * 10), Chapter("Chapter I", 5 + i * 10), Chapter("Chapter II", 9 + i * 10)) }
+        assertEquals(15, tidy(parts).size)
+        assertEquals(
+            listOf("Chapter 1", "Chapter 2", "(Notes and Further Readings)", "(Chapter 1)", "(Chapter 2)"),
+            tidy(listOf(Chapter("Chapter 1", 5), Chapter("Chapter 2", 30), Chapter("Notes and Further Readings", 60), Chapter("Chapter 1", 61, 1), Chapter("Chapter 2", 70, 1))),
+        )
+        assertEquals(
+            listOf("(A Tale of the Pier)", "Chapter I", "Chapter II"),
+            tidy(listOf(Chapter("A Tale of the Pier", 1), Chapter("Chapter I", 5), Chapter("Chapter II", 30)), "Low Water: Being a Tale of the Pier"),
+        )
+    }
+
+    /** A long book with a chapter called References goes on after it; a paper ends there. */
+    @Test fun booksGoOnAfterReferences() {
+        fun page(n: Int, vararg top: String) = (top.toList() + List(9) { k -> "On day ${"abcdefghij"[k]}$n of ${top.firstOrNull() ?: "it"} the tide came in and nobody on the pier looked up at all." }).joinToString("\n")
+        val book = Documents.pdf(List(90) { page(it, *(if (it % 10 == 0) arrayOf("Chapter ${it / 10 + 1}") else if (it == 35) arrayOf("References") else emptyArray())) }, "Low Water", null, List(9) { PdfText.Mark("Chapter ${it + 1}", it * 10 + 1, 0) })
+        assertEquals((1..9).map { "Chapter $it" }, list(book.contents!!))
+        val paper = Documents.pdf(List(10) { page(it, *(if (it == 7) arrayOf("References") else emptyArray())) }, "Low Water", null)
+        assertTrue(paper.blocks.none { "a8 of" in it.text })
     }
 }

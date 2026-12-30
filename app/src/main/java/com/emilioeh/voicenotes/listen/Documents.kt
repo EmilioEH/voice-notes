@@ -244,7 +244,7 @@ object Documents {
     /** Tags that sit inside a line; any other one starts its own. */
     private val inLine = setOf(
         "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "ins", "kbd", "label", "mark", "q",
-        "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "time", "tt", "u", "var", "wbr", "math",
+        "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "time", "tt", "u", "var", "wbr",
     )
 
     private val listHeads = Regex("^(table of |list of )?(contents|illustrations|figures|tables)$|^index$|^copyright.*$", RegexOption.IGNORE_CASE)
@@ -274,6 +274,7 @@ object Documents {
                 }
                 n !is Element -> Unit
                 n.tagName() == "br" -> line.append(' ')
+                n.tagName() == "math" || n.tagName().endsWith(":math") -> line.append(n.text()) // its pieces are one formula
                 n.tagName() in inLine -> walk(n, holder, level)
                 else -> {
                     // A heading stays one line, however it's put together.
@@ -328,7 +329,7 @@ object Documents {
         fun big(l: Line) = body > 0 && l.size >= body * 1.12f && l.text.count { it.isLetterOrDigit() } >= 1
 
         // Running headers and footers: the same line (numbers aside) near the top or bottom of many pages.
-        fun key(s: String) = s.lowercase().replace(Regex("\\d+|\\b[ivxl]+\\b"), "#")
+        fun key(s: String) = s.lowercase().replace(Regex("\\d+|\\b[ivxl]{2,}\\b"), "#").replace(Regex("\\s+"), if (spaced.containsMatchIn(s)) "" else " ").replace(Regex("#+"), "#")
         val repeated = HashSet<String>()
         if (pageLines.size >= 3) {
             val counts = HashMap<String, Int>()
@@ -410,6 +411,8 @@ object Documents {
         var i = 0
         val total = stream.count { it.text.isNotEmpty() && it.text != "\u0000" }
         var seen = 0
+        // A paper's references end the reading. A book can have a chapter by such a name, with more to come.
+        fun ends(at: Int) = if (pages.size <= 60) seen > total / 4 else seen > total * 3 / 4 && marks.none { it.page > at && !Contents.isAround(it.title) }
         var firstHeading: String? = null
         while (i < stream.size) {
             val line = stream[i].text
@@ -441,7 +444,7 @@ object Documents {
                 val t = clean(more.joinToString(" ") { it.text })
                 if (more.size <= 4 && t.length <= 200 && t.count { it.isLetterOrDigit() } >= 3) {
                     flush()
-                    if (ArticleText.isEndSection(t) && seen > total * 3 / 4) break
+                    if (ArticleText.isEndSection(t) && ends(page)) break
                     if (firstHeading == null && seen <= 6 && t.split(' ').size >= 2 && !isBackMatter(t)) firstHeading = t
                     titles += blocks.size to stream[i].size; names += t
                     blocks += Block(t, heading = true, page = page)
@@ -452,7 +455,7 @@ object Documents {
                 flush()
                 val h = clean(line)
                 // References and the like close the reading, once past the opening pages.
-                if (ArticleText.isEndSection(h.replace(Regex("^\\d+(\\.\\d+)*\\.?\\s*"), "")) && seen > total / 4) break
+                if (ArticleText.isEndSection(h.replace(Regex("^\\d+(\\.\\d+)*\\.?\\s*"), "")) && ends(page)) break
                 if (firstHeading == null && seen <= 6 && h.split(' ').size >= 2 && !isBackMatter(h)) firstHeading = h
                 blocks += Block(h, heading = true, page = page)
                 i++; continue
@@ -514,6 +517,8 @@ object Documents {
         return out
     }
 
+    /** Letters set apart: "L O W  W A T E R". */
+    private val spaced = Regex("(\\b\\p{L} ){4,}")
     /** "Chapter 3", with its number taken out. */
     private val chapterLabel = Regex("^(\\p{L}+ )?#[.:]?$")
     /** A line of a printed contents page: a title, dots, a page. */
@@ -541,15 +546,19 @@ object Documents {
      * and what's a size below stands under them.
      */
     private fun bySize(titles: List<Pair<Chapter, Float>>, blocks: Int): List<Chapter> {
-        val sizes = titles.groupBy { it.second }.filter { it.value.size >= 3 }.toSortedMap(compareByDescending { it })
+        // What comes back again and again under the same name ("Exercises") tells nothing, nor does the cover, however big.
+        val times = titles.groupingBy { Contents.key(it.first.title) }.eachCount()
+        val good = titles.filter { times[Contents.key(it.first.title)]!! <= 2 }
+        val sizes = good.groupBy { it.second }.filter { (_, at) -> at.size >= 3 && at.last().first.block - at.first().first.block >= blocks * 0.3 }.toSortedMap(compareByDescending { it })
         val used = mutableListOf<Float>()
         var lines = 0
         for ((size, at) in sizes) {
             // Nobody finds a chapter among hundreds of lines.
-            if (used.size == 2 || used.isNotEmpty() && lines + at.size > 150 || at.size > maxOf(30, blocks / 6)) break
+            if (used.size == 3 || used.isNotEmpty() && lines + at.size > 150 || at.size > maxOf(30, blocks / 6)) break
             used += size; lines += at.size
         }
-        return titles.filter { it.second in used || used.isNotEmpty() && it.second > used[0] }.map { (c, size) -> c.copy(level = used.indexOf(size).coerceAtLeast(0)) }
+        val first = good.firstOrNull { it.second in used }?.first?.block ?: return emptyList()
+        return good.filter { it.second in used || it.second > used[0] && it.first.block >= first }.map { (c, size) -> c.copy(level = used.indexOf(size).coerceAtLeast(0)) }
     }
 
     private val bracketCite = Regex("\\s?\\[\\d+(\\s*[,–-]\\s*\\d+)*]")

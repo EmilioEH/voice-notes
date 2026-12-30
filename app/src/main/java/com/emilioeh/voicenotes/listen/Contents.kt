@@ -20,8 +20,8 @@ object Contents {
         "^(cover( page)?|front cover|back cover|half[- ]?title( ?page)?|title( ?page)?|copyright.*|dedications?|contributors|epigraph|frontispiece|" +
             "(table of )?contents|also by .*|also available.*|by the same author|(other )?books (by|for|in) .*|other titles.*|more (from|by|books).*|" +
             "praise( for.*)?|about (the|this) (author|illustrator|translator|publisher|book|type).*|acknowledge?ments?|colophon|imprint|credits|" +
-            "(photo |image |text )?permissions|newsletter.*|sign up.*|landing page|series page|advert.*|(end)?notes|footnotes|index|bibliography|works cited|" +
-            "references|further reading|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled) )+by .*|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
+            "(photo |image |text )?permissions|newsletter.*|sign up.*|landing page|series page|advert.*|(end)?notes( and (further reading|references|sources|bibliography).*)?|footnotes|index|bibliography|works cited|" +
+            "references|further readings?|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled) )+by .*|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
             "(an )?excerpt.*|(a )?preview of.*|(.* )?teaser.*|dedicated to.*|.*project gutenberg.*|" +
             // The same few in other languages.
             "couverture|page de titre|table des mati[èe]res|sommaire|d[ée]dicace|remerciements|du m[êe]me auteur|" +
@@ -50,7 +50,7 @@ object Contents {
 
     /** Titles that are part of the book wherever it says the book starts. */
     private val inside = Regex(
-        "^(prologue|epilogue|introduction|preface|foreword|prelude|author.s note|prolog|epilog|vorwort|einleitung|pr[ée]face|avant-propos|" +
+        "^((first|second|third|last) )?(prologue|epilogue|introduction|preface|foreword|prelude|author.s note|prolog|epilog|vorwort|einleitung|pr[ée]face|avant-propos|" +
             "pr[óo]logo|ep[íi]logo|introducci[óo]n|introduzione|prefazione)\\b.*|^\\d+\\b.*|" +
             "^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)$",
         RegexOption.IGNORE_CASE,
@@ -58,12 +58,17 @@ object Contents {
 
     private val romanFirst = Regex("^[IVXLC]+([.:)]?\\s.*)?$")
 
-    private fun numbered(title: String) = piece.matches(title) || inside.matches(title) || romanFirst.matches(title)
+    /** A stage direction or a label: "SCENE. The pier at night". */
+    private val direction = Regex("^\\p{L}+[.:]\\s.*")
+
+    private fun numbered(title: String) = piece.matches(title) && !direction.matches(title) || inside.matches(title) || romanFirst.matches(title)
 
     /** Only a number, or a word and one: "7", "Chapter IV", "Chapitre 2.". */
     private val bare = Regex(
         "^((\\p{L}+\\.?\\s+)?([IVXLCDM]+|\\d{1,3})|\\p{L}+\\s+(?i:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(thir|four|fif|six|seven|eigh|nine)teen|(twenty|thirty|forty|fifty)([- ]\\w+)?))\\s*[.:]?$",
     )
+
+    private val backs = Regex("^((end)?notes\\b.*|index|bibliography|references)$", RegexOption.IGNORE_CASE)
 
     /** "Chapter 7" or "IV": a title that counts. */
     fun counts(title: String) = bare.matches(title.trim())
@@ -89,7 +94,7 @@ object Contents {
     private val captioned = Regex("^.+[.!?”\"] (CHAPTER\\s+[IVXLC\\d]+)\\.?$")
     private val numberWord = Regex("^([A-Z]|[IVXLC]+|\\d+)[.:]?$")
     private val initials = Regex("^(\\p{L}\\.)+\\p{L}?$")
-    private val roman = Regex("^(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
+    private val roman = Regex("^C{0,3}(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 
     /** "THE LONG WAY DOWN" reads "The Long Way Down", like the titles around it; anything else stays as it is. */
     fun calm(title: String): String {
@@ -132,8 +137,13 @@ object Contents {
         val front = list.filter { before.matches(it.title) }.map { it.block }
         list = withText(list, book)
         val by = key(author).takeIf { it.length >= 6 }
+        val counted = list.indexOfFirst { numbered(it.title) }
         fun around(i: Int): Boolean {
             val c = list[i]
+            // Under the notes at the back: "Notes", with a line for each chapter.
+            if (i > 0 && c.level > 0) (i - 1 downTo 0).firstOrNull { list[it].level < c.level }?.let { if (backs.matches(list[it].title) && list[it].block > blocks.size / 4) return true }
+            // The rest of the title page: "A Tale of the Sea" before Chapter I of "Low Water: A Tale of the Sea".
+            if (i < counted && key(c.title).length >= 4 && key(c.title) in book) return true
             return c.extra || isAround(c.title) || key(c.title) == book || i == 0 && shortened(key(c.title), book) ||
                 by != null && by in key(c.title) && c.block <= blocks.size / 10 || listsChapters(list, i, blocks)
         }
@@ -197,7 +207,10 @@ object Contents {
         }
         val start = list.firstOrNull()?.block
         // A book can group its chapters under plain names: they show up all through it, not only at the front.
-        val names = list.indices.filter { idle(it) && !idle(it + 1) && list[it].level <= list[it + 1].level && key(list[it].title) != book && !list[it].extra && !isAround(list[it].title) && list[it].block != start }
+        // Those named like parts show it too: with three of either, a plain one ("The Later Years") is one as well.
+        fun plain(c: Chapter) = key(c.title) != book && !c.extra && !isAround(c.title)
+        fun shares(i: Int) = i + 1 < list.size && list[i + 1].block == list[i].block
+        val names = list.indices.filter { shares(it) && !shares(it + 1) && list[it].level <= list[it + 1].level && plain(list[it]) && list[it].block != start }
         val groups = if (names.size >= 3) names.toSet() else emptySet()
         val out = mutableListOf<Chapter>()
         val gone = ArrayDeque<Int>() // levels of the ones left out that the next lines may stand under
@@ -210,6 +223,9 @@ object Contents {
 
     /** What stands under line [i], up to the next one, is mostly a list of the chapters. */
     private fun listsChapters(list: List<Chapter>, i: Int, blocks: List<Block>): Boolean {
+        // The list can have got into the line itself: "Part One I II III Part Two".
+        val here = key(list[i].title)
+        if (here.length >= 25 && list.withIndex().count { (k, c) -> k != i && key(c.title).let { it.length >= 6 && it.length < here.length / 2 && it in here } } >= 2) return true
         val from = list[i].block
         val to = list.getOrNull(i + 1)?.block ?: return false
         if (to - from < 5 || to > blocks.size) return false
