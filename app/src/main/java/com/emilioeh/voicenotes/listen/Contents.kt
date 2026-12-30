@@ -199,15 +199,22 @@ object Contents {
      * hold what follows (a part) or are named like one. What stood under one that goes moves up a level.
      */
     private fun withText(list: List<Chapter>, book: String): List<Chapter> {
+        // "Volume I" and "Volume II" at one place, and later "Volume I" again: a title page that names them all.
+        fun kind(c: Chapter) = c.title.substringBefore(' ').lowercase()
+        fun named(i: Int): Boolean {
+            val c = list[i]
+            if (!piece.matches(c.title)) return false
+            val run = list.filter { it.block == c.block && it.level == c.level && kind(it) == kind(c) }
+            return run.size >= 2 && list.any { it.block > c.block && key(it.title) == key(run[0].title) }
+        }
         fun idle(i: Int): Boolean {
+            if (named(i)) return true
             val c = list[i]
             val next = list.getOrNull(i + 1) ?: return false
             if (next.block != c.block) return false
             // Notes at the back can hold a line for each chapter.
             if (backs.matches(c.title) && next.level > c.level) return false
             if (key(c.title) == book || c.extra || isAround(c.title)) return true
-            // "Volume I" and "Volume II" at one place: a title page that names them all.
-            if (next.level == c.level && piece.matches(c.title) && piece.matches(next.title) && c.title.substringBefore(' ').equals(next.title.substringBefore(' '), true)) return true
             // One line over all the rest is the book itself, by whatever longer or shorter name.
             if (!numbered(c.title) && list.drop(i + 1).all { it.level > c.level || it.extra || isAround(it.title) } && list.take(i).none { !it.extra && !isAround(it.title) && key(it.title) != book }) return true
             return next.level < c.level || next.level == c.level && !numbered(c.title)
