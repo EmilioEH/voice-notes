@@ -220,6 +220,7 @@ class ReadStore(context: Context) {
     }
 
     /** Moves it into a folder, or to home when [folderId] is null. */
+    @Synchronized
     fun setFolder(id: String, folderId: String?) {
         val r = get(id) ?: return
         if (r.folderId != folderId) save(r.copy(folderId = folderId))

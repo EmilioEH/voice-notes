@@ -1071,7 +1071,8 @@ class Listener(
     private inner class SentencePlayer {
         @Volatile var paused = true
         @Volatile private var stopped = false
-        @Volatile private var seekTo: Int? = null
+        // Taken in one step, so a skip that comes while the last one is picked up is never lost.
+        private val seekTo = java.util.concurrent.atomic.AtomicReference<Int?>(null)
         @Volatile var heardOffset = 0
         private lateinit var thread: Thread
 
@@ -1090,11 +1091,11 @@ class Listener(
         }
 
         fun start(from: Int) {
-            seekTo = from
+            seekTo.set(from)
             thread = Thread({ run() }, "listen-player").apply { start() }
         }
 
-        fun seek(sentence: Int) { seekTo = sentence }
+        fun seek(sentence: Int) { seekTo.set(sentence) }
 
         fun stop() {
             stopped = true
@@ -1121,8 +1122,7 @@ class Listener(
             var dryAt = 0L
             try {
                 while (!stopped) {
-                    seekTo?.let { s ->
-                        seekTo = null
+                    seekTo.getAndSet(null)?.let { s ->
                         track?.let { t -> runCatching { t.pause() }; runCatching { t.flush() }; runCatching { t.release() } }
                         track = null
                         written = 0; segs.clear(); wSentence = s; wOffset = 0; buf = null
@@ -1142,7 +1142,8 @@ class Listener(
                     volume.let { if (it != trackVolume) { t.setVolume(it); trackVolume = it } }
                     if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
 
-                    // What's being heard now.
+                    // What's being heard now. With a skip waiting, it's already the past.
+                    if (seekTo.get() != null) continue
                     val head = t.playbackHeadPosition.toLong() and 0xFFFFFFFFL
                     val seg = segs.lastOrNull { it.frame <= head }
                     val starving = head >= written
