@@ -22,7 +22,13 @@ object Contents {
             "praise( for.*)?|about (the|this) (author|illustrator|translator|publisher|book|type).*|acknowledge?ments?|colophon|imprint|credits|" +
             "(photo |image |text )?permissions|newsletter.*|sign up.*|landing page|series page|advert.*|(end)?notes|footnotes|index|bibliography|" +
             "references|further reading|glossary|list of (figures|illustrations|maps|tables)|maps?|(reading group|discussion) (guide|questions)|" +
-            "(an )?excerpt.*|(a )?preview of.*|teaser.*|dedicated to.*)$",
+            "(an )?excerpt.*|(a )?preview of.*|teaser.*|dedicated to.*|.*project gutenberg.*)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Those of them that only ever come before the first chapter: whatever stands ahead of one isn't a chapter either. */
+    private val before = Regex(
+        "^(cover( page)?|half[- ]?title( page)?|title page|copyright.*|dedication|(table of )?contents|also by .*|by the same author)$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -46,11 +52,17 @@ object Contents {
     }
 
     private val small = setOf("a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with")
+    private val numbered = Regex("^((?:CHAPTER|Chapter|PART|Part|BOOK|Book)\\s+[\\w-]+[.:]?)\\s+(.+)$")
+    private val captioned = Regex("^.+[.!?”\"] (CHAPTER\\s+[IVXLC\\d]+)\\.?$")
     private val roman = Regex("^(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 
     /** "THE LONG WAY DOWN" reads "The Long Way Down", like the titles around it; anything else stays as it is. */
     fun calm(title: String): String {
-        val t = title.replace(Regex("\\s+"), " ").trim()
+        val all = title.replace(Regex("\\s+"), " ").trim()
+        // A picture's caption that got into the chapter's title.
+        val t = captioned.find(all)?.groupValues?.get(1) ?: all
+        // "Chapter II. THE SHADOW" and "CHAPTER II. The Shadow": the two halves on their own.
+        numbered.find(t)?.let { m -> val (n, name) = m.destructured; if (t.any { it.isLowerCase() }) return calm(n) + " " + calm(name) }
         if (t.count { it.isLetter() } < 5 || t.any { it.isLowerCase() }) return t
         val words = t.split(' ')
         return words.mapIndexed { i, w ->
@@ -78,8 +90,17 @@ object Contents {
         // The book's word on where it starts leaves nothing over: go by the titles alone.
         if (first < 0) first = list.indexOfFirst { !around(it) }
         if (first < 0) return list.map { it.copy(level = 0) }
+        fun chapter(i: Int) = inside.matches(list[i].title)
+        // Something ahead of the contents page or the copyright page: an edition, a second title.
+        val page = list.take(first + 6).indexOfLast { before.matches(it.title) }
+        if (page > first && (first..page).none { chapter(it) }) (page + 1..list.lastIndex).firstOrNull { !around(list[it]) }?.let { first = it }
+        // The book's title in pieces, with no page of its own.
+        while (first < list.lastIndex && !chapter(first) && key(list[first].title).length > 3 && key(list[first].title) in book && list[first].block == list[first + 1].block) first++
         val last = list.indexOfLast { !around(it) }
-        val marked = list.mapIndexed { i, c -> c.copy(extra = i < first || i > last) }
+        val marked = list.mapIndexed { i, c -> c.copy(extra = i < first || i > last) }.filterIndexed { i, c ->
+            // Pages with nothing of their own to read would only lead to the chapter after them.
+            !(i < first && c.block >= list[first].block) && !(i in first until last && key(c.title) == book && c.block == list[i + 1].block)
+        }
         val top = marked.filter { !it.extra }.minOf { it.level }
         return marked.map { it.copy(level = if (it.extra) 0 else (it.level - top).coerceIn(0, 2)) }
     }

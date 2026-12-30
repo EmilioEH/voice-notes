@@ -105,10 +105,27 @@ class ContentsTest {
         assertTrue(Contents.of(Read("r", "", "Marigold", "Ann Made-up", 0, List(20) { Block(long) })).isEmpty())
     }
 
+    /** Lists as old public books have them: titles with no page of their own, in pieces, or ahead of the contents page. */
+    @Test fun titlesThatArentChapters() {
+        fun tidy(book: String, vararg c: Pair<String, Int>) = list(Contents.tidy(c.map { Chapter(it.first, it.second) }, book))
+        assertEquals(
+            listOf("(Low Water)", "(The Harbor Edition 3.0)", "Chapter I. Down to the Pier", "Chapter II. The Lamp", "(The Full Project Gutenberg License)"),
+            tidy("Low Water", "Low Water" to 0, "The Harbor Edition 3.0" to 1, "Contents" to 7, "CHAPTER I. Down to the Pier" to 7, "CHAPTER II. THE LAMP" to 30, "THE FULL PROJECT GUTENBERG LICENSE" to 90),
+        )
+        assertEquals(listOf("Letter 1", "Letter 2"), tidy("Marigold; or, the Paper Boat", "Marigold;" to 7, "or, the Paper Boat" to 7, "Letter 1" to 7, "Letter 2" to 20))
+        assertEquals(listOf("Introduction", "Chapter I", "Chapter II"), tidy("Low Water", "Introduction" to 0, "Low Water" to 5, "Chapter I" to 5, "Chapter II" to 9))
+        assertEquals(listOf("Book the First", "Chapter I", "Chapter II"), tidy("Low Water", "Contents" to 3, "Book the First" to 3, "Chapter I" to 3, "Chapter II" to 9))
+        // Stories, one of them named like the book, and one called Maps.
+        assertEquals(listOf("The Boat", "Maps", "The Gull"), tidy("The Boat and Other Stories", "The Boat" to 0, "Maps" to 5, "The Gull" to 9))
+    }
+
     @Test fun titlesInOneStyle() {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
+        assertEquals("Chapter II. The Lamp on the Pier", Contents.calm("Chapter II. THE LAMP ON THE PIER"))
+        assertEquals("Chapter II. The Lamp", Contents.calm("CHAPTER II. The Lamp"))
+        assertEquals("Chapter VII", Contents.calm("A note for Miss Plum. CHAPTER VII."))
         assertEquals("iPhone and me", Contents.calm("iPhone and me"))
     }
 
