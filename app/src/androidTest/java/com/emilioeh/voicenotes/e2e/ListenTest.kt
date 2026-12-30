@@ -436,6 +436,7 @@ class ListenTest {
         snap("25-b-paste-text")
         compose.onNodeWithTag("paste-text-add").performClick()
         waitText("Walk for ten minutes")
+        startListening()
         waitTag("mark")
         snap("25-c-player")
         waitFor(240_000, "the pasted text to be read") {
