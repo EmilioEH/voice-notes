@@ -152,6 +152,13 @@ class LayoutTest {
         assertTrue("Problems: $problems", problems.isEmpty())
     }
 
+    private fun scrollUp() {
+        val d = E2e.device
+        d.swipe(d.displayWidth / 2, (d.displayHeight * 0.3).toInt(), d.displayWidth / 2, (d.displayHeight * 0.75).toInt(), 20)
+        Thread.sleep(500)
+        compose.waitForIdle()
+    }
+
     private fun scrollDown() {
         val d = E2e.device
         // Start above the bar, which covers the lower part.
@@ -207,6 +214,7 @@ class LayoutTest {
             backToHome()
         }
         // Settings, from the home menu: the list, then each page, top and bottom.
+        repeat(3) { scrollUp() }
         compose.onNodeWithContentDescription("More options").performClick()
         waitText("Settings")
         shot("11-$n-f-home-menu")
