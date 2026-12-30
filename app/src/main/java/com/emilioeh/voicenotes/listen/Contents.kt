@@ -245,7 +245,9 @@ object Contents {
         if (to - from < 5 || to > blocks.size) return false
         val names = list.filterIndexed { k, _ -> k != i }.map { key(it.title) }.filter { it.length >= 4 }
         val lines = blocks.subList(from, to).filter { it.text.length <= 200 }.map { key(it.text) }.filter { it.isNotEmpty() }
-        return lines.size >= 5 && lines.count { l -> names.any { l == it || it.length >= 8 && it in l || l.length >= 8 && l in it } } >= (to - from) * 0.5
+        // Each line little more than a title, and each title once: a paragraph can well say the name of somebody with a chapter.
+        val hits = lines.map { l -> names.firstOrNull { l == it || it.length >= 8 && it in l && l.length <= it.length * 2 + 8 || l.length >= 8 && l in it } }
+        return hits.count { it != null } >= (to - from) * 0.5 && hits.filterNotNull().distinct().size >= 5
     }
 
     /** Levels by what each line really stands under. */
