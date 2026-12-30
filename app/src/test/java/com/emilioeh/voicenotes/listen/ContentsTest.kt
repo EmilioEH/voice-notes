@@ -200,6 +200,10 @@ A new one.</pre></section></body></html>""",
         // The names of places group the stories all through this one.
         val places = listOf("North", "South", "East").flatMapIndexed { i, p -> listOf(Chapter(p, 10 + i * 10), Chapter("Tale ${"abc"[i]}", 10 + i * 10), Chapter("Tale ${"xyz"[i]}", 15 + i * 10)) }
         assertEquals(9, tidy(listOf(Chapter("Opening", 0)) + places).size - 1)
+        // Somebody with a chapter of her own is in every paragraph of the others.
+        val talk = "By evening the boats were level with the wall and Miss Marigold Plum said so to everybody on the pier."
+        val people = listOf("The Reader", "Miss Marigold Plum", "The Hat", "The Glue", "The Rail", "The Pier").flatMap { listOf(Block(it, heading = true)) + List(9) { Block(talk) } }
+        assertEquals(6, tidy(List(6) { Chapter(people[it * 10].text, it * 10) }, blocks = people).count { !it.startsWith("(") })
         // A page that lists the chapters, under a name nobody would think of.
         val names = listOf("The Pier", "The Lamp", "The Gull", "The Wall", "The Rail", "The Boat")
         val text = (listOf("What You Will Find") + names).map { Block(it) } + names.flatMap { listOf(Block(it, heading = true)) + List(3) { Block(long) } }
