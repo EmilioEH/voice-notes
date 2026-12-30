@@ -140,8 +140,12 @@ class ReadingComfortsTest : HomeStage() {
         vm.openRead("book")
         until("the text") { has("reading") && has("reading-left") }
         swipe(); swipe()
-        compose.onRoot().performTouchInput { down(Offset(width * 0.4f, height * 0.6f)); up() }
-        settle()
+        // Wherever a line is, not in the room between two paragraphs.
+        for (y in listOf(0.6f, 0.62f, 0.64f)) if (!has("sentence-here")) {
+            compose.onRoot().performTouchInput { down(Offset(width * 0.4f, height * y)); up() }
+            settle()
+        }
+        assertTrue("a sentence is picked", has("sentence-here"))
         val here = place()
         assertTrue(here > 0)
         val y = lineOf(here)
@@ -151,6 +155,7 @@ class ReadingComfortsTest : HomeStage() {
             assertEquals(here, place())
             assertTrue("the picked line moved at $s: $y to ${lineOf(here)}", abs(lineOf(here) - y) < 3f)
         }
+        assertTrue("still picked", has("sentence-here"))
         shot("comfort-picked")
         repeat(14) { swipe(0.8f, 0.2f) }
         val last = place()
