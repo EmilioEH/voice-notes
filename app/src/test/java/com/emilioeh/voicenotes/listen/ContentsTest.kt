@@ -123,6 +123,10 @@ class ContentsTest {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
+        assertEquals("2.3 The Rise of the U.S. Fleet—A Beginning", Contents.calm("2.3 THE RISE OF THE U.S. FLEET—A BEGINNING"))
+        assertEquals("Appendix A The Boats", Contents.calm("APPENDIX A THE BOATS"))
+        assertEquals("Scene II. A Room by the Pier", Contents.calm("SCENE II. A ROOM BY THE PIER"))
+        assertEquals("Act I", Contents.calm("ACT I"))
         assertEquals("Chapter II. The Lamp on the Pier", Contents.calm("Chapter II. THE LAMP ON THE PIER"))
         assertEquals("Chapter II. The Lamp", Contents.calm("CHAPTER II. The Lamp"))
         assertEquals("Chapter VII", Contents.calm("A note for Miss Plum. CHAPTER VII."))
@@ -187,6 +191,10 @@ A new one.</pre></section></body></html>""",
                 Chapter("Chapitre II", 9), Chapter("La lampe", 9, 1), Chapter("Livre deuxième—Le soir", 20), Chapter("Chapitre I", 20), Chapter("Trois bateaux", 20, 1),
             )),
         )
+        // The book by another name over everything, and a page with only its title that the file calls a title page.
+        assertEquals(listOf("Act I", "  Scene I", "  Scene II", "Act II"), tidy(listOf(Chapter("The Play of the Low Water", 9), Chapter("ACT I", 9, 1), Chapter("Scene I", 9, 2), Chapter("Scene II", 20, 2), Chapter("ACT II", 30, 1))))
+        assertEquals(listOf("Preface", "One Way", "The Other"), tidy(listOf(Chapter("Preface", 3), Chapter("Half", 9, 0, true), Chapter("One Way", 9, 1), Chapter("The Other", 20, 1))))
+        assertEquals(listOf("Low Water", "(The Full Project Gutenberg License)"), tidy(listOf(Chapter("Low Water", 3), Chapter("by Ann Fields", 3), Chapter("The Full Project Gutenberg License", 80)), author = "Ann Fields", blocks = List(90) { Block(long) }))
         // The names of places group the stories all through this one.
         val places = listOf("North", "South", "East").flatMapIndexed { i, p -> listOf(Chapter(p, 10 + i * 10), Chapter("Tale ${"abc"[i]}", 10 + i * 10), Chapter("Tale ${"xyz"[i]}", 15 + i * 10)) }
         assertEquals(9, tidy(listOf(Chapter("Opening", 0)) + places).size - 1)
@@ -198,8 +206,9 @@ A new one.</pre></section></body></html>""",
 
     /** PDFs: bookmarks land on their own titles in order, and without any the size of the letters tells. */
     @Test fun pdfs() {
-        val body = List(12) { "The tide came in twice that day and nobody on the pier looked at the clock at all." }
-        fun page(vararg top: String) = (top.toList() + body).joinToString("\n")
+        val words = "tide lamp gull rope wind boat rail wall storm bell net sail".split(' ')
+        val body = HashSet<String>()
+        fun page(vararg top: String) = (top.toList() + words.map { "The $it by the ${top[0].lowercase()} went past twice and nobody on the pier looked up at all." }.onEach { body += it }).joinToString("\n")
         val pages = listOf(page("Low Water"), page("Chapter 1", "The Pier"), page("1.1 Boats", "They came."), page("Chapter 2", "The Lamp"), page("LOOK OUT"), page("Chapter 3", "The Gull"))
         val marked = Documents.pdf(pages, "Low Water", null, listOf(PdfText.Mark("The Pier", 2, 0), PdfText.Mark("Boats", 3, 1), PdfText.Mark("Odd One", 1, 0), PdfText.Mark("The Lamp", 4, 0), PdfText.Mark("The Gull", 6, 0)))
         val c = marked.contents!!
