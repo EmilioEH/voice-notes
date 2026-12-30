@@ -101,6 +101,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -695,7 +696,8 @@ private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> 
         if (paras.isNotEmpty()) Surface(
             onClick = onRead,
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            // Solid, so the text scrolling under it never shows through, and a shade off the pane.
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp).testTag("read-text").semantics { contentDescription = "Read it yourself" },
         ) {
