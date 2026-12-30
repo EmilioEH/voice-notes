@@ -219,4 +219,28 @@ A new one.</pre></section></body></html>""",
         val sized = Documents.pdf(pages, "Low Water", null, emptyList(), sizes)
         assertEquals(listOf("Chapter 1 The Pier", "Chapter 2 The Lamp", "Chapter 3 The Gull"), sized.contents!!.filter { !it.extra }.map { it.title })
     }
+
+    /** What a second round of books never seen before showed. */
+    @Test fun moreStrayLines() {
+        fun tidy(c: List<Chapter>, book: String = "Low Water") = list(Contents.tidy(c, book, null, List(100) { Block(long) }))
+        val parts = listOf("Book One", "Book Two", "Book Three", "First Epilogue", "The Later Years").flatMapIndexed { i, p -> listOf(Chapter(p, 5 + i * 10), Chapter("Chapter I", 5 + i * 10), Chapter("Chapter II", 9 + i * 10)) }
+        assertEquals(15, tidy(parts).size)
+        assertEquals(
+            listOf("Chapter 1", "Chapter 2", "(Notes and Further Readings)", "(Chapter 1)", "(Chapter 2)"),
+            tidy(listOf(Chapter("Chapter 1", 5), Chapter("Chapter 2", 30), Chapter("Notes and Further Readings", 60), Chapter("Chapter 1", 61, 1), Chapter("Chapter 2", 70, 1))),
+        )
+        assertEquals(
+            listOf("(A Tale of the Pier)", "Chapter I", "Chapter II"),
+            tidy(listOf(Chapter("A Tale of the Pier", 1), Chapter("Chapter I", 5), Chapter("Chapter II", 30)), "Low Water: Being a Tale of the Pier"),
+        )
+    }
+
+    /** A long book with a chapter called References goes on after it; a paper ends there. */
+    @Test fun booksGoOnAfterReferences() {
+        fun page(n: Int, vararg top: String) = (top.toList() + List(9) { k -> "On day ${"abcdefghij"[k]}$n of ${top.firstOrNull() ?: "it"} the tide came in and nobody on the pier looked up at all." }).joinToString("\n")
+        val book = Documents.pdf(List(90) { page(it, *(if (it % 10 == 0) arrayOf("Chapter ${it / 10 + 1}") else if (it == 35) arrayOf("References") else emptyArray())) }, "Low Water", null, List(9) { PdfText.Mark("Chapter ${it + 1}", it * 10 + 1, 0) })
+        assertEquals((1..9).map { "Chapter $it" }, list(book.contents!!))
+        val paper = Documents.pdf(List(10) { page(it, *(if (it == 7) arrayOf("References") else emptyArray())) }, "Low Water", null)
+        assertTrue(paper.blocks.none { "a8 of" in it.text })
+    }
 }
