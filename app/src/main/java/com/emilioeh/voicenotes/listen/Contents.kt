@@ -21,7 +21,7 @@ object Contents {
             "(table of )?contents|also by .*|also available.*|by the same author|(other )?books (by|for|in) .*|other titles.*|more (from|by|books).*|" +
             "praise( for.*)?|about (the|this) (author|illustrator|translator|publisher|book|type).*|acknowledge?ments?|colophon|imprint|credits|" +
             "(photo |image |text )?permissions|newsletter.*|sign up.*|landing page|series page|advert.*|(end)?notes( and (further reading|references|sources|bibliography).*)?|footnotes|index|bibliography|works cited|" +
-            "references|further readings?|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled|with illustrations) )+by .*|(the end|fin|fine|ende|fim)( (of|du|de|del|della|des|do) .*)?|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
+            "references|further readings?|glossary|(list of |the )?(figures|illustrations|tables)( and (figures|illustrations|tables))?|((illustrated|translated|edited|adapted|compiled|with illustrations) )+by .*|(the )?end( of (.* )?(book|volume|part|novel|story|tale))?|(fin|fine|ende|fim)( (du|de|del|della|des|do) .*)?|list of maps|maps?|(reading group|discussion) (guide|questions)|" +
             "(an )?excerpt.*|(a )?preview of.*|(.* )?teaser.*|dedicated to.*|.*project gutenberg.*|" +
             // The same few in other languages.
             "couverture|page de titre|table des mati[èe]res|sommaire|d[ée]dicace|remerciements|du m[êe]me auteur|" +

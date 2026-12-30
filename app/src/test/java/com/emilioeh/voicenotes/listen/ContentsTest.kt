@@ -231,8 +231,8 @@ A new one.</pre></section></body></html>""",
             tidy(listOf(Chapter("Chapter 1", 5), Chapter("Chapter 2", 30), Chapter("Notes and Further Readings", 60), Chapter("Chapter 1", 60, 1), Chapter("Chapter 2", 70, 1))),
         )
         assertEquals(
-            listOf("(1651)", "Volume I", "Chapter I", "Chapter II: The Lamp", "(The End of the Volume)"),
-            tidy(listOf(Chapter("1651", 1), Chapter("Volume I", 5), Chapter("Volume II", 5), Chapter("Volume I", 9), Chapter("Chapter I", 9), Chapter("Chapter II", 30), Chapter("The Lamp", 30, 1), Chapter("The End of the Volume", 80))),
+            listOf("(1651)", "Volume I", "Chapter I", "Chapter II: The Lamp", "Chapter III: The End of It", "(The End of the Volume)"),
+            tidy(listOf(Chapter("1651", 1), Chapter("Volume I", 5), Chapter("Volume II", 5), Chapter("Volume I", 9), Chapter("Chapter I", 9), Chapter("Chapter II", 30), Chapter("The Lamp", 30, 1), Chapter("Chapter III", 60), Chapter("The End of It", 60, 1), Chapter("The End of the Volume", 80))),
         )
         assertEquals(
             listOf("(A Tale of the Pier)", "Chapter I", "Chapter II"),
