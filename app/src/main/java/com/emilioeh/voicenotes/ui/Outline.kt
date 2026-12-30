@@ -139,10 +139,10 @@ private fun Contents(vm: AppViewModel, s: ListenState, cum: IntArray, go: (Int) 
     val hereExtra = spots.getOrNull(here)?.extra == true
     var frontOpen by rememberSaveable(kind) { mutableStateOf(hereExtra && here < spots.indexOfFirst { !it.extra }) }
     var backOpen by rememberSaveable(kind) { mutableStateOf(hereExtra && here > spots.indexOfLast { !it.extra }) }
-    val lines = remember(spots, frontOpen, backOpen) {
+    val lines: List<Line> = remember(spots, frontOpen, backOpen) {
         val first = spots.indexOfFirst { !it.extra }
         if (first < 0) spots.map { Line.To(it) }
-        else buildList {
+        else buildList<Line> {
             val last = spots.indexOfLast { !it.extra }
             val front = spots.take(first)
             val back = spots.drop(last + 1)

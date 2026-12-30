@@ -46,7 +46,7 @@ object Contents {
     }
 
     private val small = setOf("a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with")
-    private val roman = Regex("^[IVXLC]+$")
+    private val roman = Regex("^(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$")
 
     /** "THE LONG WAY DOWN" reads "The Long Way Down", like the titles around it; anything else stays as it is. */
     fun calm(title: String): String {
