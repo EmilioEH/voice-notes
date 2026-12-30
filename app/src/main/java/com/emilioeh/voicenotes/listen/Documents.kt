@@ -411,8 +411,8 @@ object Documents {
         var i = 0
         val total = stream.count { it.text.isNotEmpty() && it.text != "\u0000" }
         var seen = 0
-        // A paper's references end the reading. A book can have a chapter by such a name, with more to come.
-        fun ends(at: Int) = if (pages.size <= 60) seen > total / 4 else seen > total * 3 / 4 && marks.none { it.page > at && !Contents.isAround(it.title) }
+        // A paper's references end the reading. In a book there can be more after such a title, so nothing is left out there: the outline folds it.
+        fun ends() = pages.size <= 60 && seen > total / 4
         var firstHeading: String? = null
         while (i < stream.size) {
             val line = stream[i].text
@@ -444,7 +444,7 @@ object Documents {
                 val t = clean(more.joinToString(" ") { it.text })
                 if (more.size <= 4 && t.length <= 200 && t.count { it.isLetterOrDigit() } >= 3) {
                     flush()
-                    if (ArticleText.isEndSection(t) && ends(page)) break
+                    if (ArticleText.isEndSection(t) && ends()) break
                     if (firstHeading == null && seen <= 6 && t.split(' ').size >= 2 && !isBackMatter(t)) firstHeading = t
                     titles += blocks.size to stream[i].size; names += t
                     blocks += Block(t, heading = true, page = page)
@@ -455,7 +455,7 @@ object Documents {
                 flush()
                 val h = clean(line)
                 // References and the like close the reading, once past the opening pages.
-                if (ArticleText.isEndSection(h.replace(Regex("^\\d+(\\.\\d+)*\\.?\\s*"), "")) && ends(page)) break
+                if (ArticleText.isEndSection(h.replace(Regex("^\\d+(\\.\\d+)*\\.?\\s*"), "")) && ends()) break
                 if (firstHeading == null && seen <= 6 && h.split(' ').size >= 2 && !isBackMatter(h)) firstHeading = h
                 blocks += Block(h, heading = true, page = page)
                 i++; continue

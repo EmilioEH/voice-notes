@@ -123,6 +123,7 @@ class ContentsTest {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
+        assertEquals("Chapter XXXVIII—Conclusion", Contents.calm("CHAPTER XXXVIII—CONCLUSION"))
         assertEquals("The Lamp on the Pier—continued", Contents.calm("THE LAMP ON THE PIER—continued"))
         assertEquals("2.3 The Rise of the U.S. Fleet—A Beginning", Contents.calm("2.3 THE RISE OF THE U.S. FLEET—A BEGINNING"))
         assertEquals("Appendix A The Boats", Contents.calm("APPENDIX A THE BOATS"))
@@ -227,7 +228,11 @@ A new one.</pre></section></body></html>""",
         assertEquals(15, tidy(parts).size)
         assertEquals(
             listOf("Chapter 1", "Chapter 2", "(Notes and Further Readings)", "(Chapter 1)", "(Chapter 2)"),
-            tidy(listOf(Chapter("Chapter 1", 5), Chapter("Chapter 2", 30), Chapter("Notes and Further Readings", 60), Chapter("Chapter 1", 61, 1), Chapter("Chapter 2", 70, 1))),
+            tidy(listOf(Chapter("Chapter 1", 5), Chapter("Chapter 2", 30), Chapter("Notes and Further Readings", 60), Chapter("Chapter 1", 60, 1), Chapter("Chapter 2", 70, 1))),
+        )
+        assertEquals(
+            listOf("(1651)", "Volume I", "Chapter I", "Chapter II: The Lamp", "(The End of the Volume)"),
+            tidy(listOf(Chapter("1651", 1), Chapter("Volume I", 5), Chapter("Volume II", 5), Chapter("Volume I", 9), Chapter("Chapter I", 9), Chapter("Chapter II", 30), Chapter("The Lamp", 30, 1), Chapter("The End of the Volume", 80))),
         )
         assertEquals(
             listOf("(A Tale of the Pier)", "Chapter I", "Chapter II"),
