@@ -1,11 +1,31 @@
 name: Quick code check
 on: { push: { branches: [tmp-blind] } }
+concurrency: { group: blind, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
-  fetch:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: cd .blind && python3 fetch.py /tmp/books A
-      - run: cd .blind && python3 fetch.py /tmp/booksB B
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Branches keep what they downloaded too, so a busy library server doesn't fail the next check.
+          cache-read-only: false
+      - name: Get sherpa-onnx and ONNX Runtime
+        run: .github/get-native.sh
+      - name: Get the search model's word list (for the tokenizer check)
+        run: .github/search-vocab.sh || echo "::warning::Couldn't get the word list; the tokenizer check is skipped."
+      - name: Books, outlines, and what the books say themselves
+        run: |
+          pip3 install --quiet --break-system-packages beautifulsoup4 lxml
+          SET=$(cat .blind/set); mkdir -p /tmp/out
+          (cd .blind && python3 fetch.py /tmp/books $SET)
+          python3 .blind/truth.py /tmp/books /tmp/out
+          ./gradlew --no-daemon :app:testDebugUnitTest --rerun --tests "*BlindTest" 2>&1 | tail -30
+          ls /tmp/out | wc -l
+          echo "==OUT-BEGIN"; tar cz -C /tmp out | base64 -w 200; echo "==OUT-END"
