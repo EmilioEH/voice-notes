@@ -95,7 +95,7 @@ class BookPagesTest : HomeStage() {
             l.seek(here - 5)
             tag("read-text").performClick()
             until("the text again") { has("reading") && !has("read-text") }
-            assertEquals(here - 5, place())
+            assertEquals("trail " + com.emilioeh.voicenotes.ui.Trail.log.joinToString(" // "), here - 5, place())
             assertFalse(l.state.value.playing)
             // Left in the text, it opens in the text; left in the player, in the player.
             compose.runOnIdle { vm.back() }

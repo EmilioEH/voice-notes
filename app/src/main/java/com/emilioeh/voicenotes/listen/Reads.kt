@@ -158,6 +158,7 @@ class ReadStore(context: Context) {
     /** Saves where listening got to. [heard] false when the place was only jumped to, not listened from. */
     @Synchronized
     fun setPosition(id: String, sentence: Int, total: Int, heard: Boolean = true) {
+        com.emilioeh.voicenotes.ui.Trail.add("place $sentence was ${get(id)?.position} by " + Throwable().stackTrace.drop(1).take(6).joinToString("<") { it.methodName.take(22) + ":" + it.lineNumber })
         val r = get(id) ?: return
         if (r.position == sentence && r.sentences == total) return
         // Moving on in the piece counts as listening to it today.

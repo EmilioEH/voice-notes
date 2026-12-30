@@ -36,8 +36,8 @@ jobs:
         timeout-minutes: 40
         run: |
           bad=0
-          for i in 1 2 3 4 5; do
-            ./gradlew --no-daemon :app:testDebugUnitTest --rerun > /tmp/o.txt 2>&1 || bad=1
+          for i in $(seq 1 16); do
+            ./gradlew --no-daemon :app:testDebugUnitTest --rerun --tests "*BookPagesTest" > /tmp/o.txt 2>&1 || bad=1
             echo "ROUND $i"; grep -E "FAILED|tests completed|BUILD" /tmp/o.txt || true
             grep -rh -A2 "Never showed\|AssertionError" app/build/test-results/testDebugUnitTest/*.xml | cut -c1-7000 | sed "s/^/WHY /" | head -12 || true
           done
