@@ -219,7 +219,7 @@ private fun RecordingPage(vm: AppViewModel) {
         RowLine()
         ChipsRow(
             "People who usually talk", null,
-            listOf(0 to "Let the app decide") + (2..6).map { it to "$it" }, s.speakerCount, "people-count",
+            listOf(0 to "App decides") + (2..6).map { it to "$it" }, s.speakerCount, "people-count",
         ) { n -> set.update { copy(speakerCount = n) } }
         RowLine()
         val people = remember { vm.core.voiceprints.all().size }
