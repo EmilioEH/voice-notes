@@ -169,7 +169,7 @@ class ContentsTest {
                 "OEBPS/book.opf" to opf("Low Water", pages, """<item id="nav" properties="nav" href="nav.xhtml"/>"""),
                 "OEBPS/nav.xhtml" to nav,
                 "OEBPS/text/a.xhtml" to "<html><body><h1>Low Water</h1></body></html>",
-                "OEBPS/text/c1.xhtml" to """<html><body><section class="page-break-before"><h2>I</h2><div class="poem"><div>The tide goes out,</div><div>the <i>gull</i> comes in.</div></div><pre>One line,
+                "OEBPS/text/c1.xhtml" to """<html><body><section class="page-break-before"><h2>I</h2><div class="poem"><div>The tide goes out,</div><div>the <i>gull</i> comes in.</div><p>So <math><mrow><mi>x</mi><mo>+</mo><mn>2</mn></mrow></math> boats.</p></div><pre>One line,
 another.
 
 A new one.</pre></section></body></html>""",
@@ -178,7 +178,7 @@ A new one.</pre></section></body></html>""",
             ),
             null,
         )
-        assertEquals(listOf("I", "The tide goes out,", "the gull comes in.", "One line, another.", "A new one.", "II", "Bare words on the page.", "Pier", long, "How This Was Made", "Set by hand."), a.blocks.map { it.text })
+        assertEquals(listOf("I", "The tide goes out,", "the gull comes in.", "So x+2 boats.", "One line, another.", "A new one.", "II", "Bare words on the page.", "Pier", long, "How This Was Made", "Set by hand."), a.blocks.map { it.text })
         assertEquals(listOf("I", "II", "(How This Was Made)"), list(a.contents!!))
     }
 

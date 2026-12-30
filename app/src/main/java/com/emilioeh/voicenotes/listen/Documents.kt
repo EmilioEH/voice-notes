@@ -244,7 +244,7 @@ object Documents {
     /** Tags that sit inside a line; any other one starts its own. */
     private val inLine = setOf(
         "a", "abbr", "acronym", "b", "bdi", "bdo", "big", "cite", "code", "data", "del", "dfn", "em", "font", "i", "ins", "kbd", "label", "mark", "q",
-        "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "time", "tt", "u", "var", "wbr", "math",
+        "rb", "ruby", "s", "samp", "small", "span", "strike", "strong", "sub", "time", "tt", "u", "var", "wbr",
     )
 
     private val listHeads = Regex("^(table of |list of )?(contents|illustrations|figures|tables)$|^index$|^copyright.*$", RegexOption.IGNORE_CASE)
@@ -274,6 +274,7 @@ object Documents {
                 }
                 n !is Element -> Unit
                 n.tagName() == "br" -> line.append(' ')
+                n.tagName() == "math" || n.tagName().endsWith(":math") -> line.append(n.text()) // its pieces are one formula
                 n.tagName() in inLine -> walk(n, holder, level)
                 else -> {
                     // A heading stays one line, however it's put together.
