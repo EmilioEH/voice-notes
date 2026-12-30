@@ -23,6 +23,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
@@ -30,12 +33,13 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
-        vm.snack.collect { snackbar.showSnackbar(it) }
-    }
-    LaunchedEffect(Unit) {
-        // Once the file or page is open, the message that it's on its way has nothing left to say.
-        vm.fetching.collect { busy ->
-            if (!busy) snackbar.currentSnackbarData?.takeIf { it.visuals.message.startsWith("Getting the ") }?.dismiss()
+        vm.snack.collect { text ->
+            // Once the file or page is open, the message that it's on its way has nothing left to say.
+            if (text.startsWith("Getting the ")) coroutineScope {
+                val showing = launch { snackbar.showSnackbar(text) }
+                vm.fetching.first { busy -> !busy }
+                showing.cancel()
+            } else snackbar.showSnackbar(text)
         }
     }
     LaunchedEffect(Unit) {

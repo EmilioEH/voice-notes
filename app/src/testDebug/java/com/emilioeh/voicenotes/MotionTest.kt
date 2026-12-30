@@ -246,7 +246,7 @@ class MotionTest : HomeStage() {
             tapTop("todos"); compose.mainClock.advanceTimeBy(48)
             assertTrue("Today is still under the page", !has("today-list"))
             assertTrue(has("page-title"))
-            vm.back(); compose.mainClock.advanceTimeBy(48)
+            screen.onActivity { vm.back() }; compose.mainClock.advanceTimeBy(48)
             assertTrue(has("today-list"))
             tap("tab-library"); compose.mainClock.advanceTimeBy(48)
             assertTrue("Today is still there", !has("today-list"))

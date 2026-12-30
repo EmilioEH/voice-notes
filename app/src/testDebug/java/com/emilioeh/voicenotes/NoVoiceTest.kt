@@ -94,7 +94,7 @@ class NoVoiceTest : HomeStage() {
     private fun settings(name: String, text: Float = 1f) {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)
         run({ book(it) }) {
-            vm.navigate(Screen.SettingsPage(SettingsPart.LISTENING))
+            screen.onActivity { vm.navigate(Screen.SettingsPage(SettingsPart.LISTENING)) }
             until("who reads") { has("pick-voice") }
             compose.onNodeWithText("Download").fetchSemanticsNode()
             shot(name)
