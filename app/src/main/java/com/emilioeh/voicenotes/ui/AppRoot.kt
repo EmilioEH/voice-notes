@@ -33,6 +33,12 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
         vm.snack.collect { snackbar.showSnackbar(it) }
     }
     LaunchedEffect(Unit) {
+        // Once the file or page is open, the message that it's on its way has nothing left to say.
+        vm.fetching.collect { busy ->
+            if (!busy) snackbar.currentSnackbarData?.takeIf { it.visuals.message.startsWith("Getting the ") }?.dismiss()
+        }
+    }
+    LaunchedEffect(Unit) {
         // A newer message replaces the one showing, so Undo always undoes the last thing done.
         vm.undoSnack.collectLatest { s ->
             val r = snackbar.showSnackbar(s.text, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)

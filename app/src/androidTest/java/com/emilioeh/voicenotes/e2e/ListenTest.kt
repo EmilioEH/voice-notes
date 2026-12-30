@@ -625,6 +625,8 @@ class ListenTest {
         val problems = mutableListOf<String>()
         for (v in variants) {
             runCatching {
+                app.listener.close()
+                app.reads.save(read) // new again, so it opens to its text
                 if (v.dark) shell("cmd uimode night yes")
                 v.size?.let { shell("wm size $it") }
                 if (v.font != 1f) shell("settings put system font_scale ${v.font}")

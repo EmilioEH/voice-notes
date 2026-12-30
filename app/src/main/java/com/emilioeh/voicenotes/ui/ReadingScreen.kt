@@ -145,7 +145,8 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 },
             )
         },
-        snackbarHost = host,
+        // Messages sit above the Listen button, never on it.
+        snackbarHost = { Box(Modifier.padding(bottom = 80.dp)) { host() } },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             // A long piece asks once whether to look for insights in it.
