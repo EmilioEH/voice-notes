@@ -332,17 +332,21 @@ object Documents {
         val repeated = HashSet<String>()
         if (pageLines.size >= 3) {
             val counts = HashMap<String, Int>()
-            val edges = HashMap<String, MutableSet<String>>() // the first and last lines, and the ways each is written
-            val atEdge = HashMap<String, Int>()
+            val atEdge = HashMap<String, Int>() // the very first and last lines
+            val ways = HashMap<String, MutableSet<String>>() // how each is written, numbers and all
             for (lines in pageLines) {
                 val ne = lines.map { it.text }.filter { it.isNotEmpty() }
-                (ne.take(3) + ne.takeLast(3)).map(::key).toSet().forEach { counts[it] = (counts[it] ?: 0) + 1 }
-                listOfNotNull(ne.firstOrNull(), ne.lastOrNull()).toSet().forEach { edges.getOrPut(key(it)) { HashSet() } += it; atEdge[key(it)] = (atEdge[key(it)] ?: 0) + 1 }
+                val near = (ne.take(3) + ne.takeLast(3)).toSet()
+                near.forEach { ways.getOrPut(key(it)) { HashSet() } += it }
+                near.map(::key).toSet().forEach { counts[it] = (counts[it] ?: 0) + 1 }
+                listOfNotNull(ne.firstOrNull(), ne.lastOrNull()).map(::key).toSet().forEach { atEdge[it] = (atEdge[it] ?: 0) + 1 }
             }
+            // "Chapter 3", another number each time, is where the chapters start instead.
+            fun label(k: String) = chapterLabel.matches(k) && ways[k]!!.size == counts[k]
             val need = maxOf(2, (pageLines.size * 0.4).toInt())
-            counts.filter { it.value >= need && it.key.length < 120 }.keys.forEach { repeated += it }
-            // A chapter's name over each of its pages. "Chapter 3", once each, is where the chapters start instead.
-            atEdge.filter { (k, n) -> n >= 3 && k.length < 120 && k.any { it.isLetter() } && !(chapterLabel.matches(k) && edges[k]!!.size == n) }.keys.forEach { repeated += it }
+            counts.filter { (k, n) -> n >= need && k.length < 120 && !label(k) }.keys.forEach { repeated += it }
+            // A chapter's name over each of its pages.
+            atEdge.filter { (k, n) -> n >= 3 && k.length < 120 && k.any { it.isLetter() } && !label(k) }.keys.forEach { repeated += it }
         }
 
         // Each page's lines, without page numbers, running lines and footnotes at the bottom.

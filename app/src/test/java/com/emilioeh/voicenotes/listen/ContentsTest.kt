@@ -123,6 +123,7 @@ class ContentsTest {
         assertEquals("The Boy at the Door", Contents.calm("THE BOY AT THE DOOR"))
         assertEquals("Chapter IV: The Return", Contents.calm("CHAPTER IV: THE RETURN"))
         assertEquals("NASA", Contents.calm("NASA"))
+        assertEquals("The Lamp—continued", Contents.calm("THE LAMP—continued"))
         assertEquals("2.3 The Rise of the U.S. Fleet—A Beginning", Contents.calm("2.3 THE RISE OF THE U.S. FLEET—A BEGINNING"))
         assertEquals("Appendix A The Boats", Contents.calm("APPENDIX A THE BOATS"))
         assertEquals("Scene II. A Room by the Pier", Contents.calm("SCENE II. A ROOM BY THE PIER"))
@@ -185,10 +186,10 @@ A new one.</pre></section></body></html>""",
     @Test fun strayLines() {
         fun tidy(c: List<Chapter>, book: String = "Low Water", author: String = "", blocks: List<Block> = emptyList()) = list(Contents.tidy(c, book, null, blocks, author))
         assertEquals(
-            listOf("Tome I—L'Eau", "Livre premier—Un pont", "Chapitre I: Le quai", "Chapitre II: La lampe", "Livre deuxième—Le soir", "Chapitre I: Trois bateaux"),
+            listOf("Tome I—L'Eau", "Livre premier—Un pont", "Chapitre I: Le quai", "Chapitre II: L'eau", "Livre deuxième—Le soir", "Chapitre I: Trois bateaux"),
             tidy(listOf(
                 Chapter("Un roman", 3), Chapter("Tome I—L'Eau", 3), Chapter("(1862)", 3, 1), Chapter("Livre premier—Un pont", 3), Chapter("Chapitre I", 3), Chapter("Le quai", 3, 1),
-                Chapter("Chapitre II", 9), Chapter("La lampe", 9, 1), Chapter("Livre deuxième—Le soir", 20), Chapter("Chapitre I", 20), Chapter("Trois bateaux", 20, 1),
+                Chapter("Chapitre II", 9), Chapter("L'eau", 9, 1), Chapter("Livre deuxième—Le soir", 20), Chapter("Chapitre I", 20), Chapter("Trois bateaux", 20, 1),
             )),
         )
         // The book by another name over everything, and a page with only its title that the file calls a title page.
