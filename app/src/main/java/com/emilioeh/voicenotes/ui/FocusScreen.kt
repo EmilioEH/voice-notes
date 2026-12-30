@@ -87,6 +87,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,7 +114,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -161,11 +161,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         // Quiet unless Listen or Play brought us here.
         if (vm.takeStart(id) && !listener.state.value.needsVoice) listener.play()
     }
-    val view = LocalView.current
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
     // Leaving the player ends a question in progress (the piece stays paused), unless the player
     // was left to look at a source of the answer: coming back brings the answer back.
     val asked by vm.core.asker.state.collectAsStateWithLifecycle()
@@ -237,8 +233,11 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         val n = s.sentences.size
         IntArray(n + 1).also { c -> for (i in 0 until n) c[i + 1] = c[i] + ListenState.splitWords(s.sentences[i]).size }
     }
-    // On a narrow screen the two pills drop their words so both always fit beside the title.
-    val roomy = LocalConfiguration.current.screenWidthDp >= 360
+    // On a folded phone the pills drop their words, so all three fit beside the title. Focus mode has no Aa.
+    val roomy = LocalConfiguration.current.screenWidthDp.let { it >= 600 || focus && it >= 360 }
+    val settings by vm.core.settings.values.collectAsStateWithLifecycle()
+    val type = ReadingType(settings)
+    var typing by remember { mutableStateOf(false) }
     val energy by animateFloatAsState(if (s.playing && !s.waiting) s.level else 0f, spring(dampingRatio = 0.6f, stiffness = 200f), label = "energy")
 
     val accent = look.speakers.first()
@@ -260,6 +259,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     title = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { BackButton { if (focus) setFocus(false) else vm.back() } },
                     actions = {
+                        AnimatedVisibility(!focus && s.sentences.isNotEmpty(), enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) { TypePill { typing = true } }
                         if (s.sentences.isNotEmpty()) OutlinePill(s, big = f, words = roomy) { outlineOpen = true }
                         val back = asked.open && asked.readId == id && !asked.shown
                         AskPill(big = f, words = roomy, back = back) {
@@ -295,6 +295,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             snackbarHost = host,
         ) { pad ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+                if (typing && !focus) TypeChoices(vm.core.settings, type) { typing = false }
                 val wide = maxWidth >= 600.dp && maxWidth > maxHeight
                 val pausedNav = !focus && !s.playing && s.sentences.isNotEmpty()
                 val half = maxWidth / 2
@@ -327,7 +328,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                 color = pageColor(),
                                 shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp),
                                 modifier = Modifier.width(half).fillMaxHeight(),
-                            ) { ReadingPane(listener, s, onWord) { vm.readText(id) } }
+                            ) { ReadingPane(listener, s, type, onWord) { vm.readText(id) } }
                         }
                     }
                 } else {
@@ -360,7 +361,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     enter = fadeIn(tween(350, delayMillis = 150)) + expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow)),
                                     exit = fadeOut(tween(200)) + shrinkVertically(tween(450, easing = FastOutSlowInEasing)),
                                 ) {
-                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s, onWord) { vm.readText(id) } }
+                                    Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { ReadingPane(listener, s, type, onWord) { vm.readText(id) } }
                                 }
                                 Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, Modifier.readableWidth())
                             }
@@ -613,7 +614,7 @@ internal fun paragraphsOf(s: ListenState): List<Para> {
  * Read ([onRead]) turns the whole screen into the text, without the voice.
  */
 @Composable
-private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> Unit, onRead: () -> Unit) {
+private fun ReadingPane(listener: Listener, s: ListenState, type: ReadingType, onWord: (WordAt) -> Unit, onRead: () -> Unit) {
     val paras = remember(s.sentences, s.paragraphs, s.headings) { paragraphsOf(s) }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -653,6 +654,17 @@ private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> 
         }
     }
 
+    // A new size or font moves the lines about: the one being read comes back to the middle.
+    var set by remember { mutableStateOf(type) }
+    LaunchedEffect(type) {
+        if (set == type) return@LaunchedEffect
+        set = type
+        repeat(2) { withFrameNanos { } }
+        centerOn(false)
+        repeat(2) { withFrameNanos { } }
+        centerOn(false)
+    }
+
     val currentVisible by remember(current) {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == current } }
     }
@@ -685,10 +697,10 @@ private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> 
                         )
                     },
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = room, bottom = room),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(type.gap),
             ) {
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                    ParaText(p, s, onTap = { i -> listener.seek(i) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
+                    ParaText(p, s, type, onTap = { i -> listener.seek(i) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
             }
         }
@@ -730,7 +742,7 @@ private fun ReadingPane(listener: Listener, s: ListenState, onWord: (WordAt) -> 
 }
 
 @Composable
-private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onWord: (WordAt) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
+private fun ParaText(p: Para, s: ListenState, type: ReadingType, onTap: (Int) -> Unit, onWord: (WordAt) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
     val look = LocalLook.current
     val inHere = s.sentence in p.first..p.last
     val ink = MaterialTheme.colorScheme.onSurface
@@ -786,8 +798,7 @@ private fun ParaText(p: Para, s: ListenState, onTap: (Int) -> Unit, onWord: (Wor
 
     Text(
         annotated,
-        style = if (p.heading) MaterialTheme.typography.titleLarge.copy(color = ink)
-        else MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 31.sp, color = ink),
+        style = (if (p.heading) type.heading() else type.body()).copy(color = ink),
         onTextLayout = { layout = it },
         modifier = Modifier
             .fillMaxWidth()

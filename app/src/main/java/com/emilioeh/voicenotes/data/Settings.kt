@@ -15,6 +15,24 @@ enum class Theme(val key: String, val label: String) {
     companion object { fun of(key: String?): Theme = entries.firstOrNull { it.key == key } ?: PHONE }
 }
 
+/** The font the text to read is set in. */
+enum class ReadFont(val key: String, val label: String) {
+    /** The look's own text font. */
+    USUAL("usual", "Usual"),
+    LITERATA("literata", "Literata"),
+    /** Atkinson Hyperlegible Next, made so letters are easy to tell apart. */
+    EASY("easy", "Easy read");
+
+    companion object { fun of(key: String?): ReadFont = entries.firstOrNull { it.key == key } ?: USUAL }
+}
+
+/** What stands under the title while reading: the time left in the chapter, in all of it, or nothing. */
+enum class TimeLeft(val key: String) {
+    CHAPTER("chapter"), WHOLE("whole"), HIDDEN("hidden");
+
+    companion object { fun of(key: String?): TimeLeft = entries.firstOrNull { it.key == key } ?: CHAPTER }
+}
+
 /** User settings, stored in SharedPreferences and exposed as a StateFlow for the UI. */
 class Settings(context: Context) {
 
@@ -44,6 +62,10 @@ class Settings(context: Context) {
         val theme: Theme = Theme.PHONE,
         /** The sleep timer that starts by itself with listening: minutes, [SLEEP_CHAPTER], or 0 for none. */
         val sleepTimer: Int = 0,
+        /** The size of the text to read, one of [READ_SIZES], and its font. */
+        val readSize: Int = READ_SIZE,
+        val readFont: ReadFont = ReadFont.USUAL,
+        val timeLeft: TimeLeft = TimeLeft.CHAPTER,
     )
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -73,6 +95,9 @@ class Settings(context: Context) {
         folderAsked = prefs.getBoolean("folder_asked", false),
         theme = Theme.of(prefs.getString("theme", null)),
         sleepTimer = prefs.getInt("sleep_timer", 0),
+        readSize = prefs.getInt("read_size", READ_SIZE).let { s -> READ_SIZES.minBy { kotlin.math.abs(it - s) } },
+        readFont = ReadFont.of(prefs.getString("read_font", null)),
+        timeLeft = TimeLeft.of(prefs.getString("time_left", null)),
     )
 
     /** Reads the settings again after they were brought back from a saved copy. */
@@ -98,6 +123,9 @@ class Settings(context: Context) {
             .putBoolean("folder_asked", v.folderAsked)
             .putString("theme", v.theme.key)
             .putInt("sleep_timer", v.sleepTimer)
+            .putInt("read_size", v.readSize)
+            .putString("read_font", v.readFont.key)
+            .putString("time_left", v.timeLeft.key)
             .apply()
         _values.value = v
     }
@@ -105,5 +133,9 @@ class Settings(context: Context) {
     companion object {
         /** For [Values.sleepTimer]: stop at the end of the chapter. */
         const val SLEEP_CHAPTER = -1
+
+        /** The sizes the text to read comes in, and the one it starts with. */
+        val READ_SIZES = listOf(15, 17, 19, 22, 25, 29)
+        const val READ_SIZE = 19
     }
 }

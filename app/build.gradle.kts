@@ -49,6 +49,9 @@ android {
         }
     }
 
+    // The fonts' licenses travel with the app.
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("licenses"))
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")

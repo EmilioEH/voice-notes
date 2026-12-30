@@ -3,31 +3,46 @@ package com.emilioeh.voicenotes.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,22 +50,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,9 +83,12 @@ import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.ListenState
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.Written
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /**
  * A page, a file or a book to read: its words as they're written. Reading and listening share one place, kept
@@ -110,15 +137,43 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     LaunchedEffect(playing) { if (playing && jump == null) vm.replaceTop(Screen.Focus(id)) }
 
     var outline by remember { mutableStateOf(false) }
-    val roomy = LocalConfiguration.current.screenWidthDp >= 360
+    // Outline keeps its word only where the title still has room beside it.
+    val large = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val roomy = LocalConfiguration.current.screenWidthDp / large >= 380
+
+    val settings by vm.core.settings.values.collectAsStateWithLifecycle()
+    val type = ReadingType(settings)
+    var typing by remember { mutableStateOf(false) }
+    // The words before each sentence, for how long is left. A book takes a moment.
+    val cum by produceState<IntArray?>(null, page) {
+        value = page?.let { p ->
+            withContext(Dispatchers.Default) { IntArray(p.sentences.size + 1).also { c -> for (i in p.sentences.indices) c[i + 1] = c[i] + ListenState.splitWords(p.sentences[i]).size } }
+        }
+    }
+    val left = page?.let { p -> cum?.let { timeLeft(p, it, place, settings.timeLeft, book = read.contents != null) } }
+    // Where they were before going somewhere from the outline, offered until they read on over there.
+    var cameFrom by rememberSaveable(id) { mutableStateOf<Int?>(null) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 colors = barColors(),
-                title = { Text(read.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                expandedHeight = 64.dp * (if (large > 1.3f) large / 1.3f else 1f),
+                title = {
+                    // Tapping it goes from the chapter's time to the whole book's, to none.
+                    Column(
+                        Modifier.clip(RoundedCornerShape(12.dp)).clickable(enabled = page != null, onClickLabel = "Change the time left") {
+                            vm.core.settings.update { copy(timeLeft = timeLeft.next(page?.starts?.any { it } == true)) }
+                        }.testTag("reading-title"),
+                    ) {
+                        val title = MaterialTheme.typography.titleLarge
+                        Text(read.title, style = if (left == null) title else title.copy(fontSize = 20.sp, lineHeight = 24.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (left != null) Text(left, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("reading-left"))
+                    }
+                },
                 navigationIcon = { BackButton { vm.back() } },
                 actions = {
+                    if (page?.sentences?.isNotEmpty() == true) TypePill { typing = true }
                     page?.takeIf { it.sentences.isNotEmpty() }?.let { p -> OutlinePill(p.copy(sentence = place), big = 0f, words = roomy) { outline = true } }
                     Box {
                         OverflowButton(dot = newFolderIdea != null) { menu = true }
@@ -148,11 +203,24 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
         // Messages sit above the Listen button, never on it.
         snackbarHost = { Box(Modifier.padding(bottom = 80.dp)) { host() } },
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
+        Column(Modifier.fillMaxSize().padding(pad).awakeWhileRead()) {
             // A long piece asks once whether to look for insights in it.
             val asking = asksForLinks(vm, read)
             AnimatedVisibility(asking) { LinksQuestion(vm, read, Modifier.readableWidth().padding(horizontal = 16.dp, vertical = 4.dp)) }
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            // How far they've read on from where a jump took them.
+            val gone = remember(cameFrom, going) { floatArrayOf(0f) }
+            val far = LocalWindowInfo.current.containerSize.height * 0.9f
+            val watch = remember(gone, far) {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                        gone[0] += consumed.y
+                        if (kotlin.math.abs(gone[0]) > far) cameFrom = null
+                        return Offset.Zero
+                    }
+                }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(if (cameFrom != null) Modifier.nestedScroll(watch) else Modifier)) {
+                if (typing) TypeChoices(vm.core.settings, type) { typing = false }
                 val p = page
                 if (p == null) {
                     Text(
@@ -162,9 +230,17 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 } else key(maxWidth) {
                     // A new width (folding, turning) lays the text out again, from the place it was at.
                     BookText(
-                        vm, read, p, jump, start = place, going = going, onGone = { going = null }, picked = picked,
+                        vm, read, p, type, jump, start = place, going = going, onGone = { going = null }, picked = picked,
                         side = readableSide(maxWidth, 20.dp), onPlace = ::keep, onMove = { moving = true },
                     )
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    cameFrom != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 92.dp),
+                    enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
+                ) {
+                    // Its words stay while it fades.
+                    val to = remember { cameFrom }
+                    CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; cameFrom = null }, onStay = { cameFrom = null })
                 }
                 ActionPill(
                     text = if (picked) "Listen from here" else "Listen",
@@ -177,9 +253,16 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
         }
     }
     val p = page
-    if (outline && p != null) {
-        val cum = remember(p.sentences) { IntArray(p.sentences.size + 1).also { c -> for (i in p.sentences.indices) c[i + 1] = c[i] + ListenState.splitWords(p.sentences[i]).size } }
-        OutlineSheet(vm, p.copy(sentence = place), cum, onGo = { keep(it, tapped = false); going = it }, onListen = { vm.listen(id, it) }, onDismiss = { outline = false })
+    val words = cum
+    if (outline && p != null && words != null && words.size == p.sentences.size + 1) {
+        val go = { to: Int ->
+            // One jump after another still leads back to where the reading was.
+            if (cameFrom == null && to != place) cameFrom = place
+            keep(to, tapped = false)
+            going = to
+        }
+        // Its times are for reading by eye here, like the one under the title.
+        OutlineSheet(vm, p.copy(sentence = place, measuredSecPerWord = 60f / READ_PACE), words, onGo = go, onListen = { vm.listen(id, it) }, onDismiss = { outline = false })
     }
 
     if (confirmDelete) {
@@ -198,13 +281,37 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     }
 }
 
+/** The way back after a jump: tap to return, or the cross to stay. */
+@Composable
+private fun CameFromPill(onBack: () -> Unit, onStay: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape, shadowElevation = 6.dp,
+        color = if (LocalLook.current.dark) colors.surfaceBright else colors.surfaceContainerLowest, contentColor = colors.onSurface,
+        modifier = Modifier.testTag("came-from"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onBack).heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp).testTag("came-from-back"),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconRes(R.drawable.ic_replay, null, Modifier.size(20.dp))
+                Text("Back to where you were", style = MaterialTheme.typography.labelLarge)
+            }
+            IconButton(onClick = onStay, modifier = Modifier.testTag("came-from-stay")) {
+                Icon(Icons.Filled.Close, contentDescription = "Stay here", tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
 /** How long the place you left stays lit after the text opens there. */
 private const val SHOW_PLACE_MS = 2_500L
 
 /** The text itself, one item for each paragraph after the title, open at sentence [start]. */
 @Composable
 private fun BookText(
-    vm: AppViewModel, read: Read, p: ListenState, jump: Jump?, start: Int, going: Int?, onGone: () -> Unit, picked: Boolean, side: Dp,
+    vm: AppViewModel, read: Read, p: ListenState, type: ReadingType, jump: Jump?, start: Int, going: Int?, onGone: () -> Unit, picked: Boolean, side: Dp,
     onPlace: (Int, Boolean) -> Unit, onMove: () -> Unit,
 ) {
     // Which sentences each paragraph holds. One that says nothing (only a sign) holds none.
@@ -225,6 +332,40 @@ private fun BookText(
     var lit by remember { mutableIntStateOf(-1) }
     // Where the app itself last put the list, to tell its own moves from the reader's.
     var put by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
+    val body = type.body()
+    val title = type.heading()
+    val headPad = with(LocalDensity.current) { 12.dp.toPx() }
+    fun isHeading(b: Int) = read.blocks[b].heading || firsts[b + 1] > firsts[b] && p.headings.getOrElse(firsts[b]) { false }
+
+    // A new size or font: the line of the place stays where it is on the screen, and the text grows or shrinks
+    // around it. Worked out before the text is laid out again, so it never jumps.
+    val measurer = rememberTextMeasurer(0)
+    val set = remember(p) { arrayOf(type) }
+    val settling = remember(p) { booleanArrayOf(false) }
+    val placeNow by rememberUpdatedState(start)
+    SideEffect {
+        if (set[0] == type) return@SideEffect
+        set[0] = type
+        val b = blockOf(placeNow)
+        val old = layouts[b]
+        layouts.clear()
+        if (b !in read.blocks.indices || old == null) return@SideEffect
+        val at = startsOf(b).getOrElse(placeNow - firsts[b]) { 0 }
+        fun lineTop(l: TextLayoutResult) = if (at < l.layoutInput.text.length) l.getLineTop(l.getLineForOffset(at)) else 0f
+        val pad = if (isHeading(b)) headPad else 0f
+        val y = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == b + 1 }?.let { it.offset + pad + lineTop(old) }
+            ?.takeIf { it >= 0 && it < list.layoutInfo.viewportEndOffset } ?: 0f
+        val new = measurer.measure(read.blocks[b].text, if (isHeading(b)) title else body, constraints = Constraints(maxWidth = old.layoutInput.constraints.maxWidth))
+        settling[0] = true
+        list.requestScrollToItem(b + 1, (pad + lineTop(new) - y).roundToInt())
+    }
+    LaunchedEffect(type) {
+        repeat(2) { withFrameNanos { } }
+        if (!settling[0]) return@LaunchedEffect
+        put = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+        settling[0] = false
+    }
 
     /** Puts the line [sentence] starts on at the top. */
     suspend fun goTo(sentence: Int) {
@@ -282,7 +423,7 @@ private fun BookText(
     val now by rememberUpdatedState(start)
     LaunchedEffect(p) {
         snapshotFlow { Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }.collect { (moving, i, off) ->
-            if (moving || put == null || put == i to off) return@collect
+            if (moving || settling[0] || put == null || put == i to off) return@collect
             put = i to off
             if (tapped && onScreen(now)) return@collect
             lit = -1
@@ -310,7 +451,7 @@ private fun BookText(
         }
         itemsIndexed(read.blocks, key = { i, _ -> i }) { i, b ->
             val look = LocalLook.current
-            val heading = b.heading || firsts[i + 1] > firsts[i] && p.headings.getOrElse(firsts[i]) { false }
+            val heading = isHeading(i)
             val mark = if (found != null && i in found) {
                 Modifier.background(look.highlight, RoundedCornerShape(12.dp)).then(if (i == found.first) Modifier.testTag("foundPassage") else Modifier)
             } else Modifier
@@ -320,9 +461,9 @@ private fun BookText(
             val pad = with(LocalDensity.current) { 6.dp.toPx() }
             Text(
                 b.text,
-                style = if (heading) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge.copy(fontSize = 19.sp, lineHeight = 31.sp),
+                style = if (heading) title else body,
                 onTextLayout = { layout = it; layouts[i] = it },
-                modifier = Modifier.padding(top = if (heading) 12.dp else 0.dp, bottom = 14.dp).then(mark).fillMaxWidth()
+                modifier = Modifier.padding(top = if (heading) 12.dp else 0.dp, bottom = type.gap).then(mark).fillMaxWidth()
                     .testTag(if (here) "sentence-here" else "text-block")
                     .drawBehind {
                         val l = layout ?: return@drawBehind

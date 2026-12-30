@@ -242,6 +242,9 @@ private val BricolageTitle = family(R.font.bricolage_grotesque, opsz = 36f)
 private val Figtree = family(R.font.figtree)
 private val InstrumentSerif = FontFamily(Font(R.font.instrument_serif, FontWeight.Normal))
 private val Inter = family(R.font.inter)
+// For the text to read, picked with Aa. Literata's shapes for text sizes, not its thin ones for headlines.
+internal val Literata = family(R.font.literata, opsz = 16f)
+internal val AtkinsonNext = family(R.font.atkinson_next)
 
 private fun TextStyle.with(f: FontFamily, w: FontWeight, size: Int? = null, line: Int? = null, spacing: Float? = null) = copy(
     fontFamily = f,
