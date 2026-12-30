@@ -156,7 +156,12 @@ abstract class HomeStage {
             Thread.sleep(40)
             compose.mainClock.advanceTimeBy(100)
         }
-        throw AssertionError("Never showed: $what")
+        // Everything that tells a slow page from a stuck one.
+        val l = runCatching { vm.core.listener.state.value }.getOrNull()
+        val tags = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("tagged") { androidx.compose.ui.semantics.SemanticsProperties.TestTag in it.config }, useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] }
+        val snap = androidx.compose.runtime.snapshots.Snapshot.current.hasPendingChanges()
+        throw AssertionError("Never showed: $what. Pages ${runCatching { vm.stack.value }.getOrNull()}, listener ${l?.readId} ${l?.title} preparing ${l?.preparing} loading ${l?.loadingVoice} needs ${l?.needsVoice} error ${l?.error} sentences ${l?.sentences?.size}, pending $snap, on screen $tags")
     }
 
     protected fun has(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
