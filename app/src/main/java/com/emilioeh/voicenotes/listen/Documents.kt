@@ -65,7 +65,7 @@ object Documents {
         val blocks = mutableListOf<Block>()
         val chapters = mutableListOf<Chapter>()
         val opens = mutableListOf<Chapter>() // how each file starts, for a book with no list and no headings
-        val waiting = mutableListOf<Entry>() // chapters on a page with no text of its own (a picture, or only "Part One")
+        val waiting = mutableListOf<Chapter>() // chapters on a page with no text of its own (a picture, or only "Part One")
         var bodyFrom: Int? = null
         var page = 0
         for (href in spine) {
@@ -103,8 +103,8 @@ object Documents {
             doc.allElements.filter { isNoteOrPageMark(it) }.forEach { it.remove() }
             val found = chapterBlocks(whole, title, pages, order)
             val chapter = found.map { it.first }
-            if (chapter.none { !it.heading }) { waiting += here.filter { aside[it] != true }; continue }
-            waiting.filter { !Contents.isAround(it.title) }.forEach { chapters += Chapter(it.title, blocks.size, it.level) }
+            if (chapter.none { !it.heading }) { here.mapTo(waiting) { Chapter(it.title, 0, it.level, aside[it] == true) }; continue }
+            waiting.mapTo(chapters) { it.copy(block = blocks.size) }
             waiting.clear()
             for (e in here) {
                 val at = e.frag?.let { anchors[it] }?.let { o -> found.indexOfFirst { (_, end) -> end >= o }.let { if (it < 0) found.size else it } } ?: 0
@@ -332,17 +332,21 @@ object Documents {
         val repeated = HashSet<String>()
         if (pageLines.size >= 3) {
             val counts = HashMap<String, Int>()
-            val edges = HashMap<String, MutableSet<String>>() // the first and last lines, and the ways each is written
-            val atEdge = HashMap<String, Int>()
+            val atEdge = HashMap<String, Int>() // the very first and last lines
+            val ways = HashMap<String, MutableSet<String>>() // how each is written, numbers and all
             for (lines in pageLines) {
                 val ne = lines.map { it.text }.filter { it.isNotEmpty() }
-                (ne.take(3) + ne.takeLast(3)).map(::key).toSet().forEach { counts[it] = (counts[it] ?: 0) + 1 }
-                listOfNotNull(ne.firstOrNull(), ne.lastOrNull()).toSet().forEach { edges.getOrPut(key(it)) { HashSet() } += it; atEdge[key(it)] = (atEdge[key(it)] ?: 0) + 1 }
+                val near = (ne.take(3) + ne.takeLast(3)).toSet()
+                near.forEach { ways.getOrPut(key(it)) { HashSet() } += it }
+                near.map(::key).toSet().forEach { counts[it] = (counts[it] ?: 0) + 1 }
+                listOfNotNull(ne.firstOrNull(), ne.lastOrNull()).map(::key).toSet().forEach { atEdge[it] = (atEdge[it] ?: 0) + 1 }
             }
+            // "Chapter 3", another number each time, is where the chapters start instead.
+            fun label(k: String) = chapterLabel.matches(k) && ways[k]!!.size == counts[k]
             val need = maxOf(2, (pageLines.size * 0.4).toInt())
-            counts.filter { it.value >= need && it.key.length < 120 }.keys.forEach { repeated += it }
-            // A chapter's name over each of its pages. "Chapter 3", once each, is where the chapters start instead.
-            atEdge.filter { (k, n) -> n >= 3 && k.length < 120 && k.any { it.isLetter() } && !(chapterLabel.matches(k) && edges[k]!!.size == n) }.keys.forEach { repeated += it }
+            counts.filter { (k, n) -> n >= need && k.length < 120 && !label(k) }.keys.forEach { repeated += it }
+            // A chapter's name over each of its pages.
+            atEdge.filter { (k, n) -> n >= 3 && k.length < 120 && k.any { it.isLetter() } && !label(k) }.keys.forEach { repeated += it }
         }
 
         // Each page's lines, without page numbers, running lines and footnotes at the bottom.
