@@ -140,7 +140,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     var outline by remember { mutableStateOf(false) }
     // Outline keeps its word only where the title still has room beside it.
     val large = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val roomy = LocalConfiguration.current.screenWidthDp / large >= 380
+    val roomy = LocalConfiguration.current.screenWidthDp / large >= 440
 
     val settings by vm.core.settings.values.collectAsStateWithLifecycle()
     val type = ReadingType(settings)
