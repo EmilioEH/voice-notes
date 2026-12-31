@@ -49,6 +49,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -508,6 +510,8 @@ internal fun BookPages(
                 Modifier.offset { IntOffset(if (right) half.roundToInt() else 0, 0) }.width(width / 2).fillMaxHeight()
                     .then(if (l == null) Modifier else Modifier.clearAndSetSemantics { })
                     .drawWithContent { turning(role, turned.value, look.dark) }
+                    // In the air a page is a picture of itself, so turning it doesn't set its letters again every frame.
+                    .graphicsLayer { compositingStrategy = if (role == Face.FRONT || role == Face.BACK) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
                     .testTag(if (right) "page-right" else "page-left"),
             ) {
                 Box(Modifier.padding(start = if (right) SPINE else EDGE, top = OVER)) {
