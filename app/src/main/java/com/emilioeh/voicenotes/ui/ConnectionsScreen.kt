@@ -114,14 +114,14 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
         val key = target ?: return@LaunchedEffect
         val strong = shown.indexOfFirst { links.keyOf(it.link) == key }
         val maybe = shownMaybe.indexOfFirst { links.keyOf(it.link) == key }
-        // Above the links are the intro and the state card; the close calls have a heading above them.
+        // Above the links are the intro, the state card and maybe a question; the close calls have a heading above them.
         val none = ready && shown.isEmpty() && status.madeAt > 0 && !busy
         val row = when {
             strong >= 0 -> strong
             maybe >= 0 -> shown.size + (if (none) 1 else 0) + 1 + maybe
             else -> return@LaunchedEffect
         }
-        list.scrollToItem(2 + row)
+        list.scrollToItem(2 + (if (ready && asking != null) 1 else 0) + row)
         vm.linkToShow.value = null
     }
     // Once they've been on this page they're not news on Today any more.
@@ -177,7 +177,7 @@ fun ConnectionsScreen(vm: AppViewModel, actions: AppActions) {
         left = {
             item(key = "intro") {
                 Text(
-                    "Ideas from different recordings and readings that share something underneath.",
+                    "Ideas from different recordings and readings that share something underneath. Lines you highlight go in first.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -479,6 +479,7 @@ private fun LinksState(
                 else -> {
                     val counts = buildString {
                         append(plural(status.points, "key idea")).append(" from ").append(plural(status.items, "recording or reading", "recordings and readings"))
+                        if (status.mine > 0) append(". You highlighted ").append(status.mine).append(" of them")
                         if (status.waiting > 0) append(". ").append(status.waiting).append(" new or changed since the last look")
                         append('.')
                     }
@@ -584,11 +585,11 @@ fun LinkCard(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            LinkSide(s.link.a, s.titleA, s.folderA, sideA) { onOpen(s.link.a) }
+            LinkSide(s.link.a, s.titleA, s.folderA, sideA, s.markedA) { onOpen(s.link.a) }
             Row(Modifier.padding(start = 26.dp)) {
                 Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(MaterialTheme.colorScheme.outlineVariant))
             }
-            LinkSide(s.link.b, s.titleB, s.folderB, sideB) { onOpen(s.link.b) }
+            LinkSide(s.link.b, s.titleB, s.folderB, sideB, s.markedB) { onOpen(s.link.b) }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.End,
@@ -607,7 +608,7 @@ fun LinkCard(
 }
 
 @Composable
-private fun LinkSide(p: Links.Point, title: String, folder: String?, color: Color, onClick: () -> Unit) {
+private fun LinkSide(p: Links.Point, title: String, folder: String?, color: Color, marked: Boolean = false, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.Top,
@@ -623,9 +624,16 @@ private fun LinkSide(p: Links.Point, title: String, folder: String?, color: Colo
                 overflow = TextOverflow.Ellipsis,
             )
             Text(p.text, style = MaterialTheme.typography.bodyLarge)
-            if (p.quote.isNotBlank()) {
+            if (marked) {
+                // The same yellow as in the text, so it reads as the person's own line without a word of explaining.
+                Text("You highlighted", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
                 Text(
-                    "“" + p.quote.trim().take(220) + "”",
+                    cut(p.quote), style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.background(LocalLook.current.kept, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp).testTag("link-marked"),
+                )
+            } else if (p.quote.isNotBlank()) {
+                Text(
+                    "“" + cut(p.quote) + "”",
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -634,3 +642,6 @@ private fun LinkSide(p: Links.Point, title: String, folder: String?, color: Colo
         }
     }
 }
+
+/** The start of a long quote, ending at a whole word. */
+private fun cut(t: String): String = t.trim().let { if (it.length <= 220) it else it.take(220).substringBeforeLast(' ').trimEnd(',', ';', ':', ' ') + "\u2026" }

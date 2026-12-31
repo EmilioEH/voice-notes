@@ -49,7 +49,8 @@ fun asksForLinks(vm: AppViewModel, read: Read?): Boolean {
 }
 
 /**
- * A long piece: should the app look for links and check facts in it? Search has all of it either way. [named]
+ * A long piece: should the app look through it for insights and check its facts? Highlights go in, and search has
+ * all of it, either way. [named]
  * says which piece, where that isn't on the screen already.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -62,23 +63,23 @@ fun LinksQuestion(vm: AppViewModel, read: Read, modifier: Modifier = Modifier, n
                 IconRes(R.drawable.ic_insight, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (named) "Look for insights in \u201c${read.title}\u201d?" else "Look for insights in this one?",
+                    if (named) "Look through \u201c${read.title}\u201d for insights?" else "Look through this one for insights?",
                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f),
                 )
             }
             Text(
-                "It\u2019s long, so finding insights and checking its facts is slow work while your phone charges. Search covers all of it either way.",
+                "It\u2019s long, so that\u2019s slow work while your phone charges. Lines you highlight are used either way.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = { vm.answerLinks(read.id, false) }, modifier = Modifier.testTag("links-no")) { Text("Just search") }
-                FilledTonalButton(onClick = { vm.answerLinks(read.id, true) }, modifier = Modifier.testTag("links-yes")) { Text("Look for insights") }
+                TextButton(onClick = { vm.answerLinks(read.id, false) }, modifier = Modifier.testTag("links-no")) { Text("Just my highlights") }
+                FilledTonalButton(onClick = { vm.answerLinks(read.id, true) }, modifier = Modifier.testTag("links-yes")) { Text("Look through it") }
             }
         }
     }
 }
 
-/** In a long piece's menu: links and fact checks, on or off, to change the answer later. */
+/** In a long piece's menu: looking through it for insights and fact checks, on or off, to change the answer later. */
 @Composable
 fun LinksMenuItem(vm: AppViewModel, id: String, onDone: () -> Unit) {
     val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
@@ -90,7 +91,7 @@ fun LinksMenuItem(vm: AppViewModel, id: String, onDone: () -> Unit) {
     }
     val now = on ?: return
     DropdownMenuItem(
-        text = { Text("Insights and fact checks") },
+        text = { Text("Look through it for insights") },
         trailingIcon = { if (now) Icon(Icons.Default.Check, null) },
         onClick = { onDone(); vm.answerLinks(id, !now) },
         modifier = Modifier.testTag("menu-links").semantics { role = Role.Checkbox; toggleableState = ToggleableState(now) },

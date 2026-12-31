@@ -281,7 +281,7 @@ private fun LinkTile(s: Connections.Shown, closeCall: Boolean, tall: Boolean, on
             verticalArrangement = if (tall) Arrangement.Bottom else Arrangement.SpaceBetween,
         ) {
             Column {
-                Text(if (closeCall) "Close call" else "New insight", style = MaterialTheme.typography.labelLarge, color = ink.onHero)
+                Text((if (closeCall) "Close call" else "New insight") + (if (s.markedA || s.markedB) " from your highlight" else ""), style = MaterialTheme.typography.labelLarge, color = ink.onHero)
                 Text(linkHeadline(s), style = homeTitle(24, 29), color = ink.onHero, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
             }
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {

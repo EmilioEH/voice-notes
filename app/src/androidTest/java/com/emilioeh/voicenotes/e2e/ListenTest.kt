@@ -994,6 +994,54 @@ class ListenTest {
         l.close()
     }
 
+    /** A line highlighted with a tap shows as the person's own on Insights and Today, and leads back to its place. */
+    @Test fun t36_insightFromAHighlight() {
+        clearReads()
+        val stone = "He laid one stone a day and never two."
+        val read = Read(
+            id = "rwall", url = "", title = "The slow village", site = "Ann Made-up", createdAt = System.currentTimeMillis(), view = Read.TEXT,
+            blocks = List(30) { if (it == 1) Block(stone) else Block("Part ${it + 1} of the story is about rain and roofs. Nobody was in a hurry that year.") },
+        )
+        val other = read.copy(id = "rinvest", title = "Why small deposits win", blocks = listOf(Block("A modest amount added every month ends up larger than a big deposit made ten years later.")))
+        app.reads.save(read); app.reads.save(other)
+        fun point(src: String, t: String, q: String, b: Int, mine: Boolean) = org.json.JSONObject().put("s", src).put("t", t).put("q", q).put("at", -1).put("b", b).apply { if (mine) put("m", true) }
+        val link = org.json.JSONObject()
+            .put("a", point("read:rwall", "A little work every day holds better than a lot at once.", stone, 1, true))
+            .put("b", point("read:rinvest", "Small monthly amounts beat one big deposit made later.", "A modest amount added every month", 0, false))
+            .put("tag", "steady small steps outlast one big push").put("tagB", "").put("score", 4.7).put("why", "One wall and one account, each built a little at a time.")
+        val file = java.io.File(app.filesDir, "connections/links.json").apply { parentFile?.mkdirs() }
+        file.writeText(
+            org.json.JSONObject().put("v", com.emilioeh.voicenotes.data.Connections.VERSION).put("madeAt", System.currentTimeMillis())
+                .put("links", org.json.JSONArray().put(link)).put("maybe", org.json.JSONArray()).toString(),
+        )
+        app.connections.reload()
+        fun has(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        try {
+            assertTrue("nothing is highlighted yet", app.connections.shown().isEmpty())
+            scenario = ActivityScenario.launch(E2e.openIntent(null))
+            waitTag("tab-library")
+            scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+            waitTag("read-text")
+            compose.onNodeWithText(stone).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
+            waitTag("pick-highlight")
+            compose.onNodeWithTag("pick-highlight").performClick()
+            waitFor(5_000, "the highlight") { app.reads.get(read.id)!!.moments.size == 1 }
+            scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].showTab(com.emilioeh.voicenotes.ui.Tab.TODAY) }
+            waitTag("hero-link")
+            Thread.sleep(800)
+            snap("36-a-today")
+            compose.onNodeWithTag("hero-link").performClick()
+            waitTag("link-card")
+            waitFor(10_000, "their own line") { has("link-marked") }
+            Thread.sleep(800)
+            snap("36-b-insight")
+            compose.onAllNodesWithTag("link-marked", useUnmergedTree = true)[0].performTouchInput { down(center); up() }
+            waitTag("read-text")
+            Thread.sleep(1_200)
+            snap("36-c-the-line")
+        } finally { file.delete(); app.connections.reload() }
+    }
+
     /** A phone call (made by .github/e2e/run.sh when it reads the line logged here) pauses reading, and it goes on after. */
     @Test fun t35_phoneCallAndWordMeaning() {
         clearReads()

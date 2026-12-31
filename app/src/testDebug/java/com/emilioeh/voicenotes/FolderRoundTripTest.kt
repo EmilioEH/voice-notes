@@ -118,9 +118,10 @@ class FolderRoundTripTest {
         fun link(t: String, src: String) = JSONObject().put("a", point("rec:$src", t)).put("b", point("read:rpiece", "Thin layers add up.")).put("tag", t).put("tagB", "a little at a time").put("score", 0.7).put("why", "Both grow.")
         File(app.filesDir, "connections/links.json").writeText(
             JSONObject().put("v", com.emilioeh.voicenotes.data.Connections.VERSION).put("madeAt", 1_760_000_000_000)
-                .put("links", JSONArray().put(link("small steps", a.id)).put(link("one wall", b.id)).put(link("two beds", c.id))).put("maybe", JSONArray()).toString(),
+                .put("links", JSONArray().put(link("small steps", a.id)).put(link("one wall", b.id)).put(link("two beds", c.id).put("b", point("read:rpiece", "Layers add up.").put("q", "Layer 5. Layer 6.").put("b", 5).put("m", true)))).put("maybe", JSONArray()).toString(),
         )
         app.connections.reload()
+        assertTrue("a highlight's side", app.connections.shown()[2].let { it.link.b.mine && it.markedB })
         app.connections.shown().let { s -> app.connections.keep(s[0].link); app.connections.dismiss(s[1].link); app.connections.markSeen(listOf(s[2].link)) }
         app.settings.update { copy(threads = 3, liveText = false, speakerCount = 2) }
         app.getSharedPreferences("listen", 0).edit().putFloat("listen_speed", 1.5f).commit()

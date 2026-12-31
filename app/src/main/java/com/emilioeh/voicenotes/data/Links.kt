@@ -9,7 +9,8 @@ import kotlin.math.min
  * The steps (plain Kotlin here, so it can be tested off the phone):
  * 1. Key points per item: a recording's notes already list them, each with the moment it was said; the
  *    language model keeps only real ideas that what was said backs up. Casual recordings are left out.
- *    A reading's are pulled out by the language model, each with a quote checked against the text.
+ *    A reading's are the lines the person highlighted, put into words by the language model, and then the ones
+ *    it pulls out by itself, each with a quote checked against the text.
  * 2. Tags per point, from the language model: concrete ones (what it's about) and abstract ones (the
  *    pattern underneath, in words that could fit another field).
  * 3. Matching in code: two points link when their abstract tags mean the same thing while their
@@ -30,6 +31,8 @@ object Links {
         val atMs: Long = -1,
         /** The paragraph of a reading it came from, or -1. */
         val block: Int = -1,
+        /** From words the person highlighted, not found by the model (see [Highlighted]). */
+        val mine: Boolean = false,
     ) {
         val key: String get() = source + "|" + text
     }
@@ -285,17 +288,26 @@ object Links {
     /** Most pairs per point and per item among those sent to the checker (looser than what's shown). */
     const val JUDGE_PER_POINT = 3
     const val JUDGE_PER_ITEM = 8
+    /**
+     * Added to a pair's score for each side the person highlighted, once it's good enough to count at all. A line
+     * they cared about goes ahead of one the model picked unless that one fits clearly better.
+     */
+    const val MINE = 0.1f
+    /** Pairs of the same two items sent to the checker when a highlight is in them; one otherwise. */
+    const val JUDGE_MINE_PER_PAIR = 3
 
     /**
      * Pairs of points from different items (and different folders, when both are filed) whose abstract
      * tags match while their concrete tags differ, best first.
      *
-     * [vectorOf] gives a length-1 meaning vector for a tag (or null). [folderOf] gives an item's folder.
+     * [vectorOf] gives a length-1 meaning vector for a tag (or null). [folderOf] gives an item's folder. [kin] is
+     * true for two items that are about each other, like a highlight and the recording made about it.
      */
     fun match(
         points: List<Tagged>,
         vectorOf: (String) -> FloatArray?,
         folderOf: (String) -> String?,
+        kin: (String, String) -> Boolean = { _, _ -> false },
     ): List<Link> {
         class P(val t: Tagged, val abs: List<Pair<String, FloatArray>>, val con: List<FloatArray>, val centre: FloatArray?, val folder: String?)
         val ps = points.mapNotNull { t ->
@@ -307,7 +319,8 @@ object Links {
         if (ps.size < 2) return emptyList()
 
         fun apart(x: P, y: P): Boolean =
-            x.t.point.source != y.t.point.source && (x.folder == null || y.folder == null || x.folder != y.folder)
+            x.t.point.source != y.t.point.source && (x.folder == null || y.folder == null || x.folder != y.folder) &&
+                !kin(x.t.point.source, y.t.point.source)
 
         // Quick first look: closeness of the abstract tags on average.
         val pairs = HashSet<Long>()
@@ -337,33 +350,34 @@ object Links {
             val concrete = if (x.con.isEmpty() || y.con.isEmpty()) 0f else (soft(x.con, y.con) + soft(y.con, x.con)) / 2f
             val score = (abstract + best) / 2f - CONCRETE_WEIGHT * concrete
             if (score < MIN_SCORE) continue
-            scored += Link(x.t.point, y.t.point, bestA, bestB, score)
+            scored += Link(x.t.point, y.t.point, bestA, bestB, score + MINE * listOf(x, y).count { it.t.point.mine })
         }
         return scored.sortedByDescending { it.score }
     }
 
     /**
-     * The pairs worth sending to the checker: best scores first, each pair of items once, and no point or item
-     * in too many, so one busy item can't use up the checker's time.
+     * The pairs worth sending to the checker: best scores first, each pair of items once (a few times for
+     * highlights, so one weak line doesn't hide the others), and no point or item in too many, so one busy item
+     * can't use up the checker's time.
      */
     fun toJudge(scored: List<Link>): List<Link> =
-        limit(scored, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM)
+        limit(scored, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM, JUDGE_MINE_PER_PAIR)
 
     /** The links to show, from those the checker passed: each point once, each item in at most [PER_ITEM]. */
     fun pick(passed: List<Link>): List<Link> = limit(passed, MAX_LINKS, PER_POINT, PER_ITEM)
 
-    private fun limit(links: List<Link>, most: Int, perPoint: Int, perItem: Int): List<Link> {
+    private fun limit(links: List<Link>, most: Int, perPoint: Int, perItem: Int, minePerPair: Int = 1): List<Link> {
         val uses = HashMap<String, Int>()
         val items = HashMap<String, Int>()
-        val itemPairs = HashSet<String>()
+        val itemPairs = HashMap<String, Int>()
         val out = ArrayList<Link>()
         for (l in links.sortedByDescending { it.score }) {
             if (out.size >= most) break
             val ip = listOf(l.a.source, l.b.source).sorted().joinToString("~")
-            if (ip in itemPairs) continue
+            if ((itemPairs[ip] ?: 0) >= (if (l.a.mine || l.b.mine) minePerPair else 1)) continue
             if ((uses[l.a.key] ?: 0) >= perPoint || (uses[l.b.key] ?: 0) >= perPoint) continue
             if ((items[l.a.source] ?: 0) >= perItem || (items[l.b.source] ?: 0) >= perItem) continue
-            itemPairs += ip
+            itemPairs[ip] = (itemPairs[ip] ?: 0) + 1
             for (k in listOf(l.a.key, l.b.key)) uses[k] = (uses[k] ?: 0) + 1
             for (k in listOf(l.a.source, l.b.source)) items[k] = (items[k] ?: 0) + 1
             out += l

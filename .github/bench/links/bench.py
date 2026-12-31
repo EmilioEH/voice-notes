@@ -299,25 +299,61 @@ def parse_writer(reply):
     return shared, why
 
 
+MARK_SYSTEM = "You say in plain words what idea is in a line someone highlighted while reading. You only use what the text says."
+
+
+def mark_prompt(lines):
+    """Copies data/Highlighted.kt."""
+    s = "Someone highlighted each numbered line below while reading. The text before and after it is only there to help you understand it.\n\n"
+    for i, l in enumerate(lines):
+        s += f"{i + 1}. Highlighted: \"{l['text']}\"\n"
+        if l.get("before"):
+            s += f"   Before it: \"{l['before']}\"\n"
+        if l.get("after"):
+            s += f"   After it: \"{l['after']}\"\n"
+        if l.get("note"):
+            s += f"   The reader's own note: \"{l['note']}\"\n"
+    return s + ("\nFor each, write the idea in the highlighted words as one plain sentence of 25 words or fewer that makes sense on its own: "
+                "say who or what is meant instead of \"he\", \"she\", \"it\" or \"this\". If there is a note, let it guide which idea you write. "
+                "If the highlighted words hold no idea at all (only a name, a date, a description of a scene, or something that happens in a story), write NONE.\n\n"
+                "Answer with one line per number, in order, in this exact form:\n"
+                "1 | the idea\n2 | NONE\n")
+
+
+def parse_marks(reply, lines):
+    out = {}
+    for raw in reply.splitlines():
+        m = re.match(r"^\s*\**\s*(\d+)\s*\**\s*[|.):-]+\s*(.*)$", raw)
+        if not m or not 1 <= int(m.group(1)) <= len(lines) or int(m.group(1)) - 1 in out:
+            continue
+        idea = m.group(2).strip().strip('"*|\u201c\u201d').strip()
+        if re.match(r"(?i)none\b", idea):
+            out[int(m.group(1)) - 1] = None
+        elif len(idea) >= 12:
+            out[int(m.group(1)) - 1] = idea.rstrip(".") + "."
+    return [out[i] if i in out else l["text"][:200] for i, l in enumerate(lines)]
+
+
 MIN_BEST, MIN_SCORE = 0.28, 0.20
+MINE, JUDGE_MINE_PER_PAIR = 0.1, 3
 TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM = 40, 3, 8
 MAX_LINKS, PER_POINT, PER_ITEM = 60, 2, 3
 
 
-def limit(links, most, per_point, per_item):
-    uses, items, pairs, out = {}, {}, set(), []
+def limit(links, most, per_point, per_item, mine_per_pair=1):
+    uses, items, pairs, out = {}, {}, {}, []
     for l in sorted(links, key=lambda l: -l["score"]):
         if len(out) >= most:
             break
         ip = tuple(sorted((l["a"], l["b"])))
-        if ip in pairs:
+        if pairs.get(ip, 0) >= (mine_per_pair if l.get("mine") else 1):
             continue
         ka, kb = (l["a"], l["ta"]), (l["b"], l["tb"])
         if uses.get(ka, 0) >= per_point or uses.get(kb, 0) >= per_point:
             continue
         if items.get(l["a"], 0) >= per_item or items.get(l["b"], 0) >= per_item:
             continue
-        pairs.add(ip)
+        pairs[ip] = pairs.get(ip, 0) + 1
         for k in (ka, kb):
             uses[k] = uses.get(k, 0) + 1
         for k in (l["a"], l["b"]):
@@ -364,9 +400,20 @@ def main():
                 pts.append(dict(item=it["id"], folder=it["folder"], text=p["t"], quote=p["said"], noise=bool(p.get("noise"))))
         md.append("")
 
+    md.append("## Highlighted lines, put into words\n")
+    for it in data["items"]:
+        lines = it.get("highlights") or []
+        for k in range(0, len(lines), 6):
+            batch = lines[k:k + 6]
+            for l, idea in zip(batch, parse_marks(ask(MARK_SYSTEM, mark_prompt(batch), 60 * len(batch) + 8, 0.2), batch)):
+                md.append(f"- {'✅' if (idea is None) == bool(l.get('noise')) else '❌'} {idea or 'NONE'}  \n  _{l['text']}_")
+                if idea:
+                    pts.append(dict(item=it["id"], folder=it["folder"], text=idea, quote=l["text"], noise=bool(l.get("noise")), mine=True))
+    md.append("")
+
     md.append("## Key points from readings\n")
     for it in data["items"]:
-        if it["kind"] != "reading":
+        if it["kind"] != "reading" or "blocks" not in it:
             continue
         secs = sections([tuple(b) for b in it["blocks"]])
         most = 2 if len(secs) > 4 else 3
@@ -415,8 +462,9 @@ def main():
             score = (A + best) / 2 - CONCRETE_WEIGHT * C
             if score < MIN_SCORE:
                 continue
-            rows.append(dict(a=pi["item"], b=pj["item"], ta=pi["text"], tb=pj["text"], qa=pi["quote"], qb=pj["quote"],
-                             noise=pi["noise"] or pj["noise"], score=score, tag=ba + " ~ " + bb))
+            mine = sum(1 for p in (pi, pj) if p.get("mine"))
+            rows.append(dict(mine=mine, a=pi["item"], b=pj["item"], ta=pi["text"], tb=pj["text"], qa=pi["quote"], qb=pj["quote"],
+                             noise=pi["noise"] or pj["noise"], score=score + MINE * mine, tag=ba + " ~ " + bb))
     exp = {tuple(sorted(p)) for p in data["expect"]}
     dec = {tuple(sorted(p)) for p in data["decoys"]}
 
@@ -426,7 +474,7 @@ def main():
             return "noise"
         return "expected" if k in exp else "decoy" if k in dec else "other"
 
-    sent = limit(rows, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM)
+    sent = limit(rows, TO_JUDGE, JUDGE_PER_POINT, JUDGE_PER_ITEM, JUDGE_MINE_PER_PAIR)
     md.append(f"\n## The checker (Qwen3 4B Instruct) on {len(sent)} pairs, from {len(rows)} that passed matching\n")
     md.append("| verdict | score | kind | items | shared idea | match score |")
     md.append("|---|---|---|---|---|---|")
