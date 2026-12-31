@@ -952,6 +952,48 @@ class ListenTest {
     }
 
     /** On a real screen: a line is highlighted and noted in the text, and the player keeps one and records a note about it. */
+    /** Taps on headphones, sent the way the phone passes them on, with the app away from the screen. */
+    @Test fun t34_headphoneTaps() {
+        clearReads()
+        E2e.installModel(phonon())
+        app.models.rescan()
+        val read = Read(
+            id = "rtaps", url = "", title = "The harbor log", site = "Ann Made-up", createdAt = System.currentTimeMillis(), view = Read.PLAYER,
+            blocks = List(12) { Block("Part ${it + 1} of the log is about ropes and knots. It says how each one was tied that winter, and by whom. Most of them held until the spring.") },
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitTag("tab-library")
+        scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+        startListening()
+        waitHeardPast(1 to 4, 240_000, "the second sentence")
+        val l = app.listener
+        fun moments() = app.reads.get(read.id)!!.moments
+        E2e.shell("cmd media_session dispatch next")
+        waitFor(10_000, "the line to be highlighted") { moments().size == 1 }
+        log("two taps: kept '${moments().single().text}' at sentence ${l.state.value.sentence}, word ${l.state.value.word}")
+        assertTrue("It stopped reading", l.state.value.playing)
+        Thread.sleep(500)
+        snap("34-a-two-taps")
+
+        E2e.device.pressHome()
+        Thread.sleep(1_500)
+        E2e.shell("cmd media_session dispatch play-pause")
+        E2e.waitFor(10_000, "one tap to pause") { !l.state.value.playing }
+        E2e.shell("cmd media_session dispatch play-pause")
+        E2e.waitFor(20_000, "one tap to go on") { l.state.value.playing }
+        E2e.waitFor(240_000, "a few sentences") { l.state.value.sentence >= 7 }
+        val from = l.state.value.sentence
+        E2e.shell("cmd media_session dispatch previous")
+        E2e.waitFor(10_000, "three taps to go back") { l.state.value.sentence < from }
+        log("three taps: from sentence $from to ${l.state.value.sentence}")
+        assertTrue(l.state.value.playing)
+        // The headphones come off: it goes quiet.
+        E2e.shell("cmd media_session dispatch pause")
+        E2e.waitFor(10_000, "a pause") { !l.state.value.playing }
+        l.close()
+    }
+
     @Test fun t24_highlightAndNote() {
         clearReads()
         E2e.installModel(phonon())
@@ -996,7 +1038,7 @@ class ListenTest {
         compose.onNodeWithText(read.blocks[0].text).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
         waitTag("pick-highlight")
         Thread.sleep(500)
-        compose.onNodeWithTag("listen").performClick()
+        compose.onNodeWithTag("pick-listen").performClick()
         waitTag("mark")
         waitHeardPast(0 to 3, 240_000, "the first words")
         compose.onNodeWithTag("mark").performClick()

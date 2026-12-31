@@ -372,6 +372,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _undoSnack.tryEmit(UndoSnack(said) { core.reads.setMoments(readId, before) })
     }
 
+    init {
+        // Two taps on the headphones highlighted a line: with the app on the screen, that can be undone.
+        viewModelScope.launch {
+            com.emilioeh.voicenotes.listen.Headphones.highlighted.collect { (id, before) -> if (core.isForeground) changedMarks(id, before, "Highlighted the line") }
+        }
+    }
+
     /** Highlights the sentence being read. */
     fun markLine() {
         val readId = core.listener.state.value.readId ?: return

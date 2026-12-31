@@ -56,6 +56,10 @@ class VoiceNotesApp : Application() {
     /** The reading voices the person added. */
     val shelf by lazy { com.emilioeh.voicenotes.listen.VoiceShelf(this) }
 
+    /** Taps on headphones, for [listener]. It's there once the listener is. */
+    @Volatile lateinit var headphones: com.emilioeh.voicenotes.listen.Headphones
+        private set
+
     /** Reads a saved page aloud. */
     val listener by lazy {
         com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads, shelf, aloud).also { l ->
@@ -63,6 +67,7 @@ class VoiceNotesApp : Application() {
                 com.emilioeh.voicenotes.ai.BigModel.reading = it
                 com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it)
             } }
+            headphones = com.emilioeh.voicenotes.listen.Headphones(this, l)
         }
     }
 

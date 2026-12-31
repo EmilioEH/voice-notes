@@ -106,6 +106,20 @@ internal fun ReadFont.family() = when (this) {
 
 // ------------------------------------------------------------------ the Aa button and what it opens
 
+/** Headphones at top right of the text: listen from the place it's at. */
+@Composable
+internal fun ListenPill(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        interactionSource = source,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.squish(source).padding(end = 6.dp).testTag("listen").semantics { contentDescription = "Listen from here" },
+    ) { IconRes(com.emilioeh.voicenotes.R.drawable.ic_headphones, null, Modifier.padding(horizontal = 11.dp, vertical = 8.dp).size(20.dp)) }
+}
+
 /** Aa at top right: text size and font. */
 @Composable
 internal fun TypePill(modifier: Modifier = Modifier, onClick: () -> Unit) {

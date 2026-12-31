@@ -2,14 +2,13 @@ package com.emilioeh.voicenotes.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -32,8 +31,6 @@ import com.emilioeh.voicenotes.listen.Span
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -175,9 +172,8 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     AskHere(vm, id)
 
     var outline by remember { mutableStateOf(false) }
-    // Outline keeps its word only where the title still has room beside it.
-    val large = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val roomy = LocalConfiguration.current.screenWidthDp / large >= 440
+    // Outline keeps its word only on an open phone: folded, the title needs the room.
+    val roomy = LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 560
 
     val settings by vm.core.settings.values.collectAsStateWithLifecycle()
     val type = ReadingType(settings)
@@ -212,8 +208,13 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 navigationIcon = { BackButton { vm.back() } },
                 actions = {
                     // An answer waits here while one of its sources is looked at.
-                    if (asked.open && asked.readId == id && !asked.shown) AskPill(big = 0f, words = roomy, back = true) { vm.core.asker.show() }
-                    if (page?.sentences?.isNotEmpty() == true) TypePill { typing = true }
+                    val answer = asked.open && asked.readId == id && !asked.shown
+                    if (answer) AskPill(big = 0f, words = roomy, back = true) { vm.core.asker.show() }
+                    if (page?.sentences?.isNotEmpty() == true) {
+                        ListenPill { vm.listen(id, place) }
+                        // Folded, there's no room for four: size and font wait until the answer is dealt with.
+                        if (roomy || !answer) TypePill { typing = true }
+                    }
                     page?.takeIf { it.sentences.isNotEmpty() }?.let { p -> OutlinePill(p.copy(sentence = place), big = 0f, words = roomy) { outline = true } }
                     Box {
                         OverflowButton(dot = newFolderIdea != null) { menu = true }
@@ -240,8 +241,8 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 },
             )
         },
-        // Messages sit above the Listen button, never on it.
-        snackbarHost = { Box(Modifier.padding(bottom = 88.dp)) { host() } },
+        // Messages sit above what's offered at the bottom, never on it.
+        snackbarHost = { Box(Modifier.padding(bottom = (if (pick != null) 92.dp else 0.dp) + (if (cameFrom != null) 60.dp else 0.dp))) { host() } },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).awakeWhileRead()) {
             // A long piece asks once whether to look for insights in it.
@@ -281,39 +282,30 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                     )
                 }
                 androidx.compose.animation.AnimatedVisibility(
-                    cameFrom != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 108.dp),
-                    enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 },
+                    pick != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp, start = 12.dp, end = 12.dp).graphicsLayer { alpha = barShows },
+                    enter = fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.9f), exit = fadeOut(tween(90)), label = "bar",
                 ) {
-                    // Its words stay while it fades.
-                    val to = remember { cameFrom }
-                    CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; vm.wayBack = null }, onStay = { vm.wayBack = null })
-                }
-                AnimatedContent(
-                    pick != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 12.dp, end = 12.dp).graphicsLayer { alpha = barShows },
-                    transitionSpec = { (fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.9f)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
-                    contentAlignment = Alignment.BottomCenter, label = "bar",
-                ) { any ->
                     // What it's about stays while it fades.
                     val last = remember { arrayOf(pick) }
                     if (pick != null) last[0] = pick
-                    val on = last[0]
-                    if (any && on != null) {
-                        val m = kept.firstOrNull { it.id == on.markId }?.moment
-                        fun letGo() = keep(place, tapped = false)
-                        PickBar(
-                            m,
-                            onListen = { vm.listen(id, sentenceOf(on.span)) },
-                            onHighlight = { if (m != null) vm.removeHighlight(id, m.id) else vm.highlight(id, on, sentenceOf); letGo() },
-                            onNote = { noting = on },
-                            onAsk = { page?.let { p -> vm.core.asker.openAbout(p, Marks.text(read.blocks, on.span), sentenceOf(on.span)) } },
-                        )
-                    } else ActionPill(
-                        text = "Listen",
-                        icon = R.drawable.ic_headphones,
-                        onClick = { vm.listen(id, place) },
-                        enabled = page?.sentences?.isNotEmpty() == true,
-                        modifier = Modifier.testTag("listen"),
+                    val on = last[0] ?: return@AnimatedVisibility
+                    val m = kept.firstOrNull { it.id == on.markId }?.moment
+                    fun letGo() = keep(place, tapped = false)
+                    PickBar(
+                        m,
+                        onListen = { vm.listen(id, sentenceOf(on.span)) },
+                        onHighlight = { if (m != null) vm.removeHighlight(id, m.id) else vm.highlight(id, on, sentenceOf); letGo() },
+                        onNote = { noting = on },
+                        onAsk = { page?.let { p -> vm.core.asker.openAbout(p, Marks.text(read.blocks, on.span), sentenceOf(on.span)) } },
                     )
+                }
+            }
+            // The way back has a row of its own under the text, so it covers no words however long it's there.
+            AnimatedVisibility(cameFrom != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                // Its words stay while it goes.
+                val to = remember { cameFrom }
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+                    CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; vm.wayBack = null }, onStay = { vm.wayBack = null })
                 }
             }
         }

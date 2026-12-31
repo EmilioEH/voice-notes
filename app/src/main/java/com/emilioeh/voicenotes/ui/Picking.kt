@@ -72,14 +72,14 @@ import com.emilioeh.voicenotes.listen.Span
 /** Words picked in the text: new ones, or a highlight that's there already. */
 internal data class Pick(val span: Span, val markId: String? = null)
 
-/** What the picked words can do. It takes the place of the Listen button while something is picked. */
+/** What the picked words can do. Nothing else ever sits over the text. */
 @Composable
 internal fun PickBar(kept: Moment?, onListen: () -> Unit, onHighlight: () -> Unit, onNote: () -> Unit, onAsk: () -> Unit, modifier: Modifier = Modifier) {
     val look = LocalLook.current
     Surface(shape = RoundedCornerShape(30.dp), color = look.action, contentColor = look.onAction, shadowElevation = 8.dp, modifier = modifier.widthIn(max = 376.dp).testTag("pick-bar")) {
         Row(Modifier.padding(6.dp)) {
             val each = Modifier.weight(1f)
-            PickButton(R.drawable.ic_headphones, "Listen", "listen", each, onListen)
+            PickButton(R.drawable.ic_headphones, "Listen", "pick-listen", each, onListen)
             if (kept == null) PickButton(R.drawable.ic_highlight, "Highlight", "pick-highlight", each, onHighlight)
             else PickButton(R.drawable.ic_unhighlight, "Remove", "pick-remove", each, onHighlight)
             PickButton(R.drawable.ic_note, if (kept != null && kept.hasNote) "Your note" else "Note", "pick-note", each, onNote)

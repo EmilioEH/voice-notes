@@ -672,19 +672,22 @@ class Listener(
 
     /**
      * The sentence a tap on Highlight or Note is about. While the voice reads and has only just started one,
-     * the one before is what the listener reacted to; paused, it's the one that's lit.
+     * the one before is what the listener reacted to; paused, it's the one that's lit. [late] is how many seconds
+     * after the words the tap may come, as from headphones; a short sentence still counts once half of it was heard.
      */
-    fun reactedTo(): Int? {
+    fun reactedTo(late: Float = 0f): Int? {
         val s = _state.value
         if (pairs.isEmpty()) return null
-        return (if (s.playing && s.word < 3 && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
+        val half = ListenState.splitWords(pairs[s.sentence.coerceIn(0, pairs.size - 1)].first).size / 2
+        val just = (late / s.secPerWord).toInt().coerceAtMost(half).coerceAtLeast(3)
+        return (if (s.playing && s.word < just && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
     }
 
     /** Highlights the sentence being read. Returns its highlight, and whether that's new (it may have one already). */
-    fun markLine(): Pair<Moment, Boolean>? {
+    fun markLine(late: Float = 0f): Pair<Moment, Boolean>? {
         val id = _state.value.readId ?: return null
         val r = reads.get(id) ?: return null
-        val i = reactedTo() ?: return null
+        val i = reactedTo(late) ?: return null
         val span = Marks.sentence(r.blocks, pairs.map { it.first }, blockOf.asList(), i) ?: return null
         Marks.of(r.moments, r.blocks).firstOrNull { it.span.covers(span) }?.let { return it.moment to false }
         val m = reads.mark(id, span, i) ?: return null

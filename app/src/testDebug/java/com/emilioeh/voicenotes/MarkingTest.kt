@@ -193,13 +193,69 @@ class MarkingTest : HomeStage() {
             openText()
             tapWord(1, "Miss Plum")
             shot("mark-big-picked")
-            for (t in listOf("listen", "pick-highlight", "pick-note", "pick-ask")) {
+            for (t in listOf("pick-listen", "pick-highlight", "pick-note", "pick-ask")) {
                 val n = tag(t).fetchSemanticsNode()
                 assertTrue("$t is cut", n.boundsInRoot.width >= n.size.width - 1 && n.boundsInRoot.height >= n.size.height - 1)
             }
             tag("pick-note").performClick(); until("the note") { has("note-text") }; settle()
             whole("mark-big-note")
         }
+    }
+
+    /** Nothing covers the page while it's read, and what's offered at the top fits beside the title. */
+    private fun plain(name: String, text: Float = 1f) {
+        if (text != 1f) RuntimeEnvironment.setFontScale(text)
+        run({ ready(it, title = "The Two Clocks and the People Who Wait for Them") }) {
+            openText()
+            whole(name)
+            val page = tag("reading").fetchSemanticsNode().boundsInRoot
+            for (t in listOf("listen", "type", "outline")) {
+                val n = tag(t).fetchSemanticsNode()
+                assertTrue("$t is over the page", n.boundsInRoot.bottom <= page.top)
+                assertTrue("$t is cut", n.boundsInRoot.width >= n.size.width - 1)
+            }
+            assertTrue(tag("reading-title").fetchSemanticsNode().boundsInRoot.right <= tag("listen").fetchSemanticsNode().boundsInRoot.left)
+            assertTrue("the page ends at ${page.bottom}", page.bottom >= compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 1)
+        }
+    }
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun plainFolded() = plain("mark-plain")
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun plainBigText() = plain("mark-plain-big", 1.3f)
+    @Test @Config(qualifiers = "$OPEN-notnight") fun plainOpen() = plain("mark-plain-open")
+
+    /** Taps on headphones: two highlight the line, three go back, one plays or pauses. */
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun headphoneTaps() = run({ ready(it) }) {
+        compose.runOnIdle { vm.openRead("book"); vm.replaceTop(Screen.Focus("book")) }
+        val l = vm.core.listener
+        until("the player") { has("mark") && l.state.value.sentences.isNotEmpty() && !l.state.value.preparing }
+        val taps = vm.core.headphones
+        fun press(code: Int, times: Int = 1) {
+            compose.runOnIdle { repeat(times) { for (a in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) assertTrue(taps.key(android.view.KeyEvent(a, code))) } }
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(com.emilioeh.voicenotes.listen.Headphones.BETWEEN_MS + 50))
+            settle(800)
+        }
+        l.seek(5)
+        settle()
+        // Earbuds that count for themselves.
+        press(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+        assertEquals(l.state.value.sentences[5].trim(), moments().single().text.trim())
+        shot("mark-headphones")
+        // The same line again changes nothing; Undo takes it back.
+        press(android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+        assertEquals(1, moments().size)
+        compose.onNodeWithText("Undo").performClick(); settle()
+        assertEquals(0, moments().size)
+        // A wired button, pressed twice, then three times.
+        press(android.view.KeyEvent.KEYCODE_HEADSETHOOK, 2)
+        assertEquals(1, moments().size)
+        assertEquals(5, l.state.value.sentence)
+        press(android.view.KeyEvent.KEYCODE_HEADSETHOOK, 3)
+        assertEquals(1, moments().size)
+        assertTrue("three taps went to ${l.state.value.sentence}", l.state.value.sentence < 5)
+        assertFalse(l.state.value.playing)
+        // The volume keys aren't for this app at all.
+        assertFalse(taps.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_VOLUME_UP)))
+        press(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+        assertFalse(l.state.value.playing)
     }
 
     /** A line low on the screen comes up from under the bar that its tap brings. */

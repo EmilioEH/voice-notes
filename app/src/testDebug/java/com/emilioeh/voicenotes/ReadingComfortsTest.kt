@@ -198,6 +198,7 @@ class ReadingComfortsTest : HomeStage() {
         jumpTo("Slow time")
         assertTrue(place() > here)
         shot("$name-jumped")
+        assertTrue("the way back covers words", tag("came-from").fetchSemanticsNode().boundsInRoot.top >= tag("reading").fetchSemanticsNode().boundsInRoot.bottom)
         // A look around there, and another jump: it still leads back to the reading.
         swipe(0.6f, 0.5f)
         assertTrue("a small move keeps the way back", has("came-from"))

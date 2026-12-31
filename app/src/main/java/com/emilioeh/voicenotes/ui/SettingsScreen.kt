@@ -302,6 +302,13 @@ private fun ListeningPage(vm: AppViewModel) {
             tones, "tones-switch",
         ) { vm.core.listener.setTones(it) }
     }
+    SettingsGroup("Headphones") {
+        SettingRow("One tap", "Pauses, or goes on", "taps-one")
+        RowLine()
+        SettingRow("Two taps", "Highlight the line you just heard, with a soft tick", "taps-two")
+        RowLine()
+        SettingRow("Three taps", "Go back 15 seconds", "taps-three")
+    }
     SettingsGroup("Falling asleep") {
         ChipsRow(
             "Usual sleep timer",
