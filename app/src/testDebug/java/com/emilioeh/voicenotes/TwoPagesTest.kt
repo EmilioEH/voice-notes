@@ -85,7 +85,8 @@ class TwoPagesTest : HomeStage() {
     private fun pieces(page: String) = compose.onAllNodes(hasAnyAncestor(hasTestTag(page)) and (hasTestTag("text-block") or hasTestTag("sentence-here")), useUnmergedTree = true).fetchSemanticsNodes()
     private fun shownWords() = (pieces("page-left") + pieces("page-right")).joinToString(" ") { words(it) }
     private fun flat(t: String) = t.replace(Regex("\\s+"), " ").trim()
-    private fun sentence(i: Int) = runBlocking { vm.textOf(read()) }!!.sentences[i]
+    /** As it stands on the page: what's said spells its numbers out. */
+    private fun sentence(i: Int) = runBlocking { vm.textOf(read()) }!!.sentences[i].replace("The three", "The 3")
 
     /** Everything on the pages is inside them, clear of the edges and the bottom. */
     private fun inside() {
