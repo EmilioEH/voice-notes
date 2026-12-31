@@ -33,7 +33,7 @@ for p in sorted(glob.glob(src + "/entries-*.yaml")):
                 ex = [clean(x).strip('"“”') for x in ex]
                 # An example with the word itself in it says more than one with another word for it.
                 ex = next((x for x in ex if word.lower()[:max(3, len(word) - 2)] in x.lower() and len(x) < 160), "")
-                like = [m for m in y.get("members", []) if m.lower() != word.lower()][:3]
+                like = [m for m in y.get("members", []) if m.lower().replace("our", "or") != word.lower().replace("our", "or")][:3]
                 senses.append("\u001f".join([pos, clean(y["definition"][0]), ex, ", ".join(like)]))
         if senses: entries[word.lower()].append((word, senses))
 

@@ -1,6 +1,7 @@
 package com.emilioeh.voicenotes.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -30,6 +31,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -63,12 +65,15 @@ internal fun WordCard(held: HeldWord, onSound: () -> Unit, onHighlight: (() -> U
     val all = uses ?: return
     var more by remember(held) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
-    val high = (LocalConfiguration.current.screenHeightDp * 0.46f).dp
+    val large = LocalDensity.current.fontScale > 1.2f
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    // As tall as the roomier side of the word allows, less its buttons, so the word itself stays in view.
+    val window = LocalWindowInfo.current.containerSize.height
+    val high = with(LocalDensity.current) { (maxOf(window - held.box.bottom, held.box.top) - gap * 5).toDp() - 53.dp }.coerceIn(120.dp, (LocalConfiguration.current.screenHeightDp * 0.5f).dp)
     val place = remember(held, gap) { Beside(held.box, gap) }
     Popup(place, onDismiss, PopupProperties(focusable = true)) {
         Surface(
-            shape = RoundedCornerShape(24.dp), shadowElevation = 10.dp, contentColor = colors.onSurface,
+            shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, colors.outlineVariant), shadowElevation = 10.dp, contentColor = colors.onSurface,
             color = if (LocalLook.current.dark) colors.surfaceContainerHigh else colors.surfaceContainerLowest,
             modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 340.dp).fillMaxWidth().testTag("word-card"),
         ) {
@@ -84,7 +89,7 @@ internal fun WordCard(held: HeldWord, onSound: () -> Unit, onHighlight: (() -> U
                     if (all.isEmpty()) Text("It isn’t in the dictionary on your phone. It may be a name, or from another language.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag("word-unknown"))
                     all.forEachIndexed { u, use ->
                         if (u > 0) { if (!more) return@forEachIndexed; KindLine(use, held.word) }
-                        val shown = if (more) use.senses else use.senses.take(if (use.senses.first().meaning.length > 90) 1 else 2)
+                        val shown = if (more) use.senses else use.senses.take(if (large || use.senses.first().meaning.length > 90) 1 else 2)
                         shown.forEachIndexed { i, s -> Meaning(s, if (use.senses.size > 1 && shown.size > 1) i + 1 else null) }
                     }
                     if (!more && (all.size > 1 || (all.firstOrNull()?.senses?.size ?: 0) > 1)) TextButton(

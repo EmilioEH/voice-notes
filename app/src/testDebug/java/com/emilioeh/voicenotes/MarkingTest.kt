@@ -277,6 +277,10 @@ class MarkingTest : HomeStage() {
             assertTrue(shows("from “wind”"))
             tag("word-more").performClick(); settle()
             whole("$name-word-more")
+            val card = tag("word-card").fetchSemanticsNode()
+            val y = spot(1, "wound").y
+            val top = card.positionInWindow.y
+            assertTrue("the card is from $top to ${top + card.size.height}, over the word at $y", y < top || y > top + card.size.height)
             // How it's said is a tap away.
             tag("word-said").performClick(); until("the sheet") { has("word-sheet") }; settle()
             whole("$name-word-said")
