@@ -65,6 +65,8 @@ class Settings(context: Context) {
         /** The size of the text to read, one of [READ_SIZES], and its font. */
         val readSize: Int = READ_SIZE,
         val readFont: ReadFont = ReadFont.USUAL,
+        /** On an open phone the text to read is two pages to turn, not one that scrolls. */
+        val twoPages: Boolean = true,
         val timeLeft: TimeLeft = TimeLeft.CHAPTER,
     )
 
@@ -97,6 +99,7 @@ class Settings(context: Context) {
         sleepTimer = prefs.getInt("sleep_timer", 0),
         readSize = prefs.getInt("read_size", READ_SIZE).let { s -> READ_SIZES.minBy { kotlin.math.abs(it - s) } },
         readFont = ReadFont.of(prefs.getString("read_font", null)),
+        twoPages = prefs.getBoolean("two_pages", true),
         timeLeft = TimeLeft.of(prefs.getString("time_left", null)),
     )
 
@@ -125,6 +128,7 @@ class Settings(context: Context) {
             .putInt("sleep_timer", v.sleepTimer)
             .putInt("read_size", v.readSize)
             .putString("read_font", v.readFont.key)
+            .putBoolean("two_pages", v.twoPages)
             .putString("time_left", v.timeLeft.key)
             .apply()
         _values.value = v

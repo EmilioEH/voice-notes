@@ -35,7 +35,7 @@ class BookPagesTest : HomeStage() {
 
     private fun ready(c: VoiceNotesApp, theme: Theme) {
         seed(c, link = false)
-        c.settings.update { copy(theme = theme) }
+        c.settings.update { copy(theme = theme, twoPages = false) }
         val m = c.models.byId("phonon-31m")!!
         m.allFiles.forEach { File(c.models.dir(m), it).apply { parentFile?.mkdirs(); writeText("test") } }
         c.models.rescan()

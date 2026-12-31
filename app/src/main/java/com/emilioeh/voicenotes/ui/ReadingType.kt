@@ -143,11 +143,12 @@ internal fun TypePill(modifier: Modifier = Modifier, onClick: () -> Unit) {
 
 /**
  * The choices behind Aa. They sit at the bottom of a folded phone and under the button on an open one, and
- * the text behind them changes as you choose. Put it inside the page's content, which the open one hangs from.
+ * the text behind them changes as you choose. [two] is whether an open phone shows two pages; null where that's
+ * no choice. Put it inside the page's content, which the open one hangs from.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TypeChoices(settings: Settings, type: ReadingType, onDismiss: () -> Unit) {
+internal fun TypeChoices(settings: Settings, type: ReadingType, two: Boolean? = null, onDismiss: () -> Unit) {
     val set = { t: ReadingType -> settings.update { copy(readSize = t.size, readFont = t.font) } }
     if (LocalConfiguration.current.screenWidthDp >= 600) {
         val by = with(LocalDensity.current) { 16.dp.roundToPx() }
@@ -158,7 +159,7 @@ internal fun TypeChoices(settings: Settings, type: ReadingType, onDismiss: () ->
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 10.dp,
                 modifier = Modifier.padding(bottom = 16.dp).width(440.dp),
-            ) { Choices(type, set, Modifier.padding(20.dp)) }
+            ) { Choices(type, set, two, { t -> settings.update { copy(twoPages = t) } }, Modifier.padding(20.dp)) }
         }
     } else {
         ModalBottomSheet(
@@ -167,12 +168,12 @@ internal fun TypeChoices(settings: Settings, type: ReadingType, onDismiss: () ->
             // Without a scrim, OLED's black sheet needs an edge of its own; the others get a shadow's worth of one.
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.testTag("type-sheet"),
-        ) { Choices(type, set, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 22.dp)) }
+        ) { Choices(type, set, null, {}, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 22.dp)) }
     }
 }
 
 @Composable
-private fun Choices(type: ReadingType, set: (ReadingType) -> Unit, modifier: Modifier) {
+private fun Choices(type: ReadingType, set: (ReadingType) -> Unit, two: Boolean?, setTwo: (Boolean) -> Unit, modifier: Modifier) {
     val sizes = Settings.READ_SIZES
     val at = sizes.indexOf(type.size).coerceAtLeast(0)
     val look = LocalLook.current
@@ -208,6 +209,16 @@ private fun Choices(type: ReadingType, set: (ReadingType) -> Unit, modifier: Mod
                     Text("Ag", style = body.copy(fontSize = 30.sp, lineHeight = 36.sp, fontFamily = f.family() ?: body.fontFamily))
                     Text(f.label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                 }
+            }
+        }
+        if (two != null) Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((t, label) in listOf(true to "Two pages", false to "One, scrolling")) {
+                val on = t == two
+                Box(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(if (on) look.action else MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .selectable(on, role = Role.RadioButton) { setTwo(t) }.padding(horizontal = 12.dp, vertical = 8.dp).testTag(if (t) "type-two" else "type-one"),
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) look.onAction else MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false) }
             }
         }
     }

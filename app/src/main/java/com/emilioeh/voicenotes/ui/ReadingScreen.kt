@@ -16,7 +16,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -169,6 +171,11 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     // The sentence some words start in.
     val sentenceOf: (Span) -> Int = { span -> page?.let { Marks.sentenceOf(read.blocks, it.sentences, it.paragraphs, span) } ?: 0 }
     var pulling by remember { mutableStateOf(false) }
+    val stretch = { span: Span ->
+        if (pick?.markId == null) { picking = Pick(span); keep(sentenceOf(span), tapped = true) }
+        else vm.core.reads.mark(id, span, sentenceOf(span), id = pick.markId, sentenceOf = sentenceOf)?.let { picking = Pick(span, it.id); keep(it.sentence, tapped = true) }
+        Unit
+    }
     val barShows by animateFloatAsState(if (pulling && pick != null) 0f else 1f, tween(140), label = "bar-shows")
     var noting by remember(id) { mutableStateOf<Pick?>(null) }
     // The word held to see what it means, the paragraph and letters it is, and the one whose sound is being changed.
@@ -193,6 +200,14 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     val left = page?.let { p -> cum?.let { timeLeft(p, it, place, settings.timeLeft, book = read.contents != null) } }
     // Where they were before going somewhere from the outline, offered until they read on over there.
     val cameFrom = vm.wayBack?.takeIf { it.readId == id }?.sentence
+
+    // Its words stay while it goes.
+    val wayBackRow: @Composable () -> Unit = {
+        val to = remember { cameFrom }
+        Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+            CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; vm.wayBack = null }, onStay = { vm.wayBack = null })
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -266,13 +281,28 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                     }
                 }
             }
+            // Open, the text is two pages, unless they'd rather scroll.
+            var low by remember { mutableStateOf(false) }
+            var turns by remember(cameFrom, going) { mutableIntStateOf(0) }
+            var pages by remember { mutableStateOf(false) }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).then(if (cameFrom != null) Modifier.nestedScroll(watch) else Modifier)) {
-                if (typing) TypeChoices(vm.core.settings, type) { typing = false }
+                val room = roomForTwo(maxWidth, maxHeight, type.size)
+                val two = room && settings.twoPages
+                SideEffect { pages = two }
+                if (typing) TypeChoices(vm.core.settings, type, two = settings.twoPages.takeIf { room }) { typing = false }
                 val p = page
                 if (p == null) {
                     Text(
                         "Getting the page ready…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.align(Alignment.Center).testTag("reading-wait"),
+                    )
+                } else if (two) key(maxWidth) {
+                    BookPages(
+                        vm, read, p, type, jump, start = place, going = going, onGone = { going = null }, kept = kept, pick = pick,
+                        width = maxWidth, height = maxHeight, onPlace = { keep(it, tapped = false) }, onMove = { moving = true },
+                        onPick = { picking = it; keep(sentenceOf(it.span), tapped = true) }, onStretch = stretch,
+                        onPull = { pulling = it }, held = held?.second, onHold = { h, s -> held = h to s },
+                        onLow = { low = it }, onTurn = { if (cameFrom != null && ++turns > 1) vm.wayBack = null },
                     )
                 } else key(maxWidth) {
                     // A new width (folding, turning) lays the text out again, from the place it was at.
@@ -281,14 +311,13 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                         side = readableSide(maxWidth, 20.dp), onPlace = { keep(it, tapped = false) }, onMove = { moving = true },
                         onPick = { picking = it; keep(sentenceOf(it.span), tapped = true) },
                         onPull = { pulling = it }, held = held?.second, onHold = { h, s -> held = h to s },
-                        onStretch = { span ->
-                            if (pick?.markId == null) { picking = Pick(span); keep(sentenceOf(span), tapped = true) }
-                            else vm.core.reads.mark(id, span, sentenceOf(span), id = pick.markId, sentenceOf = sentenceOf)?.let { picking = Pick(span, it.id); keep(it.sentence, tapped = true) }
-                        },
+                        onStretch = stretch,
                     )
                 }
+                // Under two pages there's room for the way back, so they don't have to be laid out again for it.
+                androidx.compose.animation.AnimatedVisibility(cameFrom != null && two, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut(), label = "back") { wayBackRow() }
                 androidx.compose.animation.AnimatedVisibility(
-                    pick != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp, start = 12.dp, end = 12.dp).graphicsLayer { alpha = barShows },
+                    pick != null, Modifier.align(if (two && low) Alignment.TopCenter else Alignment.BottomCenter).padding(top = 8.dp, bottom = 16.dp, start = 12.dp, end = 12.dp).graphicsLayer { alpha = barShows },
                     enter = fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.9f), exit = fadeOut(tween(90)), label = "bar",
                 ) {
                     // What it's about stays while it fades.
@@ -307,13 +336,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                 }
             }
             // The way back has a row of its own under the text, so it covers no words however long it's there.
-            AnimatedVisibility(cameFrom != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
-                // Its words stay while it goes.
-                val to = remember { cameFrom }
-                Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
-                    CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; vm.wayBack = null }, onStay = { vm.wayBack = null })
-                }
-            }
+            AnimatedVisibility(cameFrom != null && !pages, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) { wayBackRow() }
         }
     }
     noting?.let { n -> NoteSheet(vm, read, n, sentenceOf) { end -> noting = null; if (end != NoteEnd.LEFT) keep(place, tapped = false) } }
@@ -377,7 +400,7 @@ internal fun CameFromPill(onBack: () -> Unit, onStay: () -> Unit) {
 }
 
 /** How long the place you left stays lit after the text opens there. */
-private const val SHOW_PLACE_MS = 2_500L
+internal const val SHOW_PLACE_MS = 2_500L
 
 /** The text itself, one item for each paragraph after the title, open at sentence [start]. */
 @Composable
@@ -394,20 +417,14 @@ private fun BookText(
     held: Span?, onHold: (HeldWord, Span) -> Unit,
 ) {
     // Which sentences each paragraph holds. One that says nothing (only a sign) holds none.
-    val firsts = remember(p) {
-        IntArray(read.blocks.size + 1).also { f ->
-            var s = 0
-            for (b in read.blocks.indices) { f[b] = s; while (s < p.paragraphs.size && p.paragraphs[s] == b) s++ }
-            f[read.blocks.size] = s
-        }
-    }
+    val firsts = remember(p) { firstSentences(read, p) }
     val found = remember(read.id, jump) { jump?.let { foundBlocks(read.blocks, it) } }
     val from = found?.let { firsts[it.first] } ?: start
     fun blockOf(sentence: Int) = p.paragraphs.getOrElse(sentence) { 0 }
     val list = rememberLazyListState(initialFirstVisibleItemIndex = if (from <= 0) 0 else blockOf(from) + 1)
     val layouts = remember(p) { HashMap<Int, TextLayoutResult>() }
     val starts = remember(p) { HashMap<Int, IntArray>() }
-    fun startsOf(b: Int) = starts.getOrPut(b) { Written.starts(read.blocks[b].text, p.sentences.subList(firsts[b], firsts[b + 1])) }
+    fun startsOf(b: Int) = starts.getOrPut(b) { sentenceStarts(read, p, firsts, b) }
     var lit by remember { mutableIntStateOf(-1) }
     // Where the app itself last put the list, to tell its own moves from the reader's.
     var put by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -489,16 +506,8 @@ private fun BookText(
         val b = if (first) s.from else s.to
         val item = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == b + 1 } ?: return null
         val l = layouts[b] ?: return null
-        val n = l.layoutInput.text.length
-        if (n == 0) return null
-        val line = l.getLineForOffset((if (first) s.start else s.end - 1).coerceIn(0, n - 1))
-        val x = when {
-            first -> l.getHorizontalPosition(s.start.coerceAtMost(n), true)
-            s.end >= l.getLineEnd(line, visibleEnd = true) -> l.getLineRight(line)
-            else -> l.getHorizontalPosition(s.end, true)
-        }
-        val top = item.offset + padOf(b)
-        return Rect(sidePx + x, top + l.getLineTop(line), sidePx + x, top + l.getLineBottom(line))
+        if (l.layoutInput.text.isEmpty()) return null
+        return endOf(l, s, first).translate(sidePx, item.offset + padOf(b))
     }
 
     /** The paragraph and letter at [pos] in the list, or the nearest ones. */
@@ -526,12 +535,7 @@ private fun BookText(
         val now = pickNow
         // Tapped again, it's let go.
         if (now != null && now.span.holds(b, letter)) { onPlace(top()); return }
-        kept.firstOrNull { it.span.holds(b, letter) }?.let { onPick(Pick(it.span, it.id)); return }
-        val at = startsOf(b)
-        val k = at.indexOfLast { it <= letter }.coerceAtLeast(0)
-        val line = Marks.trimmed(read.blocks[b].text, b, at[k], at.getOrElse(k + 1) { read.blocks[b].text.length })
-        // Part of the line is highlighted: that's what is picked.
-        onPick(kept.firstOrNull { it.span.touches(line) }?.let { Pick(it.span, it.id) } ?: Pick(line))
+        onPick(lineAt(read, kept, startsOf(b), b, letter))
     }
 
     LaunchedEffect(p) {
@@ -586,23 +590,11 @@ private fun BookText(
     // (Not ::tapAt: two references to one function count as equal, and the first would stay.)
     val tap by rememberUpdatedState { b: Int, letter: Int -> tapAt(b, letter) }
     val hold by rememberUpdatedState { b: Int, letter: Int, spot: LayoutCoordinates ->
-        val text = read.blocks[b].text
         val l = layouts[b]
-        val at = startsOf(b)
-        val k = at.indexOfLast { it <= letter }.coerceAtLeast(0)
-        // The words of its sentence as they're written, and the one the finger is on.
-        val from = at.getOrElse(k) { 0 }
-        val all = Regex("\\S+").findAll(text.substring(from, at.getOrElse(k + 1) { text.length })).toList()
-        val w = all.indexOfFirst { letter - from <= it.range.last + 1 }
-        val r = all.getOrNull(w)?.let { m -> Said.span(m.value)?.let { from + m.range.first + it.first..from + m.range.first + it.last } }
-        if (l != null && r != null && firsts[b + 1] > firsts[b]) {
+        val h = wordHeld(read, p, firsts, startsOf(b), b, letter)
+        if (l != null && h != null) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            // The voice's own words may be more ("3" is "three"), so it's found there by which one of its kind it is.
-            val word = text.substring(r)
-            val nth = all.take(w).count { Said.bare(it.value) == word }
-            val said = ListenState.splitWords(p.sentences[firsts[b] + k])
-            val there = said.indices.filter { Said.bare(said[it]) == word }.getOrElse(nth) { w.coerceAtMost(said.size - 1) }
-            onHold(HeldWord(word, all.getOrNull(w - 1)?.value, WordAt(firsts[b] + k, there), wordBox(l, spot, r.first, r.last + 1)), Span(b, r.first, b, r.last + 1))
+            onHold(HeldWord(h.word, h.before, h.at, wordBox(l, spot, h.span.start, h.span.end)), h.span)
         }
     }
     val pencil = painterResource(R.drawable.ic_note)
@@ -614,17 +606,7 @@ private fun BookText(
         contentPadding = PaddingValues(side, 0.dp, side, 128.dp),
     ) {
         item(key = "title") {
-            Column(Modifier.padding(top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(read.title, style = MaterialTheme.typography.headlineMedium)
-                Text(
-                    listOf(read.site, "about ${com.emilioeh.voicenotes.data.Today.minutesText(vm.core.reads.words(read).let { maxOf(1, (it + 75) / 150) })} to listen").filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (read.folderId == null) FolderIdeaBanner(vm, "read:${read.id}", onOther = onMove, modifier = Modifier.padding(vertical = 4.dp))
-                val flaggedClaims by vm.core.connections.facts.flagged.collectAsStateWithLifecycle()
-                FactFlags(flaggedClaims.filter { it.source == "read:${read.id}" })
-            }
+            ReadingHead(vm, read, onMove)
         }
         itemsIndexed(read.blocks, key = { i, _ -> i }) { i, b ->
             val look = LocalLook.current
@@ -636,13 +618,9 @@ private fun BookText(
             val n = b.text.length
             val span = stretched ?: pick?.span
             // The words picked here, or the line of the place just come to.
-            val picked = span?.inBlock(i, n)
-            val litHere = pick == null && lit in firsts[i] until firsts[i + 1]
-            val here = picked != null || litHere
-            val yellow = kept.filter { it.id != pick?.markId }.mapNotNull { k -> k.span.inBlock(i, n)?.let { it to k } } +
-                (if (pick?.markId != null && picked != null) kept.filter { it.id == pick.markId }.map { picked to it } else emptyList())
+            val words = wordsIn(i, n, kept, pick, span, held, if (pick == null) lit else -1, firsts, startsOf(i))
+            val here = words.picked != null || words.lit != null
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
-            val pad = with(LocalDensity.current) { 6.dp.toPx() }
             val spot = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Text(
                 b.text,
@@ -651,24 +629,9 @@ private fun BookText(
                 modifier = Modifier.padding(top = if (heading) 12.dp else 0.dp, bottom = type.gap).then(mark).fillMaxWidth()
                     .testTag(if (here) "sentence-here" else "text-block")
                     .onGloballyPositioned { spot[0] = it }
-                    .semantics { if (yellow.isNotEmpty()) stateDescription = "Highlighted" }
+                    .semantics { if (words.yellow.isNotEmpty()) stateDescription = "Highlighted" }
                     .drawBehind {
-                        val l = layout ?: return@drawBehind
-                        fun behind(from: Int, to: Int, color: Color) = lineRects(l, from, to).forEach { r ->
-                            drawRoundRect(color, Offset(r.left - pad, r.top), Size(r.width + pad * 2, r.height), CornerRadius(pad * 2, pad * 2))
-                        }
-                        for ((r, k) in yellow) {
-                            behind(r.first, r.last + 1, look.kept)
-                            // A pencil in the margin where a line with a note starts.
-                            if (k.moment.hasNote && i == k.span.from && r.first < n) {
-                                val line = l.getLineForOffset(r.first)
-                                val d = 14.dp.toPx()
-                                translate(-d - 3.dp.toPx(), (l.getLineTop(line) + l.getLineBottom(line) - d) / 2) { with(pencil) { draw(Size(d, d), colorFilter = ColorFilter.tint(muted)) } }
-                            }
-                        }
-                        if (picked != null && pick?.markId == null) behind(picked.first, picked.last + 1, look.highlight)
-                        held?.inBlock(i, n)?.let { behind(it.first, it.last + 1, look.highlight) }
-                        if (litHere) startsOf(i).let { at -> val k = lit - firsts[i]; behind(at.getOrElse(k) { 0 }, at.getOrElse(k + 1) { n }, look.highlight) }
+                        layout?.let { drawWords(it, i, words, look, pencil, muted) }
                     }
                     .pointerInput(p) {
                         detectTapGestures(onLongPress = { pos ->
@@ -707,12 +670,114 @@ private fun BookText(
     }
 }
 
+// ------------------------------------------------------------------ what the scrolling text and the two pages share
+
+/** The first sentence of each paragraph, and one more at the end. A paragraph that says nothing (only a sign) holds none. */
+internal fun firstSentences(read: Read, p: ListenState) = IntArray(read.blocks.size + 1).also { f ->
+    var s = 0
+    for (b in read.blocks.indices) { f[b] = s; while (s < p.paragraphs.size && p.paragraphs[s] == b) s++ }
+    f[read.blocks.size] = s
+}
+
+/** The letters the sentences of paragraph [b] start at. */
+internal fun sentenceStarts(read: Read, p: ListenState, firsts: IntArray, b: Int): IntArray =
+    Written.starts(read.blocks[b].text, p.sentences.subList(firsts[b], firsts[b + 1]))
+
+/** The edge where [s] starts or ends in a paragraph laid out as [l], as tall as its line. */
+internal fun endOf(l: TextLayoutResult, s: Span, first: Boolean): Rect {
+    val n = l.layoutInput.text.length
+    val line = l.getLineForOffset((if (first) s.start else s.end - 1).coerceIn(0, n - 1))
+    val x = when {
+        first -> l.getHorizontalPosition(s.start.coerceAtMost(n), true)
+        s.end >= l.getLineEnd(line, visibleEnd = true) -> l.getLineRight(line)
+        else -> l.getHorizontalPosition(s.end, true)
+    }
+    return Rect(x, l.getLineTop(line), x, l.getLineBottom(line))
+}
+
+/** What a tap on [letter] of paragraph [b] picks: the highlight there, or its line, whose sentences begin at [at]. */
+internal fun lineAt(read: Read, kept: List<Kept>, at: IntArray, b: Int, letter: Int): Pick {
+    kept.firstOrNull { it.span.holds(b, letter) }?.let { return Pick(it.span, it.id) }
+    val k = at.indexOfLast { it <= letter }.coerceAtLeast(0)
+    val line = Marks.trimmed(read.blocks[b].text, b, at[k], at.getOrElse(k + 1) { read.blocks[b].text.length })
+    // Part of the line is highlighted: that's what is picked.
+    return kept.firstOrNull { it.span.touches(line) }?.let { Pick(it.span, it.id) } ?: Pick(line)
+}
+
+/** A word held in the text: itself, the one before it, where it is for the voice, and its letters. */
+internal data class WordHeld(val word: String, val before: String?, val at: WordAt, val span: Span)
+
+internal fun wordHeld(read: Read, p: ListenState, firsts: IntArray, at: IntArray, b: Int, letter: Int): WordHeld? {
+    if (firsts[b + 1] == firsts[b]) return null
+    val text = read.blocks[b].text
+    val k = at.indexOfLast { it <= letter }.coerceAtLeast(0)
+    // The words of its sentence as they're written, and the one the finger is on.
+    val from = at.getOrElse(k) { 0 }
+    val all = Regex("\\S+").findAll(text.substring(from, at.getOrElse(k + 1) { text.length })).toList()
+    val w = all.indexOfFirst { letter - from <= it.range.last + 1 }
+    val r = all.getOrNull(w)?.let { m -> Said.span(m.value)?.let { from + m.range.first + it.first..from + m.range.first + it.last } } ?: return null
+    // The voice's own words may be more ("3" is "three"), so it's found there by which one of its kind it is.
+    val word = text.substring(r)
+    val nth = all.take(w).count { Said.bare(it.value) == word }
+    val said = ListenState.splitWords(p.sentences[firsts[b] + k])
+    val there = said.indices.filter { Said.bare(said[it]) == word }.getOrElse(nth) { w.coerceAtMost(said.size - 1) }
+    return WordHeld(word, all.getOrNull(w - 1)?.value, WordAt(firsts[b] + k, there), Span(b, r.first, b, r.last + 1))
+}
+
+/** The letters of one paragraph that have something behind them. */
+internal class WordsIn(val yellow: List<Pair<IntRange, Kept>>, val picked: IntRange?, val pickedIsKept: Boolean, val held: IntRange?, val lit: IntRange?)
+
+/** [span] are the picked words as they're being dragged, and [lit] the sentence just come to, or -1. */
+internal fun wordsIn(b: Int, length: Int, kept: List<Kept>, pick: Pick?, span: Span?, held: Span?, lit: Int, firsts: IntArray, starts: IntArray): WordsIn {
+    val picked = span?.inBlock(b, length)
+    val yellow = kept.filter { it.id != pick?.markId }.mapNotNull { k -> k.span.inBlock(b, length)?.let { it to k } } +
+        (if (pick?.markId != null && picked != null) kept.filter { it.id == pick.markId }.map { picked to it } else emptyList())
+    val line = if (lit in firsts[b] until firsts[b + 1]) (lit - firsts[b]).let { k -> starts.getOrElse(k) { 0 } until starts.getOrElse(k + 1) { length } } else null
+    return WordsIn(yellow, picked, pick?.markId != null, held?.inBlock(b, length), line)
+}
+
+/** Draws what's behind the words of paragraph [b], laid out as [l]. */
+internal fun DrawScope.drawWords(l: TextLayoutResult, b: Int, words: WordsIn, look: Look, pencil: Painter, muted: Color) {
+    val pad = 6.dp.toPx()
+    fun behind(r: IntRange, color: Color) = lineRects(l, r.first, r.last + 1).forEach {
+        drawRoundRect(color, Offset(it.left - pad, it.top), Size(it.width + pad * 2, it.height), CornerRadius(pad * 2, pad * 2))
+    }
+    for ((r, k) in words.yellow) {
+        behind(r, look.kept)
+        // A pencil in the margin where a line with a note starts.
+        if (k.moment.hasNote && b == k.span.from && r.first < l.layoutInput.text.length) {
+            val line = l.getLineForOffset(r.first)
+            val d = 14.dp.toPx()
+            translate(-d - 3.dp.toPx(), (l.getLineTop(line) + l.getLineBottom(line) - d) / 2) { with(pencil) { draw(Size(d, d), colorFilter = ColorFilter.tint(muted)) } }
+        }
+    }
+    if (words.picked != null && !words.pickedIsKept) behind(words.picked, look.highlight)
+    words.held?.let { behind(it, look.highlight) }
+    words.lit?.let { behind(it, look.highlight) }
+}
+
+/** What stands above the text: its title, where it's from, and what the app noticed about it. */
+@Composable
+internal fun ReadingHead(vm: AppViewModel, read: Read, onMove: () -> Unit) {
+    Column(Modifier.padding(top = 8.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(read.title, style = MaterialTheme.typography.headlineMedium)
+        Text(
+            listOf(read.site, "about ${com.emilioeh.voicenotes.data.Today.minutesText(vm.core.reads.words(read).let { maxOf(1, (it + 75) / 150) })} to listen").filter { it.isNotBlank() }.joinToString(" · "),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (read.folderId == null) FolderIdeaBanner(vm, "read:${read.id}", onOther = onMove, modifier = Modifier.padding(vertical = 4.dp))
+        val flaggedClaims by vm.core.connections.facts.flagged.collectAsStateWithLifecycle()
+        FactFlags(flaggedClaims.filter { it.source == "read:${read.id}" })
+    }
+}
+
 /** Where the finger holds an end of the picked words, in the list. */
 private data class Pull(val first: Boolean, val at: Offset)
 
 /** The round end of the picked words at [where], to drag. A tap on it is a tap on the text under it. */
 @Composable
-private fun StretchEnd(first: Boolean, lineSp: Int, where: () -> Rect?, onStart: (Offset) -> Unit, onMove: (Offset) -> Unit, onEnd: () -> Unit, onTap: (Offset) -> Unit) {
+internal fun StretchEnd(first: Boolean, lineSp: Int, where: () -> Rect?, onStart: (Offset) -> Unit, onMove: (Offset) -> Unit, onEnd: () -> Unit, onTap: (Offset) -> Unit) {
     val look = LocalLook.current
     val density = LocalDensity.current
     val wide = 48.dp
