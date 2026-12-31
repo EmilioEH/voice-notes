@@ -61,6 +61,7 @@ for t in $TESTS; do
   timeout -k 15 "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$CODE.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
   secs=$(( $(date +%s) - start ))
   kill $watch $live $call 2>/dev/null; wait $live 2>/dev/null
+  [ -n "$call" ] && { pkill -f "logcat -v raw VoiceNotesE2E" || true; }
   timeout -k 5 120 adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
   # A test that ran out of time: note where the app's main thread was.
   if [ "$secs" -ge "${E2E_TEST_TIMEOUT:-2400}" ]; then
