@@ -110,21 +110,24 @@ internal fun QuoteBox(text: String, color: Color, modifier: Modifier = Modifier)
     )
 }
 
+/** How the note sheet closed: with a note written, with nothing changed, or to record one. */
+internal enum class NoteEnd { SAVED, LEFT, SAYING }
+
 /**
  * A note about the picked words: typed, or said out loud, which records it like any voice note. Either way the
  * words are highlighted too. Closing the sheet keeps what was typed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NoteSheet(vm: AppViewModel, read: Read, pick: Pick, sentenceOf: (Span) -> Int, onDone: (saved: Boolean) -> Unit) {
+internal fun NoteSheet(vm: AppViewModel, read: Read, pick: Pick, sentenceOf: (Span) -> Int, onDone: (NoteEnd) -> Unit) {
     val kept = read.moments.firstOrNull { it.id == pick.markId }
     val old = kept?.note.orEmpty()
     var text by rememberSaveable(pick.markId, pick.span.toString()) { mutableStateOf(old) }
     val recordings = kept?.recordings.orEmpty().mapNotNull { vm.core.store.get(it) }
     val changed = text.trim() != old
-    fun save() { vm.writeNote(read.id, pick, text, sentenceOf); onDone(true) }
+    fun save() { vm.writeNote(read.id, pick, text, sentenceOf); onDone(NoteEnd.SAVED) }
     ModalBottomSheet(
-        onDismissRequest = { if (changed && text.isNotBlank()) save() else onDone(false) },
+        onDismissRequest = { if (changed && text.isNotBlank()) save() else onDone(NoteEnd.LEFT) },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.testTag("note-sheet"),
     ) {
@@ -135,7 +138,7 @@ internal fun NoteSheet(vm: AppViewModel, read: Read, pick: Pick, sentenceOf: (Sp
             Text(if (old.isNotEmpty() || recordings.isNotEmpty()) "Your note" else "Add a note", style = MaterialTheme.typography.headlineSmall)
             QuoteBox(Marks.text(read.blocks, pick.span), LocalLook.current.kept)
             recordings.forEach { r ->
-                VoiceNoteRow(remember(r) { vm.saidIn(r.id) } ?: r.title) { if (changed && text.isNotBlank()) save() else onDone(false); vm.navigate(Screen.Detail(r.id)) }
+                VoiceNoteRow(remember(r) { vm.saidIn(r.id) } ?: r.title) { if (changed && text.isNotBlank()) save() else onDone(NoteEnd.LEFT); vm.navigate(Screen.Detail(r.id)) }
             }
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (old.isEmpty() && recordings.isEmpty()) runCatching { focus.requestFocus() } }
@@ -147,7 +150,7 @@ internal fun NoteSheet(vm: AppViewModel, read: Read, pick: Pick, sentenceOf: (Sp
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("note-text"),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionPill("Say it", { vm.sayNote(read.id, pick, text, sentenceOf); onDone(true) }, Modifier.weight(1f).testTag("note-say"), icon = R.drawable.ic_mic, main = false, side = 12.dp)
+                ActionPill("Say it", { vm.sayNote(read.id, pick, text, sentenceOf); onDone(NoteEnd.SAYING) }, Modifier.weight(1f).testTag("note-say"), icon = R.drawable.ic_mic, main = false, side = 12.dp)
                 ActionPill("Save", ::save, Modifier.weight(1f).testTag("note-save"), enabled = changed, side = 12.dp)
             }
             if (kept == null) Text("Saving a note highlights the line too.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

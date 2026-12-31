@@ -108,7 +108,10 @@ class FolderRoundTripTest {
         app.store.setSchedule(b.id, NoteItems.key("Bring the drill"), 20_500)
         app.store.editTranscript(c.id, listOf(Segment(0, 4_000, "Shelves on the short wall.", 0)))
         app.store.saveVoices(a.id, mapOf(0 to floatArrayOf(0.1f, 0.2f)))
-        app.reads.save(Read("rpiece", "https://example.com/compost", "A short history of compost", "example.com", 1_760_000_000_000, List(9) { Block("Layer $it.") }, 4, 9, listOf(Moment("m1", 2, "Layer 2.", 1_760_000_100_000)), garden.id, listOf(20_400)))
+        app.reads.save(Read("rpiece", "https://example.com/compost", "A short history of compost", "example.com", 1_760_000_000_000, List(9) { Block("Layer $it.") }, 4, 9, listOf(
+            Moment("m1", 2, "Layer 2.", 1_760_000_100_000),
+            Moment("m2", 5, "Layer 5.\nLayer 6.", 1_760_000_200_000, a.id, com.emilioeh.voicenotes.listen.Span(5, 0, 6, 8), "A thought, “typed”\non two lines", listOf(b.id)),
+        ), garden.id, listOf(20_400)))
         app.voiceprints.learn("Sam", floatArrayOf(0.6f, 0.8f))
         app.recaps.save(LocalDate.of(2026, 1, 5), WrittenRecap("A day about shelves.", 7, 1_760_000_000_000, "seeded"))
         fun point(src: String, t: String) = JSONObject().put("s", src).put("t", t).put("q", t).put("at", -1).put("b", 0)

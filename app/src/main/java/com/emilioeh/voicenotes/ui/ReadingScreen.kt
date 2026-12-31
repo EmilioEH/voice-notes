@@ -312,7 +312,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
             }
         }
     }
-    noting?.let { n -> NoteSheet(vm, read, n, sentenceOf) { saved -> noting = null; if (saved) keep(place, tapped = false) } }
+    noting?.let { n -> NoteSheet(vm, read, n, sentenceOf) { end -> noting = null; if (end != NoteEnd.LEFT) keep(place, tapped = false) } }
     AskSheet(vm) { sentence ->
         cum?.let { c -> vm.wayBack = wayBackTo(cameFrom, place, sentence, c)?.let { WayBack(id, it) } }
         keep(sentence, tapped = false)

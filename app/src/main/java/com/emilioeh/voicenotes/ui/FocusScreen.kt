@@ -246,6 +246,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             focus -> vm.recordNote()
             piece == null || line == null -> vm.message("Nothing to note yet")
             else -> {
+                goOn = s.playing
                 listener.pause()
                 noting = Marks.of(piece.moments, piece.blocks).firstOrNull { it.span.touches(line) }?.let { Pick(it.span, it.id) } ?: Pick(line)
             }
@@ -434,7 +435,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
     if (outlineOpen) OutlineSheet(vm, s, cum, onGo = goTo, onNote = { outlineOpen = false; noting = it }, onDismiss = { outlineOpen = false })
-    noting?.let { n -> if (piece != null) NoteSheet(vm, piece, n, sentenceOf) { noting = null } }
+    noting?.let { n -> if (piece != null) NoteSheet(vm, piece, n, sentenceOf) { end -> noting = null; if (goOn && end != NoteEnd.SAYING) listener.play(); goOn = false } }
     fixing?.let { WordSheet(vm, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
     AskSheet(vm)
 }
