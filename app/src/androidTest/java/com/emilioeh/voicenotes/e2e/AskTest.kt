@@ -129,11 +129,11 @@ class AskTest {
         compose.waitForIdle()
     }
 
-    /** The Ask pill, which reads "Answer" while a source is open, brings back the same question and answer. */
+    /** The Ask pill, which leads back to the answer while a source is open (folded it has no words), brings back the same question and answer. */
     private fun backToAnswer(asked: Asker.State) {
         waitTag("ask")
         compose.waitUntil(10_000) {
-            runCatching { compose.onAllNodesWithText("Answer", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+            runCatching { compose.onAllNodesWithContentDescription("Back to your answer", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
         }
         compose.onNodeWithTag("ask").performClick()
         waitTag("ask-sheet")
