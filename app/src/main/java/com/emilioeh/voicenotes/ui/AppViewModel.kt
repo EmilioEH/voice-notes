@@ -379,11 +379,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Highlights the sentence being read. */
-    fun markLine() {
+    /** Highlights the sentence being read, or the one [at] in the piece that's open for listening. */
+    fun markLine(at: Int? = null) {
         val readId = core.listener.state.value.readId ?: return
         val before = core.reads.get(readId)?.moments.orEmpty()
-        val (_, new) = core.listener.markLine() ?: run { message("Nothing to highlight yet"); return }
+        val (_, new) = (if (at == null) core.listener.markLine() else core.listener.markLine(at = at)) ?: run { message("Nothing to highlight yet"); return }
         if (new) changedMarks(readId, before, "Highlighted the line") else message("This line is highlighted already")
     }
 

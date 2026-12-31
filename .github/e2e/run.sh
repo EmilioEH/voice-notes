@@ -51,9 +51,16 @@ for t in $TESTS; do
   live=$!
   ( while sleep 60; do echo "--- top at +$(( $(date +%s) - start ))s"; timeout -k 5 20 adb shell top -b -n 1 -m 6 2>&1 | tail -8; done ) &
   watch=$!
+  # A test that logs "PLEASE CALL" gets a phone call, which rings for twelve seconds and is hung up.
+  call=
+  if [[ "$name" == t35_* ]]; then
+    adb logcat -c
+    ( timeout -k 5 1200 adb logcat -v raw VoiceNotesE2E:I '*:S' | grep -q -m1 "PLEASE CALL"; adb emu gsm call 5550123; sleep 12; adb emu gsm cancel 5550123 ) &
+    call=$!
+  fi
   timeout -k 15 "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$CODE.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
   secs=$(( $(date +%s) - start ))
-  kill $watch $live 2>/dev/null; wait $live 2>/dev/null
+  kill $watch $live $call 2>/dev/null; wait $live 2>/dev/null
   timeout -k 5 120 adb logcat -d -b main,system,crash > "$OUT/logcat/$name.txt" 2>&1
   # A test that ran out of time: note where the app's main thread was.
   if [ "$secs" -ge "${E2E_TEST_TIMEOUT:-2400}" ]; then

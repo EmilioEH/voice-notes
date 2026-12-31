@@ -60,6 +60,10 @@ class VoiceNotesApp : Application() {
     @Volatile lateinit var headphones: com.emilioeh.voicenotes.listen.Headphones
         private set
 
+    /** Phone calls and other apps' sounds, which [listener] gives way to. */
+    @Volatile lateinit var otherSounds: com.emilioeh.voicenotes.listen.OtherSounds
+        private set
+
     /** Reads a saved page aloud. */
     val listener by lazy {
         com.emilioeh.voicenotes.listen.Listener(this, models, settings, reads, shelf, aloud).also { l ->
@@ -68,6 +72,7 @@ class VoiceNotesApp : Application() {
                 com.emilioeh.voicenotes.diag.CrashReporter.working("reading aloud", it)
             } }
             headphones = com.emilioeh.voicenotes.listen.Headphones(this, l)
+            otherSounds = com.emilioeh.voicenotes.listen.OtherSounds(this, l)
         }
     }
 

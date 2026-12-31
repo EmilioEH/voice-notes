@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import com.emilioeh.voicenotes.listen.Kept
 import com.emilioeh.voicenotes.listen.Marks
+import com.emilioeh.voicenotes.listen.Said
 import com.emilioeh.voicenotes.listen.Span
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -89,6 +90,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -168,6 +171,9 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
     var pulling by remember { mutableStateOf(false) }
     val barShows by animateFloatAsState(if (pulling && pick != null) 0f else 1f, tween(140), label = "bar-shows")
     var noting by remember(id) { mutableStateOf<Pick?>(null) }
+    // The word held to see what it means, the paragraph and letters it is, and the one whose sound is being changed.
+    var held by remember(id) { mutableStateOf<Pair<HeldWord, Span>?>(null) }
+    var fixing by remember(id) { mutableStateOf<WordAt?>(null) }
     val asked by vm.core.asker.state.collectAsStateWithLifecycle()
     AskHere(vm, id)
 
@@ -274,7 +280,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                         vm, read, p, type, jump, start = place, going = going, onGone = { going = null }, kept = kept, pick = pick,
                         side = readableSide(maxWidth, 20.dp), onPlace = { keep(it, tapped = false) }, onMove = { moving = true },
                         onPick = { picking = it; keep(sentenceOf(it.span), tapped = true) },
-                        onPull = { pulling = it },
+                        onPull = { pulling = it }, held = held?.second, onHold = { h, s -> held = h to s },
                         onStretch = { span ->
                             if (pick?.markId == null) { picking = Pick(span); keep(sentenceOf(span), tapped = true) }
                             else vm.core.reads.mark(id, span, sentenceOf(span), id = pick.markId, sentenceOf = sentenceOf)?.let { picking = Pick(span, it.id); keep(it.sentence, tapped = true) }
@@ -311,6 +317,8 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
         }
     }
     noting?.let { n -> NoteSheet(vm, read, n, sentenceOf) { end -> noting = null; if (end != NoteEnd.LEFT) keep(place, tapped = false) } }
+    held?.let { (h, _) -> WordCard(h, onSound = { held = null; fixing = h.at }, onHighlight = null, onCopied = vm::message) { held = null } }
+    fixing?.let { at -> page?.let { p -> WordSheet(vm, id, p.sentences, at) { fixing = null } } }
     AskSheet(vm) { sentence ->
         cum?.let { c -> vm.wayBack = wayBackTo(cameFrom, place, sentence, c)?.let { WayBack(id, it) } }
         keep(sentence, tapped = false)
@@ -382,6 +390,8 @@ private fun BookText(
     onStretch: (Span) -> Unit,
     /** An end is being dragged, or was let go. */
     onPull: (Boolean) -> Unit,
+    /** The word held now, and what holding one does. */
+    held: Span?, onHold: (HeldWord, Span) -> Unit,
 ) {
     // Which sentences each paragraph holds. One that says nothing (only a sign) holds none.
     val firsts = remember(p) {
@@ -575,6 +585,26 @@ private fun BookText(
     // The newest one: a tap is judged by what's highlighted and picked now.
     // (Not ::tapAt: two references to one function count as equal, and the first would stay.)
     val tap by rememberUpdatedState { b: Int, letter: Int -> tapAt(b, letter) }
+    val hold by rememberUpdatedState { b: Int, letter: Int, spot: LayoutCoordinates ->
+        val text = read.blocks[b].text
+        val l = layouts[b]
+        val at = startsOf(b)
+        val k = at.indexOfLast { it <= letter }.coerceAtLeast(0)
+        // The words of its sentence as they're written, and the one the finger is on.
+        val from = at.getOrElse(k) { 0 }
+        val all = Regex("\\S+").findAll(text.substring(from, at.getOrElse(k + 1) { text.length })).toList()
+        val w = all.indexOfFirst { letter - from <= it.range.last + 1 }
+        val r = all.getOrNull(w)?.let { m -> Said.span(m.value)?.let { from + m.range.first + it.first..from + m.range.first + it.last } }
+        if (l != null && r != null && firsts[b + 1] > firsts[b]) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            // The voice's own words may be more ("3" is "three"), so it's found there by which one of its kind it is.
+            val word = text.substring(r)
+            val nth = all.take(w).count { Said.bare(it.value) == word }
+            val said = ListenState.splitWords(p.sentences[firsts[b] + k])
+            val there = said.indices.filter { Said.bare(said[it]) == word }.getOrElse(nth) { w.coerceAtMost(said.size - 1) }
+            onHold(HeldWord(word, all.getOrNull(w - 1)?.value, WordAt(firsts[b] + k, there), wordBox(l, spot, r.first, r.last + 1)), Span(b, r.first, b, r.last + 1))
+        }
+    }
     val pencil = painterResource(R.drawable.ic_note)
 
     Box(Modifier.fillMaxSize()) {
@@ -613,12 +643,14 @@ private fun BookText(
                 (if (pick?.markId != null && picked != null) kept.filter { it.id == pick.markId }.map { picked to it } else emptyList())
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
             val pad = with(LocalDensity.current) { 6.dp.toPx() }
+            val spot = remember { arrayOfNulls<LayoutCoordinates>(1) }
             Text(
                 b.text,
                 style = if (heading) title else body,
                 onTextLayout = { layout = it; layouts[i] = it },
                 modifier = Modifier.padding(top = if (heading) 12.dp else 0.dp, bottom = type.gap).then(mark).fillMaxWidth()
                     .testTag(if (here) "sentence-here" else "text-block")
+                    .onGloballyPositioned { spot[0] = it }
                     .semantics { if (yellow.isNotEmpty()) stateDescription = "Highlighted" }
                     .drawBehind {
                         val l = layout ?: return@drawBehind
@@ -635,10 +667,15 @@ private fun BookText(
                             }
                         }
                         if (picked != null && pick?.markId == null) behind(picked.first, picked.last + 1, look.highlight)
+                        held?.inBlock(i, n)?.let { behind(it.first, it.last + 1, look.highlight) }
                         if (litHere) startsOf(i).let { at -> val k = lit - firsts[i]; behind(at.getOrElse(k) { 0 }, at.getOrElse(k + 1) { n }, look.highlight) }
                     }
                     .pointerInput(p) {
-                        detectTapGestures { pos -> layout?.let { tap(i, it.getOffsetForPosition(pos)) } }
+                        detectTapGestures(onLongPress = { pos ->
+                            val l = layout
+                            val s = spot[0]?.takeIf { it.isAttached }
+                            if (l != null && s != null) hold(i, l.getOffsetForPosition(pos), s)
+                        }) { pos -> layout?.let { tap(i, it.getOffsetForPosition(pos)) } }
                     },
             )
         }

@@ -683,11 +683,11 @@ class Listener(
         return (if (s.playing && s.word < just && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
     }
 
-    /** Highlights the sentence being read. Returns its highlight, and whether that's new (it may have one already). */
-    fun markLine(late: Float = 0f): Pair<Moment, Boolean>? {
+    /** Highlights the sentence being read, or the one [at]. Returns its highlight, and whether that's new (it may have one already). */
+    fun markLine(late: Float = 0f, at: Int? = reactedTo(late)): Pair<Moment, Boolean>? {
         val id = _state.value.readId ?: return null
         val r = reads.get(id) ?: return null
-        val i = reactedTo(late) ?: return null
+        val i = at ?: return null
         val span = Marks.sentence(r.blocks, pairs.map { it.first }, blockOf.asList(), i) ?: return null
         Marks.of(r.moments, r.blocks).firstOrNull { it.span.covers(span) }?.let { return it.moment to false }
         val m = reads.mark(id, span, i) ?: return null

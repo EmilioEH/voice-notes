@@ -374,6 +374,7 @@ private fun AdvancedPage(vm: AppViewModel) {
                 "Your recordings, notes and reading stay on this phone and in the folder you picked. It goes online to download models and voices, to open links you add, and to look up short general claims for fact checks.",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            Text("Word meanings: Open English WordNet, made from Princeton WordNet, under CC BY 4.0. Shortened for the app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("Engine: $info", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

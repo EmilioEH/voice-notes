@@ -258,6 +258,54 @@ class MarkingTest : HomeStage() {
         assertFalse(l.state.value.playing)
     }
 
+    private fun hold(p: Offset) { compose.onRoot().performTouchInput { down(p); advanceEventTime(900); move(); up() }; until("the word's card") { has("word-card") }; settle(600) }
+    private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** Holding a word shows what it means, from the dictionary in the app, in the text and in the player. */
+    private fun meanings(name: String, theme: Theme = Theme.PHONE, text: Float = 1f) {
+        if (text != 1f) RuntimeEnvironment.setFontScale(text)
+        run({ ready(it, theme) }) {
+            openText()
+            hold(spot(1, "harbor"))
+            assertTrue(shows("noun"))
+            assertFalse("a held word isn't a picked line", has("pick-bar"))
+            whole("$name-word")
+            for (t in listOf("word-said", "word-copy")) tag(t).fetchSemanticsNode().let { n -> assertTrue("$t is cut", n.boundsInRoot.width >= n.size.width - 1) }
+            // Another form of a word leads to the word itself, and there's more to see.
+            tag("word-copy").performClick(); until("no card") { !has("word-card") }; settle(6_000)
+            hold(spot(1, "wound"))
+            assertTrue(shows("from “wind”"))
+            tag("word-more").performClick(); settle()
+            whole("$name-word-more")
+            // How it's said is a tap away.
+            tag("word-said").performClick(); until("the sheet") { has("word-sheet") }; settle()
+            whole("$name-word-said")
+        }
+    }
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun meaningsLight() = meanings("mark-light")
+    @Test @Config(qualifiers = "$FOLDED-night") fun meaningsOled() = meanings("mark-oled", Theme.OLED)
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun meaningsBigText() = meanings("mark-big", text = 1.5f)
+    @Test @Config(qualifiers = "$OPEN-night") fun meaningsOpen() = meanings("mark-open-dark")
+
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun meaningsInThePlayer() = run({ ready(it) }) {
+        compose.runOnIdle { vm.openRead("book"); vm.replaceTop(Screen.Focus("book")) }
+        val l = vm.core.listener
+        until("the player") { has("mark") && l.state.value.sentences.isNotEmpty() && !l.state.value.preparing }
+        l.seek(4); settle()
+        val node = compose.onNode(hasTestTag("para-current"), useUnmergedTree = true).fetchSemanticsNode()
+        val out = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(out)
+        val i = out[0].layoutInput.text.text.indexOf("evening")
+        assertTrue(i >= 0)
+        hold(node.positionInRoot + out[0].getBoundingBox(i + 1).center)
+        assertTrue(shows("noun"))
+        whole("mark-player-word")
+        tag("word-highlight").performClick(); settle()
+        assertEquals(1, moments().size)
+        assertTrue(moments().single().text, "evening" in moments().single().text)
+        assertFalse(has("word-card"))
+    }
+
     /** A line low on the screen comes up from under the bar that its tap brings. */
     @Test @Config(qualifiers = "$FOLDED-notnight") fun aLowLineStaysInView() = run({ ready(it) }) {
         openText()

@@ -132,6 +132,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.ListenState
+import com.emilioeh.voicenotes.listen.Said
 import com.emilioeh.voicenotes.listen.Listener
 import com.emilioeh.voicenotes.listen.Marks
 import com.emilioeh.voicenotes.listen.Span
@@ -210,6 +211,9 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     var fixing by remember { mutableStateOf<WordAt?>(null) }
     var goOn by remember { mutableStateOf(false) }
     val onWord: (WordAt) -> Unit = { goOn = s.playing; if (goOn) listener.pause(); fixing = it }
+    // The word held to see what it means. Reading waits for that too.
+    var held by remember { mutableStateOf<HeldWord?>(null) }
+    val onHold: (HeldWord) -> Unit = { goOn = s.playing; if (goOn) listener.pause(); held = it }
     if (moving) {
         MoveToFolderDialog(vm, currentFolderId = reads.firstOrNull { it.id == id }?.folderId, onDismiss = { moving = false }, itemKey = "read:$id") { target ->
             moving = false
@@ -358,7 +362,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 }
                 val pane: @Composable () -> Unit = {
                     ReadingPane(
-                        s, type, kept, onWord, onRead = { vm.readText(id) },
+                        s, type, kept, held?.at, onHold, onRead = { vm.readText(id) },
                         // A tap on what's in view is no jump.
                         onTap = { i, inView -> if (inView && way == null) listener.seek(i) else goTo(i) },
                         way = way != null, onBack = goBack, onStay = { vm.wayBack = null },
@@ -446,7 +450,12 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
     }
     if (outlineOpen) OutlineSheet(vm, s, cum, onGo = goTo, onNote = { outlineOpen = false; noting = it }, onDismiss = { outlineOpen = false })
     noting?.let { n -> if (piece != null) NoteSheet(vm, piece, n, sentenceOf) { end -> noting = null; if (goOn && end != NoteEnd.SAYING) listener.play(); goOn = false } }
-    fixing?.let { WordSheet(vm, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
+    held?.let { h ->
+        WordCard(
+            h, onSound = { held = null; fixing = h.at }, onHighlight = { vm.markLine(h.at.sentence) }, onCopied = vm::message,
+        ) { held = null; if (goOn) listener.play(); goOn = false }
+    }
+    fixing?.let { WordSheet(vm, id, s.sentences, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
     AskSheet(vm)
 }
 
@@ -684,7 +693,8 @@ private fun ReadingPane(
     s: ListenState, type: ReadingType,
     /** For each sentence, the letters of it that are highlighted. */
     kept: Map<Int, List<IntRange>>,
-    onWord: (WordAt) -> Unit, onRead: () -> Unit,
+    /** The word held now, and what holding one does. */
+    held: WordAt?, onHold: (HeldWord) -> Unit, onRead: () -> Unit,
     /** A sentence was tapped; whether the one being read was in view then. */
     onTap: (Int, Boolean) -> Unit,
     /** The way back after a jump, when there's one. */
@@ -803,7 +813,7 @@ private fun ReadingPane(
                 verticalArrangement = Arrangement.spacedBy(type.gap),
             ) {
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                    ParaText(p, s, type, kept, onTap = { i -> onTap(i, currentVisible) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
+                    ParaText(p, s, type, kept, held = held, onTap = { i -> onTap(i, currentVisible) }, onHold = onHold, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
             }
         }
@@ -842,7 +852,7 @@ private fun ReadingPane(
 private val READ_ROW = 52.dp
 
 @Composable
-private fun ParaText(p: Para, s: ListenState, type: ReadingType, kept: Map<Int, List<IntRange>>, onTap: (Int) -> Unit, onWord: (WordAt) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
+private fun ParaText(p: Para, s: ListenState, type: ReadingType, kept: Map<Int, List<IntRange>>, held: WordAt?, onTap: (Int) -> Unit, onHold: (HeldWord) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
     val look = LocalLook.current
     val inHere = s.sentence in p.first..p.last
     val ink = MaterialTheme.colorScheme.onSurface
@@ -865,6 +875,11 @@ private fun ParaText(p: Para, s: ListenState, type: ReadingType, kept: Map<Int, 
         if (inHere) Regex("\\S+").findAll(s.sentences[s.sentence]).map { it.range }.toList() else emptyList()
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val spot = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    // Where the word being held is in the paragraph.
+    val heldAt = held?.takeIf { it.sentence in p.first..p.last }?.let { h ->
+        Regex("\\S+").findAll(s.sentences[h.sentence]).elementAtOrNull(h.word)?.let { m -> Said.span(m.value)?.let { r -> (starts[h.sentence - p.first] + m.range.first).let { it + r.first..it + r.last } } }
+    }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val band = MaterialTheme.colorScheme.onSurface.copy(alpha = if (look.dark) 0.14f else 0.08f)
     val sentenceBg = look.highlight
@@ -915,10 +930,12 @@ private fun ParaText(p: Para, s: ListenState, type: ReadingType, kept: Map<Int, 
         modifier = Modifier
             .fillMaxWidth()
             .testTag(if (inHere) "para-current" else "para")
+            .onGloballyPositioned { spot[0] = it }
             .drawWithContent {
                 val l = layout
                 val pad = with(density) { 6.dp.toPx() }
                 fun behind(r: Rect, color: Color) = drawRoundRect(color, Offset(r.left - pad, r.top), Size(r.width + pad * 2, r.height), CornerRadius(pad * 2, pad * 2))
+                if (l != null && heldAt != null) lineRects(l, heldAt.first, heldAt.last + 1).forEach { behind(it, sentenceBg) }
                 val keptLines = if (l == null) emptyList() else yellow.flatMap { lineRects(l, it.first, it.last + 1) }
                 if (l == null || line < 0) { keptLines.forEach { behind(it, look.kept) }; drawContent(); return@drawWithContent }
                 val edge = with(density) { 20.dp.toPx() }
@@ -954,11 +971,19 @@ private fun ParaText(p: Para, s: ListenState, type: ReadingType, kept: Map<Int, 
                     return p.first + k to off - starts[k]
                 }
                 detectTapGestures(
-                    // Press and hold a word to change how it's said.
+                    // Press and hold a word for what it means, and how it's said.
                     onLongPress = { pos ->
                         sentenceAt(pos)?.let { (i, off) ->
-                            val w = Regex("\\S+").findAll(s.sentences[i]).indexOfFirst { off <= it.range.last + 1 }
-                            if (w >= 0) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onWord(WordAt(i, w)) }
+                            val all = Regex("\\S+").findAll(s.sentences[i]).toList()
+                            val w = all.indexOfFirst { off <= it.range.last + 1 }
+                            val l = layout
+                            val here = spot[0]?.takeIf { it.isAttached }
+                            val r = all.getOrNull(w)?.let { m -> Said.span(m.value)?.let { m.range.first + it.first..m.range.first + it.last } }
+                            if (l != null && here != null && r != null) {
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                val at = starts[i - p.first]
+                                onHold(HeldWord(s.sentences[i].substring(r), all.getOrNull(w - 1)?.value, WordAt(i, w), wordBox(l, here, at + r.first, at + r.last + 1)))
+                            }
                         }
                     },
                 ) { pos -> sentenceAt(pos)?.let { onTap(it.first) } }

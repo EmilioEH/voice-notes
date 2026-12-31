@@ -44,6 +44,9 @@ object Said {
     private val word = Regex("""\p{L}+(?:['’\-]\p{L}+)*""")
     private val ending = Regex("""['’]s$""", RegexOption.IGNORE_CASE)
 
+    /** Where in [text] its word is, without quotes, commas or an ending 's; null for a number or a dash. */
+    fun span(text: String): IntRange? = word.find(text)?.let { it.range.first until it.range.first + it.value.replace(ending, "").length }
+
     /** The word at [at], without quotes, commas or an ending 's, or null for a number or a dash. */
     fun bare(text: String): String? = word.find(text)?.value?.replace(ending, "")
 

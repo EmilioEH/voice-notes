@@ -119,6 +119,9 @@ class AloudTest : HomeStage() {
             until("the sheet gone") { !has("word-sheet") }
             // A word with two sounds is a choice, for that place.
             tag("para-current").performTouchInput { longClick(percentOffset(0.72f, 0.2f)) }
+            until("the word's card") { has("word-card") }
+            whole("aloud-$name-meaning")
+            tag("word-said").performClick()
             until("a sheet") { has("word-sheet") }
             vm.core.listener.clearError()
             compose.mainClock.advanceTimeBy(500)

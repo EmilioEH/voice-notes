@@ -62,12 +62,14 @@ data class WordAt(val sentence: Int, val word: Int)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun WordSheet(vm: AppViewModel, at: WordAt, onDismiss: () -> Unit) {
+fun WordSheet(vm: AppViewModel, readId: String, sentences: List<String>, at: WordAt, onDismiss: () -> Unit) {
     val listener = vm.core.listener
     val s by listener.state.collectAsStateWithLifecycle()
+    val installed by vm.core.models.installed.collectAsStateWithLifecycle()
+    val canTalk = listener.voiceModel?.id in installed
     val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
-    val read = reads.firstOrNull { it.id == s.readId } ?: return
-    val words = remember(at, s.readId) { s.sentences.getOrNull(at.sentence)?.let(ListenState::splitWords).orEmpty() }
+    val read = reads.firstOrNull { it.id == readId } ?: return
+    val words = remember(at, readId) { sentences.getOrNull(at.sentence)?.let(ListenState::splitWords).orEmpty() }
     val word = words.getOrNull(at.word)?.let(Said::bare) ?: return
     val voice = Voices.byId(s.voice) ?: return
     val senses = Said.senses(word)
@@ -85,7 +87,7 @@ fun WordSheet(vm: AppViewModel, at: WordAt, onDismiss: () -> Unit) {
             Text("“$word”", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() }.testTag("word-title"))
             s.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             if (senses != null) {
-                val now = read.saidHere(at.sentence)[at.word] ?: listener.workedOut(at.sentence)[at.word]
+                val now = read.saidHere(at.sentence)[at.word] ?: (if (s.readId == readId) listener.workedOut(at.sentence) else emptyMap())[at.word]
                 Text("It has two sounds. Pick the one that fits here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 senses.forEach { sense ->
                     val on = sense.sound == now
@@ -97,7 +99,7 @@ fun WordSheet(vm: AppViewModel, at: WordAt, onDismiss: () -> Unit) {
                         }.heightIn(min = 64.dp).testTag("sense-${sense.sound}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        HearButton(voice, talking, canTalk = !s.needsVoice) { mine = true; listener.trySound(around(sense.sound)) }
+                        HearButton(voice, talking, canTalk = canTalk) { mine = true; listener.trySound(around(sense.sound)) }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(sense.sound, style = MaterialTheme.typography.titleMedium)
@@ -112,7 +114,7 @@ fun WordSheet(vm: AppViewModel, at: WordAt, onDismiss: () -> Unit) {
                 val sound = Said.tidy(text)
                 Text("Spell it the way it should sound, like “ker-nul” for colonel. The page keeps its spelling.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    HearButton(voice, talking = s.trying != null, canTalk = !s.needsVoice) { listener.trySound(around(sound.ifEmpty { word })) }
+                    HearButton(voice, talking = s.trying != null, canTalk = canTalk) { listener.trySound(around(sound.ifEmpty { word })) }
                     Spacer(Modifier.width(12.dp))
                     OutlinedTextField(text, { text = it.take(60) }, singleLine = true, label = { Text("Sounds like") }, modifier = Modifier.weight(1f).testTag("word-sound"))
                 }
@@ -124,7 +126,10 @@ fun WordSheet(vm: AppViewModel, at: WordAt, onDismiss: () -> Unit) {
                     ) { Text("Use it in this piece") }
                 }
             }
-            Text("For another word, press and hold it in the text.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (canTalk) "For another word, press and hold it in the text." else "To hear it, download the reading voice under Settings, Models.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

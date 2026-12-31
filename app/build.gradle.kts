@@ -80,6 +80,9 @@ android {
             }
         }
     }
+    // The dictionary is packed already, and is read from the middle.
+    androidResources { noCompress += "bin" }
+
     packaging {
         jniLibs {
             useLegacyPackaging = false

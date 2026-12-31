@@ -994,6 +994,48 @@ class ListenTest {
         l.close()
     }
 
+    /** A phone call (made by .github/e2e/run.sh when it reads the line logged here) pauses reading, and it goes on after. */
+    @Test fun t35_phoneCallAndWordMeaning() {
+        clearReads()
+        E2e.installModel(phonon())
+        app.models.rescan()
+        val read = Read(
+            id = "rcall", url = "", title = "The harbor log", site = "Ann Made-up", createdAt = System.currentTimeMillis(), view = Read.TEXT,
+            blocks = List(20) { Block("Part ${it + 1} of the log is about ropes and knots. It says how each one was tied that winter, and by whom. Most of them held until the spring.") },
+        )
+        app.reads.save(read)
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitTag("tab-library")
+        scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+        waitTag("reading-left")
+        // Hold a word in the text.
+        compose.onNodeWithText(read.blocks[1].text).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(width * 0.75f, 20f)) }
+        waitTag("word-card")
+        Thread.sleep(600)
+        snap("35-a-meaning")
+        assertTrue("No meaning", compose.onAllNodesWithTag("word-meaning", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithTag("word-said").performClick()
+        waitTag("word-sheet")
+        Thread.sleep(800)
+        snap("35-b-said")
+        E2e.device.pressBack()
+        waitFor(10_000, "the sheet to close") { !tagged("word-sheet") }
+
+        startListening()
+        waitHeardPast(1 to 2, 240_000, "the second sentence")
+        val l = app.listener
+        log("PLEASE CALL")
+        E2e.waitFor(60_000, "the call to pause it") { !l.state.value.playing }
+        val at = l.state.value.sentence
+        log("paused by the call at sentence $at, the phone's audio is in mode ${app.getSystemService(android.media.AudioManager::class.java).mode}")
+        snap("35-c-ringing")
+        Thread.sleep(3_000)
+        assertTrue("It went on during the call", !l.state.value.playing && l.state.value.sentence == at)
+        E2e.waitFor(60_000, "it to go on after the call") { l.state.value.playing }
+        E2e.waitFor(60_000, "the next sentence") { l.state.value.sentence > at }
+        l.close()
+    }
+
     @Test fun t24_highlightAndNote() {
         clearReads()
         E2e.installModel(phonon())
