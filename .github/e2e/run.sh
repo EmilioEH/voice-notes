@@ -55,7 +55,7 @@ for t in $TESTS; do
   call=
   if [[ "$name" == t35_* ]]; then
     adb logcat -c
-    ( timeout -k 5 1200 adb logcat -v raw VoiceNotesE2E:I '*:S' | grep -q -m1 "PLEASE CALL"; adb emu gsm call 5550123; sleep 12; adb emu gsm cancel 5550123 ) &
+    ( grep -q -m1 "PLEASE CALL" < <(timeout -k 5 1200 adb logcat -v raw VoiceNotesE2E:I '*:S'); adb emu gsm call 5550123; sleep 12; adb emu gsm cancel 5550123 ) &
     call=$!
   fi
   timeout -k 15 "${E2E_TEST_TIMEOUT:-2400}" adb shell am instrument -w -e class "$CODE.e2e.$t" "$RUNNER" > "$OUT/logs/$name.txt" 2>&1
