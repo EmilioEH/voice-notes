@@ -45,6 +45,7 @@ fun AppRoot(vm: AppViewModel, actions: AppActions, opening: Opening? = null) {
     LaunchedEffect(Unit) {
         // A newer message replaces the one showing, so Undo always undoes the last thing done.
         vm.undoSnack.collectLatest { s ->
+            if (s == null) return@collectLatest
             val r = snackbar.showSnackbar(s.text, actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short)
             if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) s.undo()
         }

@@ -267,6 +267,9 @@ class MarkingTest : HomeStage() {
         assertEquals("Nobody on the pier spoke until the last rope was tied.", m.text)
         assertEquals(m.text, lit)
         shot("$name-highlighted")
+        val said = compose.onNodeWithText("Undo", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val buttons = compose.onNode(hasTestTag("progress"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("the message is at $said, the buttons start at $buttons", said.bottom <= buttons.top)
         settle(8_000)
         tag("mark").performClick(); settle(8_000)
         assertEquals(3, moments().size)

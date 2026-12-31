@@ -111,6 +111,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -232,6 +233,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
 
     val f by animateFloatAsState(if (focus) 1f else 0f, tween(650, easing = FastOutSlowInEasing), label = "focus")
     var outlineOpen by remember { mutableStateOf(false) }
+    var controlsHigh by remember { mutableIntStateOf(0) }
     val piece = reads.firstOrNull { it.id == id }
     // What's highlighted, in the words the voice says.
     val kept = remember(piece?.moments, piece?.blocks, s.sentences) {
@@ -331,7 +333,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     },
                 )
             },
-            snackbarHost = host,
+            // Messages sit above the buttons, never on them.
+            snackbarHost = { Box(Modifier.padding(bottom = with(LocalDensity.current) { controlsHigh.toDp() })) { host() } },
         ) { pad ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
                 if (typing && !focus) TypeChoices(vm.core.settings, type) { typing = false }
@@ -370,7 +373,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             Header(s, f, if (focus) null else onWord, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
                             if (s.needsVoice) GetVoice(listener, s, Modifier.widthIn(max = 560.dp).padding(horizontal = 20.dp))
                             wayInFocus()
-                            Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, onNote, Modifier.widthIn(max = 560.dp))
+                            Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, onNote, Modifier.widthIn(max = 560.dp).onSizeChanged { controlsHigh = it.height })
                         }
                         AnimatedVisibility(
                             visible = !focus,
@@ -418,7 +421,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { pane() }
                                 }
                                 wayInFocus()
-                                Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, onNote, Modifier.readableWidth())
+                                Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, onNote, Modifier.readableWidth().onSizeChanged { controlsHigh = it.height })
                             }
                         }
                     }

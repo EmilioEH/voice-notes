@@ -101,8 +101,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A short message with an Undo button. */
     class UndoSnack(val text: String, val undo: () -> Unit)
-    private val _undoSnack = MutableSharedFlow<UndoSnack>(extraBufferCapacity = 4)
-    val undoSnack: SharedFlow<UndoSnack> = _undoSnack.asSharedFlow()
+    /** Null takes away the one showing. */
+    private val _undoSnack = MutableSharedFlow<UndoSnack?>(extraBufferCapacity = 4)
+    val undoSnack: SharedFlow<UndoSnack?> = _undoSnack.asSharedFlow()
 
     // ---- to-dos ----
 
@@ -692,6 +693,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startRecording(folderId: String? = null) {
+        // It has nothing to do with the recording, and would sit on its buttons.
+        _undoSnack.tryEmit(null)
         RecordingService.send(getApplication(), RecordingService.ACTION_START, folderId)
         navigate(Screen.Recorder)
     }
