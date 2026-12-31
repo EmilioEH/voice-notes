@@ -799,7 +799,7 @@ private fun ReadingPane(
         }
 
         // The way back after a jump. It takes the place of the button below, so there's only ever one.
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = way && paras.isNotEmpty(),
             enter = fadeIn() + slideInVertically { it / 2 },
             exit = fadeOut() + slideOutVertically { it / 2 },
@@ -807,7 +807,7 @@ private fun ReadingPane(
         ) { CameFromPill(onBack, onStay) }
 
         // To the sentence being read, when it's scrolled away.
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = !way && !currentVisible && paras.isNotEmpty(),
             enter = fadeIn() + slideInVertically { it },
             exit = fadeOut() + slideOutVertically { it },
