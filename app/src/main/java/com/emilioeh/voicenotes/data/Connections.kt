@@ -603,7 +603,9 @@ class Connections(private val app: VoiceNotesApp) {
                 else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)
             }
             val found = Links.pick(passed)
-            val close = Links.pick(candidates.mapNotNull { l ->
+            // Two items that made an insight don't also show as a close call.
+            val done = found.map { setOf(it.a.source, it.b.source) }.toSet()
+            val close = Links.pick(candidates.filter { setOf(it.a.source, it.b.source) !in done }.mapNotNull { l ->
                 val (score, idea) = fresh[pairKey(l)] ?: return@mapNotNull null
                 if (score != Links.JUDGE_PASS - 1) null
                 else l.copy(shared = idea.ifBlank { l.shared }, sharedB = "", score = score + l.score)

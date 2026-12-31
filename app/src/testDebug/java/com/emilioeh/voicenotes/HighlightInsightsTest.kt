@@ -1,11 +1,9 @@
 package com.emilioeh.voicenotes
 
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import com.emilioeh.voicenotes.data.Connections
 import com.emilioeh.voicenotes.data.Highlighted
 import com.emilioeh.voicenotes.listen.Block
@@ -140,7 +138,8 @@ class HighlightInsightsTest : HomeStage() {
             shot("$name-today")
             vm.showTab(com.emilioeh.voicenotes.ui.Tab.LINKS)
             until("the insight") { has("links-list") && c.connections.shown().isNotEmpty() }
-            tag("links-list").performScrollToNode(hasTestTag("link-card"))
+            fun whole() = compose.onAllNodesWithTag("link-marked", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.let { it.boundsInRoot.height >= it.size.height - 1 } == true
+            for (i in 0 until 4) if (!whole()) scrollUp("links-list")
             until("the line") { has("link-marked") }
             assertEquals("only the side that's theirs", 1, compose.onAllNodesWithTag("link-marked", useUnmergedTree = true).fetchSemanticsNodes().size)
             shot("$name-insight")
