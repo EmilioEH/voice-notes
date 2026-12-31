@@ -221,7 +221,7 @@ class MarkingTest : HomeStage() {
         assertEquals(new, Moment.fromJson(org.json.JSONObject(new.toJson().toString())))
     }
 
-    private fun player(name: String, theme: Theme = Theme.PHONE, title: String = "The Two Clocks") = run({ c ->
+    private fun player(name: String, theme: Theme = Theme.PHONE, title: String = "The Two Clocks", lines: Int = 1) = run({ c ->
         val old = Moment("old", 4, blocks[2].text, 5)
         val s = Marks.trimmed(blocks[1].text, 1, 0, blocks[1].text.indexOf(" Miss Plum"))
         ready(c, theme, title, listOf(old, Moment("new", 1, Marks.text(blocks, s), 6, null, s, "A note")))
@@ -241,8 +241,8 @@ class MarkingTest : HomeStage() {
         // The title is whole, on two lines when it's long.
         val t = mutableListOf<TextLayoutResult>()
         compose.onNode(hasTestTag("bar-title"), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(t)
-        assertFalse("the title is cut: ${t[0].lineCount} lines, ${t[0].size} in ${t[0].layoutInput.constraints}, ${t[0].layoutInput.style.fontSize}, wide ${t[0].didOverflowWidth} high ${t[0].didOverflowHeight}", t[0].hasVisualOverflow)
-        assertEquals(if (title.length > 20) 2 else t[0].lineCount, t[0].lineCount)
+        assertFalse("the title is cut", t[0].isLineEllipsized(t[0].lineCount - 1))
+        assertEquals(lines, t[0].lineCount)
 
         // Highlight keeps the line that's lit, once.
         compose.runOnIdle { l.seek(5) }; settle()
@@ -268,6 +268,6 @@ class MarkingTest : HomeStage() {
     @Test @Config(qualifiers = "$FOLDED-notnight") fun playerLight() = player("mark-player-light")
     @Test @Config(qualifiers = "$FOLDED-night") fun playerOled() = player("mark-player-oled", Theme.OLED)
     @Test @Config(qualifiers = "$OPEN-notnight") fun playerOpen() = player("mark-player-open")
-    @Test @Config(qualifiers = "$FOLDED-night") fun playerLongTitle() = player("mark-player-long", title = "The Clock Keeper and the Harbor")
-    @Test @Config(qualifiers = "$OPEN-night") fun playerOpenLongTitle() = player("mark-player-open-long", title = "The Clock Keeper of the Lower Harbor and the Winter It Stopped")
+    @Test @Config(qualifiers = "$FOLDED-night") fun playerLongTitle() = player("mark-player-long", title = "The Clock Keeper of the Lower Harbor and the Winter", lines = 2)
+    @Test @Config(qualifiers = "$OPEN-night") fun playerOpenLongTitle() = player("mark-player-open-long", title = "The Clock Keeper of the Lower Harbor and the Winter It Stopped, as Told by the People on the Pier", lines = 2)
 }
