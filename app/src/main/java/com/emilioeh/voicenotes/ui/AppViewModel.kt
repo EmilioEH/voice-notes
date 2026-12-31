@@ -143,7 +143,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The answer to whether links and fact checks look into a long piece, from the question or its menu. */
     fun answerLinks(id: String, yes: Boolean) {
         viewModelScope.launch(Dispatchers.IO) { core.connections.answer(id, yes) }
-        message(if (yes) "It looks for insights and checks facts while your phone charges." else "No insights or fact checks for this one. Search still finds it.")
+        message(if (yes) "It looks for insights and checks facts while your phone charges." else "Only the lines you highlight go into insights. Search still finds all of it.")
     }
 
     // ---- folder suggestions ----
