@@ -1,0 +1,58 @@
+Recording(id=04da6616-d4ae-47fe-bc0f-b5f7f17d0a2d, title=Budget call: what's left?, createdAt=1798624560000, durationMs=20000, audioFileName=audio.wav, source=recorded, transcriptModel=null, language=null, folderId=db56c8ab-f2fa-436f-ac15-f837a5ed0f25, titleBy=user, bookmarks=[])
+  audio -173891625 transcript [Segment(startMs=0, endMs=4000, text=Okay, let's talk about the launch., speaker=0), Segment(startMs=4000, endMs=9000, text=I think we can ship the beta on Friday., speaker=1), Segment(startMs=9000, endMs=15000, text=Great. I'll send the beta build to the testers tomorrow., speaker=0), Segment(startMs=15000, endMs=22000, text=And I'll book the room for the launch party., speaker=1), Segment(startMs=22000, endMs=23000, text=Let's keep all the launch notes in one shared doc., speaker=0)]
+  names {0=Ana} ticks {send the beta build to the testers=1798718219266} days {}
+  SUMMARY ## Overview
+Ana and the team planned the launch. The beta ships on Friday, and the launch notes live in one shared doc.
+
+## Key points
+- The beta ships on Friday
+  > 0:00 Ana: Okay, let's talk about the launch.
+  > 0:04 Speaker 2: I think we can ship the beta on Friday.
+- Launch notes go in one shared doc
+  TODOS - [ ] Send the beta build to the testers (who: Ana; by: tomorrow)
+  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.
+- [ ] Book the room for the launch party (who: Speaker 2)
+  > 0:15 Speaker 2: And I'll book the room for the launch party.
+  AGREEMENTS null
+  DECISIONS - Speaker 2: Ship the beta on Friday
+- Everyone: Keep the launch notes in one shared doc
+  > 0:22 Ana: Let's keep all the launch notes in one shared doc.
+  CLEAN null
+  ASK null
+Recording(id=0a60c49c-3a92-4452-9a69-acb4151ce96d, title=Bare, createdAt=1798538160000, durationMs=5000, audioFileName=audio.wav, source=recorded, transcriptModel=null, language=null, folderId=077cfca2-920b-4b91-8044-4cbc58f5b46d, titleBy=user, bookmarks=[])
+  audio -70809 transcript null
+  names {} ticks {} days {}
+  SUMMARY null
+  TODOS null
+  AGREEMENTS null
+  DECISIONS null
+  CLEAN null
+  ASK null
+Recording(id=6c3c217f-5f70-4926-8256-61c0a8196b01, title=Launch sync with Ana, createdAt=1798707360000, durationMs=30000, audioFileName=audio.wav, source=recorded, transcriptModel=null, language=null, folderId=null, titleBy=user, bookmarks=[])
+  audio 2135630433 transcript [Segment(startMs=0, endMs=4000, text=Okay, let's talk about the launch., speaker=0), Segment(startMs=4000, endMs=9000, text=I think we can ship the beta on Friday., speaker=1), Segment(startMs=9000, endMs=15000, text=Great. I'll send the beta build to the testers tomorrow., speaker=0), Segment(startMs=15000, endMs=22000, text=And I'll book the room for the launch party., speaker=1), Segment(startMs=22000, endMs=30000, text=Let's keep all the launch notes in one shared doc., speaker=0)]
+  names {0=Ana} ticks {} days {book the room for the launch party=20500}
+  SUMMARY ## Overview
+Ana and the team planned the launch. The beta ships on Friday, and the launch notes live in one shared doc.
+
+## Key points
+- The beta ships on Friday
+  > 0:00 Ana: Okay, let's talk about the launch.
+  > 0:04 Speaker 2: I think we can ship the beta on Friday.
+- Launch notes go in one shared doc
+  TODOS - [ ] Send the beta build to the testers (who: Ana; by: tomorrow)
+  > 0:09 Ana: Great. I'll send the beta build to the testers tomorrow.
+- [ ] Book the room for the launch party (who: Speaker 2)
+  > 0:15 Speaker 2: And I'll book the room for the launch party.
+  AGREEMENTS null
+  DECISIONS - Speaker 2: Ship the beta on Friday
+- Everyone: Keep the launch notes in one shared doc
+  > 0:22 Ana: Let's keep all the launch notes in one shared doc.
+  CLEAN null
+  ASK null
+Folder(id=077cfca2-920b-4b91-8044-4cbc58f5b46d, name=Work, createdAt=1798718213429, parentId=null)
+Folder(id=6c4aef53-1447-41a0-87ad-d6bf300a0457, name=Inside, createdAt=1798718219308, parentId=db56c8ab-f2fa-436f-ac15-f837a5ed0f25)
+Folder(id=db56c8ab-f2fa-436f-ac15-f837a5ed0f25, name=Clients- north-south, createdAt=1798718213151, parentId=null)
+Read(id=rbeside, url=https://example.com/compost, title=A short history of compost, site=example.com, createdAt=1760000000000, blocks=[Block(text=Layer 0 of the pile was thin., heading=false, page=0), Block(text=Layer 1 of the pile was thin., heading=false, page=0), Block(text=Layer 2 of the pile was thin., heading=false, page=0), Block(text=Layer 3 of the pile was thin., heading=false, page=0), Block(text=Layer 4 of the pile was thin., heading=false, page=0), Block(text=Layer 5 of the pile was thin., heading=false, page=0), Block(text=Layer 6 of the pile was thin., heading=false, page=0), Block(text=Layer 7 of the pile was thin., heading=false, page=0), Block(text=Layer 8 of the pile was thin., heading=false, page=0), Block(text=Layer 9 of the pile was thin., heading=false, page=0), Block(text=Layer 10 of the pile was thin., heading=false, page=0), Block(text=Layer 11 of the pile was thin., heading=false, page=0)], position=4, sentences=12, moments=[], folderId=db56c8ab-f2fa-436f-ac15-f837a5ed0f25, heardDays=[20400], links=null, said={}, saidAt={}, contents=null, view=null, openedAt=0)
+Shown(link=Link(a=Point(source=rec:6c3c217f-5f70-4926-8256-61c0a8196b01, text=Ship a small beta first., quote=Ship a small beta first., atMs=-1, block=0, mine=false), b=Point(source=read:rbeside, text=Thin layers add up., quote=Thin layers add up., atMs=-1, block=0, mine=false), shared=small steps add up, sharedB=a little at a time, score=0.7, why=Both grow a little at a time.), titleA=Launch sync with Ana, folderA=null, titleB=A short history of compost, folderB=Clients- north-south, kept=true, markedA=false, markedB=false)
+Ana [0.6, 0.8] 1
+threads 3 speakers 2
