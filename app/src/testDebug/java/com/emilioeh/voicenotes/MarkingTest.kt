@@ -283,5 +283,5 @@ class MarkingTest : HomeStage() {
     @Test @Config(qualifiers = "$FOLDED-night") fun playerOled() = player("mark-player-oled", Theme.OLED)
     @Test @Config(qualifiers = "$OPEN-notnight") fun playerOpen() = player("mark-player-open")
     @Test @Config(qualifiers = "$FOLDED-night") fun playerLongTitle() = player("mark-player-long", title = "The Clock Keeper of the Lower Harbor and the Winter", lines = 2)
-    @Test @Config(qualifiers = "$OPEN-night") fun playerOpenLongTitle() = player("mark-player-open-long", title = "The Clock Keeper of the Lower Harbor and the Winter It Stopped, as Told by the People on the Pier", lines = 2)
+    @Test @Config(qualifiers = "$OPEN-night") fun playerOpenLongTitle() = player("mark-player-open-long", title = "The Clock Keeper of the Lower Harbor and the Winter It Stopped, as Told by the People Who Waited on the Pier Until the Last Lamp Was Lit", lines = 2)
 }
