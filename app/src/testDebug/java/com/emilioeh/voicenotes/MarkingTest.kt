@@ -88,7 +88,7 @@ class MarkingTest : HomeStage() {
         compose.onRoot().performTouchInput { down(from); for (k in 1..12) moveTo(from + (to - from) * (k / 12f)); up() }
         settle()
     }
-    private fun openText() { vm.openRead("book"); until("the text") { has("reading") && has("reading-left") }; settle() }
+    private fun openText() { compose.runOnIdle { vm.openRead("book") }; until("the text") { has("reading") && has("reading-left") }; settle() }
 
     private fun marking(name: String, theme: Theme = Theme.PHONE, text: Float = 1f) {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)

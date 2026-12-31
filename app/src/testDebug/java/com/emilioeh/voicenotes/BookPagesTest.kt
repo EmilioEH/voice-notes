@@ -61,7 +61,7 @@ class BookPagesTest : HomeStage() {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)
         run({ ready(it, theme) }) {
             val l = vm.core.listener
-            vm.openRead("book")
+            compose.runOnIdle { vm.openRead("book") }
             until("the text") { has("reading") && has("sentence-here") }
             assertEquals("it stays where it was left", 3, place())
             assertFalse(l.state.value.playing)
@@ -125,7 +125,7 @@ class BookPagesTest : HomeStage() {
 
     /** A sentence picked by hand: lit, and Listen starts from it. */
     @Test @Config(qualifiers = "$FOLDED-notnight") fun pickedSentence() = run({ ready(it, Theme.PHONE) }) {
-        vm.openRead("book")
+        compose.runOnIdle { vm.openRead("book") }
         until("the text") { has("reading") && has("sentence-here") }
         compose.mainClock.advanceTimeBy(4_000)
         compose.onRoot().performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.4f, height * 0.6f)); up() }

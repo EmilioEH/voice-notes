@@ -96,7 +96,7 @@ class ReadingComfortsTest : HomeStage() {
     private fun read(name: String, theme: Theme = Theme.PHONE, text: Float = 1f) {
         if (text != 1f) RuntimeEnvironment.setFontScale(text)
         run({ ready(it, theme) }) {
-            vm.openRead("book")
+            compose.runOnIdle { vm.openRead("book") }
             until("the text") { has("reading") && has("reading-left") }
             swipe()
             val here = place()
@@ -137,7 +137,7 @@ class ReadingComfortsTest : HomeStage() {
 
     /** A picked sentence halfway down keeps its line too, and the last lines of the book don't lose the place. */
     @Test @Config(qualifiers = "$FOLDED-notnight") fun pickedAndLast() = run({ ready(it, Theme.PHONE) }) {
-        vm.openRead("book")
+        compose.runOnIdle { vm.openRead("book") }
         until("the text") { has("reading") && has("reading-left") }
         swipe(); swipe()
         // Wherever a line is, not in the room between two paragraphs.
@@ -168,7 +168,7 @@ class ReadingComfortsTest : HomeStage() {
 
     /** Tapping the title goes from the chapter's time to the book's, to none, and round again. */
     @Test @Config(qualifiers = "$FOLDED-notnight") fun timeLeft() = run({ ready(it, Theme.PHONE) }) {
-        vm.openRead("book")
+        compose.runOnIdle { vm.openRead("book") }
         until("the text") { has("reading") && has("reading-left") }
         assertTrue("${left()}", left()!!.endsWith("min left in chapter"))
         tag("reading-title").performClick(); settle(300)
@@ -190,7 +190,7 @@ class ReadingComfortsTest : HomeStage() {
     }
 
     private fun jumps(name: String, theme: Theme = Theme.PHONE) = run({ ready(it, theme) }) {
-        vm.openRead("book")
+        compose.runOnIdle { vm.openRead("book") }
         until("the text") { has("reading") && has("reading-left") }
         swipe()
         val here = place()
@@ -349,7 +349,7 @@ class ReadingComfortsTest : HomeStage() {
         AWAKE_MS = 20_000L
         fun on(): Boolean { var r = false; screen.onActivity { r = staysOn(it.window.decorView) }; return r }
         assertFalse("home", on())
-        vm.openRead("book")
+        compose.runOnIdle { vm.openRead("book") }
         until("the text") { has("reading") && has("reading-left") }
         assertTrue("reading", on())
         settle(21_000)
