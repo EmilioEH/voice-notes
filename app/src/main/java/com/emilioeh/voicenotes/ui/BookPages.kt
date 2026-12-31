@@ -93,6 +93,8 @@ import com.emilioeh.voicenotes.listen.Paging
 import com.emilioeh.voicenotes.listen.Read
 import com.emilioeh.voicenotes.listen.Span
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -172,11 +174,20 @@ private class Book(
         laid[i]?.let { return it }
         return one.withLock {
             laid[i] ?: withContext(Dispatchers.Default) {
-                val m = measurer()
-                Part(Paging.cut(parts[i].filter { read.blocks[it].text.isNotBlank() }.map { b ->
-                    val l = measure(m, b)
-                    Paging.Para(b, FloatArray(l.lineCount + 1) { k -> if (k < l.lineCount) l.getLineTop(k) else l.getLineBottom(k - 1) }, if (isTitle(b)) titleGap else 0f, gap, isTitle(b))
-                }, high, if (i == 0) above.coerceAtMost(high) else 0f))
+                val t0 = System.currentTimeMillis()
+                val all = parts[i].filter { read.blocks[it].text.isNotBlank() }
+                // A few at once: a chapter of a hundred paragraphs is laid out before its first page can be shown.
+                val paras = all.chunked(maxOf(8, (all.size + 3) / 4)).map { some ->
+                    async {
+                        val m = measurer()
+                        some.map { b ->
+                            val l = measure(m, b)
+                            Paging.Para(b, FloatArray(l.lineCount + 1) { k -> if (k < l.lineCount) l.getLineTop(k) else l.getLineBottom(k - 1) }, if (isTitle(b)) titleGap else 0f, gap, isTitle(b))
+                        }
+                    }
+                }.awaitAll().flatten()
+                android.util.Log.i("VoiceNotesE2E", "pages: part $i, ${all.size} paragraphs in ${System.currentTimeMillis() - t0} ms")
+                Part(Paging.cut(paras, high, if (i == 0) above.coerceAtMost(high) else 0f))
             }.also { laid[i] = it }
         }
     }
@@ -454,7 +465,9 @@ internal fun BookPages(
                     if (mine == null) {
                         if (by == 0f) return@detectHorizontalDragGestures
                         val l = leaf
-                        if (l != null) { mine = l; free = cos(PI.toFloat() * turned.value) }
+                        // Pulled back, the page in the air is caught. Swiped on, it lies down at once and the next one lifts.
+                        val on = l != null && (if (by < 0) o.at == l.to else o.at == l.from) && o.book.beside(o.at, if (by < 0) 1 else -1) != null
+                        if (l != null && !on) { mine = l; free = cos(PI.toFloat() * turned.value) }
                         else {
                             val to = o.book.beside(o.at, if (by < 0) 1 else -1) ?: return@detectHorizontalDragGestures
                             mine = if (by < 0) Leaf(o.at, to) else Leaf(to, o.at)

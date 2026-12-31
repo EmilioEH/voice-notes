@@ -180,6 +180,15 @@ class TwoPagesTest : HomeStage() {
         tag("page-next").performClick(); settle()
         tag("page-before").performClick(); settle()
         assertEquals(next, shownWords())
+        // Two swipes, the second while the first page is still coming down: two pages. A pull back catches the one in the air.
+        tag("page-before").performClick(); settle()
+        fun flick(on: Boolean) = compose.onRoot().performTouchInput { down(Offset(width * 0.6f, height * 0.6f)); for (j in 1..5) { advanceEventTime(12); moveBy(Offset((if (on) -1 else 1) * width * 0.05f, 0f)) }; up() }
+        flick(true); compose.mainClock.advanceTimeBy(96); flick(true); settle()
+        assertTrue("two swipes turned one page", shownWords() != next && shownWords() != here)
+        flick(false); compose.mainClock.advanceTimeBy(96); flick(false); settle()
+        assertEquals("two swipes back", here, shownWords())
+        flick(true); compose.mainClock.advanceTimeBy(96); flick(false); settle()
+        assertEquals("a change of mind", here, shownWords())
     }
 
     @Test @Config(qualifiers = "$OPEN-notnight") fun dragLight() = dragging("pages-light")

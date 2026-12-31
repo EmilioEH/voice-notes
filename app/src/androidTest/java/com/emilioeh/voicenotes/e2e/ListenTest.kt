@@ -1071,6 +1071,7 @@ class ListenTest {
             val from = place()
             compose.onNodeWithTag("page-next").performClick()
             until("the next page") { place() > from }
+            live(1_500)
             // A real finger, slowly: the picture is taken while the page is in the air.
             val w = E2e.device.displayWidth
             val h = E2e.device.displayHeight
