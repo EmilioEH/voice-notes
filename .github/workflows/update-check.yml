@@ -40,6 +40,8 @@ jobs:
           cp -r app/libs /tmp/old/app/
           cd /tmp/old && [ -f .github/get-native.sh ] && .github/get-native.sh
           cp "$new"/app/src/androidTest/java/com/emilioeh/voicenotes/e2e/{BesideTest,FolderPicker}.kt app/src/androidTest/java/com/emilioeh/voicenotes/e2e/
+          # Its page for the folder had another name.
+          sed -i -e '/import .*SettingsPart$/d' -e 's/Screen.SettingsPage(SettingsPart.FOLDER)/Screen.Storage/' app/src/androidTest/java/com/emilioeh/voicenotes/e2e/BesideTest.kt
           build && keep "$new/apks/old"
           rm -rf /tmp/old "$new"/app/build "$new"/app/.cxx; ls -la "$new/apks"
       - name: Room and speed for the emulator
