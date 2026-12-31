@@ -4,7 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -165,6 +168,8 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
 
     // The sentence some words start in.
     val sentenceOf: (Span) -> Int = { span -> page?.let { Marks.sentenceOf(read.blocks, it.sentences, it.paragraphs, span) } ?: 0 }
+    var pulling by remember { mutableStateOf(false) }
+    val barShows by animateFloatAsState(if (pulling && pick != null) 0f else 1f, tween(140), label = "bar-shows")
     var noting by remember(id) { mutableStateOf<Pick?>(null) }
     val asked by vm.core.asker.state.collectAsStateWithLifecycle()
     AskHere(vm, id)
@@ -268,6 +273,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                         vm, read, p, type, jump, start = place, going = going, onGone = { going = null }, kept = kept, pick = pick,
                         side = readableSide(maxWidth, 20.dp), onPlace = { keep(it, tapped = false) }, onMove = { moving = true },
                         onPick = { picking = it; keep(sentenceOf(it.span), tapped = true) },
+                        onPull = { pulling = it },
                         onStretch = { span ->
                             if (pick?.markId == null) { picking = Pick(span); keep(sentenceOf(span), tapped = true) }
                             else vm.core.reads.mark(id, span, sentenceOf(span), id = pick.markId, sentenceOf = sentenceOf)?.let { picking = Pick(span, it.id); keep(it.sentence, tapped = true) }
@@ -283,7 +289,7 @@ fun ReadingScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit, ju
                     CameFromPill(onBack = { to?.let { keep(it, tapped = false); going = it }; vm.wayBack = null }, onStay = { vm.wayBack = null })
                 }
                 AnimatedContent(
-                    pick != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 12.dp, end = 12.dp),
+                    pick != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 12.dp, end = 12.dp).graphicsLayer { alpha = barShows },
                     transitionSpec = { (fadeIn(tween(160)) + scaleIn(tween(200), initialScale = 0.9f)) togetherWith fadeOut(tween(90)) using SizeTransform(clip = false) },
                     contentAlignment = Alignment.BottomCenter, label = "bar",
                 ) { any ->
@@ -382,6 +388,8 @@ private fun BookText(
     onPlace: (Int) -> Unit, onMove: () -> Unit, onPick: (Pick) -> Unit,
     /** One end of the picked words was dragged. */
     onStretch: (Span) -> Unit,
+    /** An end is being dragged, or was let go. */
+    onPull: (Boolean) -> Unit,
 ) {
     // Which sentences each paragraph holds. One that says nothing (only a sign) holds none.
     val firsts = remember(p) {
@@ -560,6 +568,16 @@ private fun BookText(
             list.scrollBy(by)
             letterAt(h.at)?.let { (b, c) -> stretched = Marks.drag(read.blocks, stretched ?: break, h.first, b, if (h.first) c else c - 1) }
         }
+    }
+    LaunchedEffect(pull != null) { onPull(pull != null) }
+    // Words picked low on the screen come up from under the bar, as far as their start stays in view.
+    val bar = with(density) { 116.dp.toPx() }
+    LaunchedEffect(pick?.span) {
+        withFrameNanos { }
+        val s = pick?.span?.takeIf { pull == null } ?: return@LaunchedEffect
+        val over = (edge(s, false) ?: return@LaunchedEffect).bottom - (list.layoutInfo.viewportEndOffset - bar)
+        val room = (edge(s, true)?.top ?: 0f) - headPad * 2
+        if (minOf(over, room) > 1f) list.animateScrollBy(minOf(over, room))
     }
     val haptic = LocalHapticFeedback.current
     // The newest one: a tap is judged by what's highlighted and picked now.

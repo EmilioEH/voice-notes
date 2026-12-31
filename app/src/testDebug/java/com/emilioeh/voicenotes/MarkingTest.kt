@@ -194,6 +194,20 @@ class MarkingTest : HomeStage() {
         }
     }
 
+    /** A line low on the screen comes up from under the bar that its tap brings. */
+    @Test @Config(qualifiers = "$FOLDED-notnight") fun aLowLineStaysInView() = run({ ready(it) }) {
+        openText()
+        tapWord(6, "good reason")
+        val end = compose.onNode(hasTestTag("pick-end"), useUnmergedTree = true).fetchSemanticsNode()
+        val bar = tag("pick-bar").fetchSemanticsNode().boundsInRoot
+        shot("mark-low")
+        assertTrue("the line ends at ${end.positionInRoot.y + end.size.height}, the bar starts at ${bar.top}", end.positionInRoot.y + end.size.height <= bar.top + 2)
+        // Nothing lost of a line that's in view already.
+        tapWord(4, "You can hear")
+        val y = spot(4, "You can hear").y
+        settle(); assertEquals(y, spot(4, "You can hear").y, 0.5f)
+    }
+
     /** Held at the bottom, the end of the picked words takes the text along with it. */
     @Test @Config(qualifiers = "$FOLDED-notnight") fun longerThanTheScreen() = run({ ready(it) }) {
         openText()

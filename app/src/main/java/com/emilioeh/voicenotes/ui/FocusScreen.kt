@@ -389,8 +389,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         when {
                             // With big text the question is tall: the word stays, the text waits for the answer.
                             asking -> if (LocalDensity.current.fontScale > 1.2f) 0.dp else maxHeight * 0.17f
+                            pausedNav -> maxHeight * 0.50f
                             // The Read button has its own row above the text.
-                            pausedNav -> maxHeight * 0.50f + READ_ROW / 2
                             else -> maxHeight * 0.34f + READ_ROW * 0.75f
                         },
                         spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "textHeight",
