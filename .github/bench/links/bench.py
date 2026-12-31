@@ -315,9 +315,9 @@ def mark_prompt(lines):
             s += f"   The reader's own note: \"{l['note']}\"\n"
     return s + ("\nFor each, write the idea in the highlighted words as one plain sentence of 25 words or fewer that makes sense on its own: "
                 "say who or what is meant instead of \"he\", \"she\", \"it\" or \"this\". If there is a note, let it guide which idea you write. "
-                "If the highlighted words hold no idea at all (only a name, a date, a description of a scene, or something that happens in a story), write NONE.\n\n"
+                "If the words tell of something that happened, write the lesson they show when there is a clear one, and otherwise just what they say.\n\n"
                 "Answer with one line per number, in order, in this exact form:\n"
-                "1 | the idea\n2 | NONE\n")
+                "1 | the idea\n2 | the idea\n")
 
 
 def parse_marks(reply, lines):
@@ -327,9 +327,7 @@ def parse_marks(reply, lines):
         if not m or not 1 <= int(m.group(1)) <= len(lines) or int(m.group(1)) - 1 in out:
             continue
         idea = m.group(2).strip().strip('"*|\u201c\u201d').strip()
-        if re.match(r"(?i)none\b", idea):
-            out[int(m.group(1)) - 1] = None
-        elif len(idea) >= 12:
+        if len(idea) >= 12 and not re.match(r"(?i)none\b", idea):
             out[int(m.group(1)) - 1] = idea.rstrip(".") + "."
     return [out[i] if i in out else l["text"][:200] for i, l in enumerate(lines)]
 
@@ -406,9 +404,8 @@ def main():
         for k in range(0, len(lines), 6):
             batch = lines[k:k + 6]
             for l, idea in zip(batch, parse_marks(ask(MARK_SYSTEM, mark_prompt(batch), 60 * len(batch) + 8, 0.2), batch)):
-                md.append(f"- {'✅' if (idea is None) == bool(l.get('noise')) else '❌'} {idea or 'NONE'}  \n  _{l['text']}_")
-                if idea:
-                    pts.append(dict(item=it["id"], folder=it["folder"], text=idea, quote=l["text"], noise=bool(l.get("noise")), mine=True))
+                md.append(f"- {'(no idea in it) ' if l.get('noise') else ''}{idea}  \n  _{l['text']}_")
+                pts.append(dict(item=it["id"], folder=it["folder"], text=idea, quote=l["text"], noise=bool(l.get("noise")), mine=True))
     md.append("")
 
     md.append("## Key points from readings\n")

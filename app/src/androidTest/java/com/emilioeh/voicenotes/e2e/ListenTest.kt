@@ -1021,7 +1021,7 @@ class ListenTest {
             scenario = ActivityScenario.launch(E2e.openIntent(null))
             waitTag("tab-library")
             scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
-            waitTag("read-text")
+            waitTag("reading-left")
             compose.onNodeWithText(stone).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
             waitTag("pick-highlight")
             compose.onNodeWithTag("pick-highlight").performClick()
@@ -1036,7 +1036,7 @@ class ListenTest {
             Thread.sleep(800)
             snap("36-b-insight")
             compose.onAllNodesWithTag("link-marked", useUnmergedTree = true)[0].performTouchInput { down(center); up() }
-            waitTag("read-text")
+            waitTag("reading-left")
             Thread.sleep(1_200)
             snap("36-c-the-line")
         } finally { file.delete(); app.connections.reload() }

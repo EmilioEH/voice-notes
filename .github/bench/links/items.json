@@ -1,5 +1,5 @@
 {
- "_note": "Made-up items for the connections bench. No real recordings, names or family details. Points marked noise (scene descriptions, small talk, trivia, a question as the only backing, a story's events) and items marked noise or casual should never appear in a shown link. Highlights are lines a reader marked in a reading, with the text around them; one marked noise holds no idea, so the model should answer NONE.",
+ "_note": "Made-up items for the connections bench. No real recordings, names or family details. Points marked noise (scene descriptions, small talk, trivia, a question as the only backing, a story's events) and items marked noise or casual should never appear in a shown link. Highlights are lines a reader marked in a reading, with the text around them; one marked noise holds no idea, so the checker should turn it away.",
  "items": [
   {
    "id": "rec:launch",

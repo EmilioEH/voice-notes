@@ -146,7 +146,7 @@ class HighlightInsightsTest : HomeStage() {
             shot("$name-insight")
             // A tap goes to the line in the book.
             compose.onAllNodesWithTag("link-marked", useUnmergedTree = true).onFirst().performClick()
-            until("the text") { (vm.stack.value.last() as? Screen.Reading)?.jump?.block == 60 && has("read-text") }
+            until("the text") { (vm.stack.value.last() as? Screen.Reading)?.jump?.block == 60 && has("reading-left") }
             compose.mainClock.advanceTimeBy(2_000)
             shot("$name-line")
             vm.back()

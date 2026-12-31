@@ -180,13 +180,13 @@ class Connections(private val app: VoiceNotesApp) {
         var mine = 0
         for (m in marked) {
             val saved = readMarks(m.key)
-            if (m.lines.all { l -> saved.containsKey(l.id) && saved[l.id]?.tagged != false }) mine += m.lines.count { saved[it.id] != null }
+            if (m.lines.all { l -> saved[l.id]?.tagged == true }) mine += m.lines.size
             else waiting += m.key
         }
         for (s in sources) {
             val saved = readItem(s.key)
             if (saved != null && saved.stamp == s.stamp && saved.whole && saved.points.all { it.tagged } && !facts.needsClaims(s.key, s.stamp)) {
-                points += unmarked(saved.points, marked.firstOrNull { it.key == s.key }).size
+                points += unmarked(s.key, marked).size
             } else waiting += s.key
         }
         val all = (sources.map { it.key } + marked.map { it.key }).toSet()
@@ -331,9 +331,15 @@ class Connections(private val app: VoiceNotesApp) {
         if (lines.isEmpty()) null else MarkedRead("read:${r.id}", lines, r.moments.flatMap { it.recordings }.map { "rec:$it" })
     }
 
-    /** What the model found by itself, without what the person highlighted too. */
-    private fun unmarked(points: List<Saved>, m: MarkedRead?): List<Saved> =
-        if (m == null) points else points.filterNot { Highlighted.holds(m.lines.map { l -> l.text }, it.point) }
+    /** What's saved for the highlights there are now, in their order. */
+    private fun marks(m: MarkedRead): List<Saved> = readMarks(m.key).let { saved -> m.lines.mapNotNull { saved[it.id] } }
+
+    /** What the model found by itself in [key], without what a highlight in [marked] says already. */
+    private fun unmarked(key: String, marked: List<MarkedRead>): List<Saved> {
+        val points = readItem(key)?.points.orEmpty()
+        val mine = marked.firstOrNull { it.key == key }?.let { marks(it) }.orEmpty().map { it.point.quote }
+        return if (mine.isEmpty()) points else points.filterNot { Highlighted.holds(mine, it.point) }
+    }
 
     private fun sources(): List<Source> {
         val out = ArrayList<Source>()
@@ -429,17 +435,15 @@ class Connections(private val app: VoiceNotesApp) {
             itemsDir.listFiles().orEmpty().forEach { f -> keyOfFile(f).let { if (it !in there && it !in marksThere) f.delete() } }
 
             // 0. The lines the person highlighted, first: a charge that's cut short still gets to them.
-            val toSay = marked.flatMap { m -> val saved = readMarks(m.key); m.lines.filter { !saved.containsKey(it.id) }.chunked(Highlighted.BATCH).map { m to it } }
+            val toSay = marked.flatMap { m -> val saved = readMarks(m.key); m.lines.filter { it.id !in saved }.chunked(Highlighted.BATCH).map { m to it } }
             toSay.forEachIndexed { i, (m, lines) ->
                 if (shouldStop()) throw Stopped()
                 step("Reading your highlights", i, toSay.size)
                 val reply = ask.ask(Highlighted.SYSTEM, Highlighted.prompt(lines), 60 * lines.size + 8, 0.2f) ?: throw Stopped()
-                val said = lines.zip(Highlighted.parse(reply, lines)).associate { (l, idea) -> l.id to idea?.let { Saved(Highlighted.point(m.key, l, it), null) } }
+                val said = lines.zip(Highlighted.parse(reply, lines)).associate { (l, idea) -> l.id to Saved(Highlighted.point(m.key, l, idea), null) }
                 val now = m.lines.map { it.id }.toSet()
                 writeMarks(m.key, readMarks(m.key).filterKeys { it in now } + said)
             }
-            /** What's saved for the highlights there are now, in their order. */
-            fun marks(m: MarkedRead): List<Saved> = readMarks(m.key).let { saved -> m.lines.mapNotNull { saved[it.id] } }
 
             // 1. Key points: recordings from their notes, keeping only real ideas that what was said backs up;
             //    readings from the language model.
@@ -514,7 +518,7 @@ class Connections(private val app: VoiceNotesApp) {
                     val byText = got.associate { it.first.text to it.second }
                     if (key.startsWith(MARKS)) {
                         val read = "read:" + key.removePrefix(MARKS)
-                        writeMarks(read, readMarks(read).mapValues { (_, sp) -> sp?.let { s -> byText[s.point.text]?.let { s.copy(tags = it) } ?: s } })
+                        writeMarks(read, readMarks(read).mapValues { (_, sp) -> byText[sp.point.text]?.let { sp.copy(tags = it) } ?: sp })
                         return@forEach
                     }
                     val item = readItem(key) ?: return@forEach
@@ -524,7 +528,7 @@ class Connections(private val app: VoiceNotesApp) {
             releaseLanguageModel()
 
             // 3. A meaning vector for every tag, then matching.
-            val tagged = (marked.flatMap { marks(it) } + sources.flatMap { s -> unmarked(readItem(s.key)?.points.orEmpty(), marked.firstOrNull { it.key == s.key }) })
+            val tagged = (marked.flatMap { marks(it) } + sources.flatMap { s -> unmarked(s.key, marked) })
                 .mapNotNull { sp -> sp.tags?.let { Links.Tagged(sp.point, it) } }
             val vectors = readVectors()
             val missing = tagged.flatMap { it.tags.all }.distinct().filter { it !in vectors }
@@ -696,24 +700,23 @@ class Connections(private val app: VoiceNotesApp) {
     private fun marksKey(key: String) = MARKS + key.substringAfter(':')
     private fun marksFile(key: String) = fileOf(marksKey(key))
 
-    /** The points made from a piece's highlights, by the highlight's id; null for one with no idea in it. */
-    private fun readMarks(key: String): Map<String, Saved?> = runCatching {
+    /** The points made from a piece's highlights, by the highlight's id. */
+    private fun readMarks(key: String): Map<String, Saved> = runCatching {
         val f = marksFile(key)
         if (!f.exists()) return emptyMap()
         val arr = JSONObject(f.readText()).getJSONArray("marks")
         (0 until arr.length()).map { arr.getJSONObject(it) }.associate { p ->
-            p.getString("id") to if (!p.has("t")) null else Saved(
+            p.getString("id") to Saved(
                 Links.Point(key, p.getString("t"), p.optString("q"), block = p.optInt("b", -1), mine = true),
                 if (p.has("a")) Links.Tags(strings(p.optJSONArray("c")), strings(p.optJSONArray("a"))) else null,
             )
         }
     }.getOrDefault(emptyMap())
 
-    private fun writeMarks(key: String, marks: Map<String, Saved?>) {
+    private fun writeMarks(key: String, marks: Map<String, Saved>) {
         val arr = JSONArray()
-        for ((id, sp) in marks) arr.put(JSONObject().put("id", id).apply {
-            if (sp != null) put("t", sp.point.text).put("q", sp.point.quote).put("b", sp.point.block)
-            sp?.tags?.let { put("c", JSONArray(it.concrete)); put("a", JSONArray(it.abstract)) }
+        for ((id, sp) in marks) arr.put(JSONObject().put("id", id).put("t", sp.point.text).put("q", sp.point.quote).put("b", sp.point.block).apply {
+            sp.tags?.let { put("c", JSONArray(it.concrete)); put("a", JSONArray(it.abstract)) }
         })
         atomicWrite(marksFile(key), JSONObject().put("marks", arr).toString())
     }

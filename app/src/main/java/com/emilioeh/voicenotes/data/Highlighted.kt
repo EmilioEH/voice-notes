@@ -63,31 +63,28 @@ object Highlighted {
         }
         append("\nFor each, write the idea in the highlighted words as one plain sentence of 25 words or fewer that makes sense on its own: ")
         append("say who or what is meant instead of \"he\", \"she\", \"it\" or \"this\". If there is a note, let it guide which idea you write. ")
-        append("If the highlighted words hold no idea at all (only a name, a date, a description of a scene, or something that happens in a story), write NONE.\n\n")
+        append("If the words tell of something that happened, write the lesson they show when there is a clear one, and otherwise just what they say.\n\n")
         append("Answer with one line per number, in order, in this exact form:\n")
-        append("1 | the idea\n2 | NONE\n")
+        append("1 | the idea\n2 | the idea\n")
     }
 
     private val ANSWER = Regex("""^\s*\**\s*(\d+)\s*\**\s*[|.):-]+\s*(.*)$""")
 
     /**
-     * The idea in each of [lines], or null where there is none. One the model skipped keeps its own words, so
-     * it's neither lost nor asked about again every night.
+     * The idea in each of [lines]. One the model skipped, or found nothing in, keeps its own words: the person
+     * chose it, so it isn't lost, nor asked about again every night. The checker still turns away what makes no insight.
      */
-    fun parse(reply: String, lines: List<Line>): List<String?> {
+    fun parse(reply: String, lines: List<Line>): List<String> {
         val out = arrayOfNulls<String>(lines.size)
-        val told = HashSet<Int>()
         for (raw in reply.lines()) {
             val m = ANSWER.find(raw) ?: continue
             val n = (m.groupValues[1].toIntOrNull() ?: continue) - 1
-            if (n !in lines.indices || n in told) continue
+            if (n !in lines.indices || out[n] != null) continue
             val idea = m.groupValues[2].trim().trim('"', '*', '\u201c', '\u201d', '|').trim()
-            if (Regex("""^none\b""", RegexOption.IGNORE_CASE).containsMatchIn(idea)) { told += n; continue }
-            if (idea.length < 12) continue
-            told += n
+            if (idea.length < 12 || Regex("""^none\b""", RegexOption.IGNORE_CASE).containsMatchIn(idea)) continue
             out[n] = idea.trimEnd('.') + "."
         }
-        return lines.indices.map { i -> if (i in told) out[i] else head(flat(lines[i].text), 200) }
+        return lines.indices.map { i -> out[i] ?: head(flat(lines[i].text), 200) }
     }
 
     fun point(source: String, l: Line, idea: String) = Links.Point(source, idea, head(flat(l.text), QUOTE), block = l.block, mine = true)
@@ -97,7 +94,7 @@ object Highlighted {
         val q = Links.squash(p.quote.removeSuffix("\u2026"))
         if (q.isEmpty()) return false
         return highlights.any { h ->
-            val t = Links.squash(h)
+            val t = Links.squash(h.removeSuffix("\u2026"))
             t.contains(q) || p.mine && Links.wordCount(t) >= FEWEST_WORDS && q.contains(t)
         }
     }

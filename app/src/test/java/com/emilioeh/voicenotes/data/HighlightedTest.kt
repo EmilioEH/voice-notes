@@ -56,7 +56,7 @@ class HighlightedTest {
     @Test fun readsTheAnswer() {
         val lines = Highlighted.of(read(mark("a", 1, "Ines never hurried the dough."), mark("b", 1, rise), mark("c", 2, blocks[2].text))) { null }
         val got = Highlighted.parse("Here you go:\n**1** | NONE\n2. Dough that rises slowly keeps the flavor that heat takes away\n2 | A second answer that isn't used.", lines)
-        assertEquals(listOf(null, "Dough that rises slowly keeps the flavor that heat takes away.", blocks[2].text), got)
+        assertEquals(listOf(lines[0].text, "Dough that rises slowly keeps the flavor that heat takes away.", blocks[2].text), got)
         // Nothing that can be read: their own words stay, so nothing is lost and nothing is asked forever.
         assertEquals(lines.map { it.text }, Highlighted.parse("", lines))
     }
