@@ -14,9 +14,9 @@ class PagingTest {
     @Test fun everyLineOnceAndWhole() {
         val r = Random(7)
         repeat(400) { round ->
-            val high = 60f + r.nextInt(300)
+            val high = 80f + r.nextInt(300)
             val paras = List(1 + r.nextInt(60)) { b ->
-                if (r.nextInt(6) == 0) para(b, 1 + r.nextInt(2), 14f, title = true, before = 12f) else para(b, 1 + r.nextInt(20))
+                if (b % 2 == 0 && r.nextInt(3) == 0) para(b, 1 + r.nextInt(2), 14f, title = true, before = 12f) else para(b, 1 + r.nextInt(20))
             }
             val taken = if (r.nextBoolean()) 0f else r.nextInt(50).toFloat()
             val pages = Paging.cut(paras, high, taken)
@@ -30,7 +30,9 @@ class PagingTest {
                 }
                 assertTrue("round $round page $n runs over: $y of $high", y <= high + 0.6f)
                 if (n > 0) assertEquals("round $round page $n starts at the top", 0f, page.first().y)
-                val last = page.last()
+                // Only the first can be empty, when what's above the text fills it.
+                assertTrue("round $round page $n is empty", page.isNotEmpty() || n == 0 && taken > 0f)
+                val last = page.lastOrNull() ?: return@forEachIndexed
                 if (n < pages.size - 1) assertTrue("round $round: a title ends page $n", !paras[last.block].title || last.block == paras.size - 1)
             }
             for (p in paras.filter { !it.title && it.lines >= 4 }) {

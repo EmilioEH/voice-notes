@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -378,6 +379,12 @@ internal fun BookPages(
     var pulling by remember { mutableStateOf(false) }
     LaunchedEffect(pulling) { onPull(pulling) }
 
+    // Pages turned with words still picked kept the place where it was: once they're let go, it's here.
+    LaunchedEffect(pick == null) {
+        val o = open ?: return@LaunchedEffect
+        if (pick == null && going == null && spreadOf(o.book, placeNow) != o.at && open == o) onPlace(top(o))
+    }
+
     LaunchedEffect(going) {
         val g = going ?: return@LaunchedEffect
         val o = open ?: return@LaunchedEffect
@@ -505,7 +512,7 @@ internal fun BookPages(
         Spacer(
             Modifier.align(Alignment.TopCenter).width(SPINE).fillMaxHeight().drawBehind {
                 val dark = Color.Black.copy(alpha = if (look.dark) 0.22f else 0.05f)
-                drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.5f to dark, 1f to Color.Transparent))
+                softTop(0f, size.width) { a -> Brush.horizontalGradient(0f to Color.Transparent, 0.5f to dark.copy(alpha = dark.alpha * a), 1f to Color.Transparent) }
             },
         )
         for (by in listOf(-1, 1)) if (!shown.book.ends(shown.at, by)) TurnEdge(by) { turnNow(by) }
@@ -578,7 +585,7 @@ private fun BoxScope.TurnEdge(by: Int, onTurn: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
         Modifier.align(if (by > 0) Alignment.CenterEnd else Alignment.CenterStart).width(EDGE - 6.dp).fillMaxHeight().padding(vertical = 8.dp)
-            .clip(RoundedCornerShape(16.dp)).clickable(source, androidx.compose.material3.ripple(), role = Role.Button, onClick = onTurn)
+            .clip(RoundedCornerShape(16.dp)).clickable(source, null, role = Role.Button, onClick = onTurn)
             .semantics { contentDescription = if (by > 0) "Next page" else "Page before" }.testTag(if (by > 0) "page-next" else "page-before"),
         contentAlignment = Alignment.Center,
     ) {
@@ -595,12 +602,21 @@ private fun BoxScope.TurnEdge(by: Int, onTurn: () -> Unit) {
 private enum class Face { LIES, LEFT_UNDER, RIGHT_UNDER, FRONT, BACK }
 
 /** How far the eye is from the paper, in page widths. */
-private const val EYE = 5f
+private const val EYE = 11f
 
 /** How wide a page looks when it's lifted by [angle], from the fold to its free edge, in page widths. */
 internal fun lifted(angle: Float): Float = cos(angle) / (1f - sin(angle) / EYE)
 
 /** Draws the page as it is with the turn at [t]. A page under the one in the air is only drawn where that isn't, so nothing has to hide it. */
+/** A shadow from top to bottom that comes in softly under the bar above, where there's no page to fall on. */
+private fun DrawScope.softTop(from: Float, to: Float, brush: (Float) -> Brush) {
+    if (to <= from) return
+    val steps = 14
+    val step = 2.5.dp.toPx()
+    for (k in 0 until steps) drawRect(brush((k + 0.5f) / steps), Offset(from, k * step), Size(to - from, step))
+    drawRect(brush(1f), Offset(from, steps * step), Size(to - from, (size.height - steps * step).coerceAtLeast(0f)))
+}
+
 private fun ContentDrawScope.turning(role: Face, t: Float, dark: Boolean) {
     val w = size.width
     val h = size.height
@@ -617,7 +633,7 @@ private fun ContentDrawScope.turning(role: Face, t: Float, dark: Boolean) {
             if (x < w) clipRect(x, 0f, w, h) {
                 this@turning.drawContent()
                 val far = x + w * 0.22f * (0.4f + up)
-                drawRect(Brush.horizontalGradient(listOf(shade, Color.Transparent), x, far), Offset(x, 0f), Size(minOf(far, w) - x, h))
+                softTop(x, minOf(far, w)) { a -> Brush.horizontalGradient(listOf(shade.copy(alpha = shade.alpha * a), Color.Transparent), x, far) }
             }
         }
         Face.LEFT_UNDER -> {
@@ -626,7 +642,7 @@ private fun ContentDrawScope.turning(role: Face, t: Float, dark: Boolean) {
                 this@turning.drawContent()
                 if (!first) {
                     val far = x - w * 0.22f * (0.4f + up)
-                    drawRect(Brush.horizontalGradient(listOf(Color.Transparent, shade), far, x), Offset(maxOf(0f, far), 0f), Size(x - maxOf(0f, far), h))
+                    softTop(maxOf(0f, far), x) { a -> Brush.horizontalGradient(listOf(Color.Transparent, shade.copy(alpha = shade.alpha * a)), far, x) }
                 }
             }
         }

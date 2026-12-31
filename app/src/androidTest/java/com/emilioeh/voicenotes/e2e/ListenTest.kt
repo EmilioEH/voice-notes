@@ -1042,6 +1042,72 @@ class ListenTest {
         } finally { file.delete(); app.connections.reload() }
     }
 
+    /** Two pages on an open phone, in a long book: how fast it opens and turns, and folding and unfolding halfway through. */
+    @Test fun t37_twoPages() {
+        clearReads()
+        app.settings.update { copy(readSize = com.emilioeh.voicenotes.data.Settings.READ_SIZE, readFont = com.emilioeh.voicenotes.data.ReadFont.USUAL, twoPages = true) }
+        val said = "The tide came in twice that day. Not today, said Miss Plum, and she wound the second clock. By evening the boats were level with the wall, and a gull walked the length of the rail."
+        fun chapter(n: Int) = listOf(Block("Chapter $n", heading = true)) + List(150) { Block("$said It was the ${it + 1}th line of the log for chapter $n. $said") }
+        val read = Read(
+            id = "rpages", url = "", title = "The Two Clocks", site = "Ann Made-up", createdAt = System.currentTimeMillis(), view = Read.TEXT,
+            blocks = (1..8).flatMap { chapter(it) }, contents = (0 until 8).map { com.emilioeh.voicenotes.listen.Chapter("Chapter ${it + 1}", it * 151) }, position = 3 * 151 * 6,
+        )
+        app.reads.save(read)
+        fun has(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        fun place() = app.reads.get(read.id)!!.position
+        try {
+            shell("wm size 2176x1812"); Thread.sleep(1_500)
+            scenario = ActivityScenario.launch(E2e.openIntent(null))
+            waitTag("tab-library")
+            var t = System.currentTimeMillis()
+            scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+            waitTag("page-left")
+            log("two pages: open after ${System.currentTimeMillis() - t} ms, in a book of ${read.blocks.sumOf { b -> b.text.split(' ').size }} words")
+            Thread.sleep(3_500)
+            snap("37-a-open")
+            val from = place()
+            compose.onNodeWithTag("page-next").performClick()
+            waitFor(5_000, "the next page") { place() > from }
+            // A real finger, slowly: the picture is taken while the page is in the air.
+            val w = E2e.device.displayWidth
+            val h = E2e.device.displayHeight
+            shell("dumpsys gfxinfo ${app.packageName} reset")
+            val here = place()
+            val drag = Thread { shell("input swipe ${w * 8 / 10} ${h / 2} ${w / 4} ${h / 2} 2500") }.also { it.start() }
+            Thread.sleep(1_900)
+            shot("37-b-turning")
+            drag.join()
+            waitFor(5_000, "the page after") { place() > here }
+            repeat(6) { shell("input swipe ${w * 7 / 10} ${h / 2} ${w * 4 / 10} ${h / 2} 120"); Thread.sleep(900) }
+            val moved = place()
+            assertTrue("six swipes turned it: $here to $moved", moved > here)
+            shell("dumpsys gfxinfo ${app.packageName}").lines().filter { "Janky" in it || "percentile" in it || "Total frames" in it }.take(8).forEach { log("turning: ${it.trim()}") }
+
+            // A line highlighted, then folded, and opened again.
+            val left = compose.onNodeWithTag("page-left").fetchSemanticsNode()
+            shell("input tap ${(left.positionInRoot.x + left.size.width / 2).toInt()} ${h / 2}")
+            waitTag("pick-highlight")
+            snap("37-c-picked")
+            compose.onNodeWithTag("pick-highlight").performClick()
+            waitFor(5_000, "the highlight") { app.reads.get(read.id)!!.moments.size == 1 }
+            Thread.sleep(500)
+            val at = place()
+            shell("wm size reset")
+            waitFor(20_000, "one page when it's folded") { has("reading") && !has("page-left") }
+            Thread.sleep(1_500)
+            snap("37-d-folded")
+            assertEquals("the place, folded", at, place())
+            shell("wm size 2176x1812")
+            waitTag("page-left")
+            Thread.sleep(1_500)
+            assertEquals("the place, open again", at, place())
+            snap("37-e-open-again")
+            t = System.currentTimeMillis()
+            compose.onNodeWithTag("type").performClick(); waitTag("type-two")
+            snap("37-f-choices")
+        } finally { shell("wm size reset"); app.settings.update { copy(twoPages = true) } }
+    }
+
     /** A phone call (made by .github/e2e/run.sh when it reads the line logged here) pauses reading, and it goes on after. */
     @Test fun t35_phoneCallAndWordMeaning() {
         clearReads()
