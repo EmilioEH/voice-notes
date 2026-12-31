@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.emilioeh.voicenotes.data.ReadFont
 import com.emilioeh.voicenotes.data.Settings
@@ -229,6 +230,19 @@ class TwoPagesTest : HomeStage() {
         assertFalse(has("pick-bar"))
         tag("page-before").performClick(); settle()
         assertEquals("no change to the highlight", listOf(m), moments())
+        // A note on the last line of the right page: its pencil stands in the text, and the buttons leave the line in sight.
+        tapOn(pieces("page-right").last(), 0.3f, 0.97f)
+        until("the buttons") { has("pick-note") }
+        val under = pieces("page-right").last().let { it.positionInRoot.y + it.size.height }
+        settle()
+        val buttons = tag("pick-bar").fetchSemanticsNode().boundsInRoot
+        assertTrue("the buttons $buttons cover the line at $under", buttons.bottom < under - 30 || buttons.top > under)
+        tag("pick-note").performClick(); until("the note") { has("note-text") }; settle()
+        whole("$name-noting")
+        tag("note-text").performTextInput("She sounds like my grandmother.")
+        tag("note-save").performClick(); settle(3_000)
+        assertEquals(2, moments().size)
+        shot("$name-note")
 
         // Words held in the four corners: the card is whole, and beside its word.
         val root = compose.onRoot().fetchSemanticsNode().size
