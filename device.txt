@@ -1,0 +1,3 @@
+Device: sdk_gphone64_x86_64, Android 14 (API 34), x86_64
+CPU flags: avx f16c sse4_2 
+Memory: MemTotal:        4016524 kB
