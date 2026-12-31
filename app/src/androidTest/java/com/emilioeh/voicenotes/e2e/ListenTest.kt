@@ -992,10 +992,13 @@ class ListenTest {
         Thread.sleep(1_200)
         snap("24-c-highlighted")
 
-        // In the player: keep the line being read.
+        // In the player: keep the line being read, which isn't that one.
+        compose.onNodeWithText(read.blocks[0].text).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
+        waitTag("pick-highlight")
+        Thread.sleep(500)
         compose.onNodeWithTag("listen").performClick()
         waitTag("mark")
-        waitHeardPast(0 to 1, 240_000, "the first words")
+        waitHeardPast(0 to 3, 240_000, "the first words")
         compose.onNodeWithTag("mark").performClick()
         waitFor(10_000, "the line to be highlighted") { moments().size == 2 }
         val m = moments().last()

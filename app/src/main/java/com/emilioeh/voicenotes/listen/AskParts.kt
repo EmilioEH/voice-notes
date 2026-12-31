@@ -217,7 +217,7 @@ data class AskPassage(
 enum class LineAsk(val label: String, val toModel: String) {
     EXPLAIN("Explain it simply", "Explain in simple, everyday words what the line they picked means."),
     AGAIN("Where does this come up again?", "Where else in this piece does the idea in the line they picked come up, and what is said about it there?"),
-    SAID("Have I said something like this?", "What did they say in their own recordings that is like the line they picked? Say what they said and how it's alike."),
+    SAID("Have I said something like this?", "What did they say in their own recordings that is like the line they picked? Talk to them: start with \"You said\", then how it's alike."),
 }
 
 /** One sentence of an answer, with the sources it came from (numbered from 1, as shown). */
