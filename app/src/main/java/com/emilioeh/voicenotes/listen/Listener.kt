@@ -671,25 +671,25 @@ class Listener(
     fun clearError() = _state.update { it.copy(error = null) }
 
     /**
-     * Saves the paragraph being read as a moment. Just after a sentence starts, the one before is
-     * what the listener reacted to, so that one counts.
+     * The sentence a tap on Highlight or Note is about. While the voice reads and has only just started one,
+     * the one before is what the listener reacted to; paused, it's the one that's lit.
      */
-    fun markMoment(reuse: Boolean = false): Moment? {
+    fun reactedTo(): Int? {
         val s = _state.value
-        val id = s.readId ?: return null
-        val r = reads.get(id) ?: return null
         if (pairs.isEmpty()) return null
-        val sentence = (if (s.word < 3 && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
-        // A note on a passage just marked goes with that moment, rather than making a second one.
-        if (reuse) r.moments.lastOrNull { it.sentence == sentence && it.noteId == null }?.let { return it }
-        val text = r.blocks.getOrNull(blockOf.getOrElse(sentence) { -1 })?.text ?: pairs[sentence].first
-        val m = Moment(
-            id = "m" + System.currentTimeMillis().toString(36), sentence = sentence,
-            text = text.take(1500), at = System.currentTimeMillis(),
-        )
-        reads.addMoment(id, m)
-        note("moment saved at sentence $sentence")
-        return m
+        return (if (s.playing && s.word < 3 && s.sentence > 0) s.sentence - 1 else s.sentence).coerceIn(0, pairs.size - 1)
+    }
+
+    /** Highlights the sentence being read. Returns its highlight, and whether that's new (it may have one already). */
+    fun markLine(): Pair<Moment, Boolean>? {
+        val id = _state.value.readId ?: return null
+        val r = reads.get(id) ?: return null
+        val i = reactedTo() ?: return null
+        val span = Marks.sentence(r.blocks, pairs.map { it.first }, blockOf.asList(), i) ?: return null
+        Marks.of(r.moments, r.blocks).firstOrNull { it.span.covers(span) }?.let { return it.moment to false }
+        val m = reads.mark(id, span, i) ?: return null
+        note("highlighted sentence $i")
+        return m to true
     }
 
     /** Stops listening and frees the models (the page stays saved). */

@@ -193,7 +193,7 @@ data class AskPassage(
     /** The few words shown for it as a source: the part the answer leaned on. */
     val snippet: String? = null,
 ) {
-    val fromThisPiece: Boolean get() = where == AskPrompt.THIS_PIECE || where == AskPrompt.JUST_HEARD
+    val fromThisPiece: Boolean get() = where == AskPrompt.THIS_PIECE || where == AskPrompt.JUST_HEARD || where == AskPrompt.THE_LINE
 
     /** Chapter and page, as far as they're known: "Chapter 3 · page 41", or "" when neither is. */
     val place: String get() = listOfNotNull(
@@ -207,9 +207,17 @@ data class AskPassage(
      */
     val label: String get() = when (where) {
         AskPrompt.JUST_HEARD -> "What you just heard"
+        AskPrompt.THE_LINE -> "Around your line"
         AskPrompt.THIS_PIECE -> place
         else -> "$title · ${place.ifEmpty { where }}"
     }
+}
+
+/** The questions offered for a line picked in the text, each with what the model is asked. */
+enum class LineAsk(val label: String, val toModel: String) {
+    EXPLAIN("Explain it simply", "Explain in simple, everyday words what the line they picked means."),
+    AGAIN("Where does this come up again?", "Where else in this piece does the idea in the line they picked come up, and what is said about it there?"),
+    SAID("Have I said something like this?", "What did they say in their own recordings that is like the line they picked? Say what they said and how it's alike."),
 }
 
 /** One sentence of an answer, with the sources it came from (numbered from 1, as shown). */
@@ -218,11 +226,13 @@ data class AnswerLine(val text: String, val sources: List<Int> = emptyList())
 object AskPrompt {
     const val THIS_PIECE = "This piece"
     const val JUST_HEARD = "Just heard"
+    /** The words around a line picked in the text. */
+    const val THE_LINE = "The line"
     const val ELSEWHERE = "Another folder"
 
     /** What the model is told. A spoken answer is short; a written one can be a little longer. */
-    fun system(spoken: Boolean): String =
-        "You answer questions for someone who is listening to something on their phone: " +
+    fun system(spoken: Boolean, reading: Boolean = false): String =
+        "You answer questions for someone who is ${if (reading) "reading" else "listening to"} something on their phone: " +
             "an article, a study, a book or a recording. Answer only from the numbered passages you are given. " +
             (if (spoken) "Your answer is read out loud, so reply in one to three short sentences of plain spoken English, the way a friend would say it, "
             else "Reply in two to four short sentences of plain English, ") +
@@ -251,6 +261,8 @@ object AskPrompt {
         budget: Int = 1500,
         recentAt: Int = -1,
         recentShare: Int = 3,
+        /** The line picked in the text that the question is about. [recent] is then what's written around it. */
+        line: String? = null,
     ): Pair<String, List<AskPassage>> {
         val sb = StringBuilder()
         val kept = ArrayList<AskPassage>()
@@ -260,10 +272,11 @@ object AskPrompt {
             val most = budget / recentShare.coerceAtLeast(1)
             while (r.size > 1 && count(r.joinToString(" ")) > most) r = r.drop(1)
             val text = trimToTokens(r.joinToString(" "), count, most)
-            sb.append("[1] What they just heard in \"").append(title).append("\":\n").append(text).append("\n\n")
+            sb.append(if (line != null) "[1] From \"" else "[1] What they just heard in \"").append(title)
+                .append(if (line != null) "\", around the line they picked:\n" else "\":\n").append(text).append("\n\n")
             used += count(text)
             kept += AskPassage(
-                text, title, JUST_HEARD,
+                text, title, if (line != null) THE_LINE else JUST_HEARD,
                 sentence = if (recentAt >= 0) recentAt + (recent.size - r.size) else -1,
             )
         }
@@ -277,9 +290,12 @@ object AskPrompt {
             used += t
             kept += p
         }
+        if (line != null) sb.append("The line they picked: \"").append(line.trim().take(LINE_CHARS)).append("\"\n")
         sb.append("Question: ").append(question.trim())
         return sb.toString() to kept
     }
+
+    private const val LINE_CHARS = 1_000
 
     /**
      * Whether the question is about what was just heard rather than the piece as a whole: it says so
@@ -380,13 +396,15 @@ object AskPrompt {
     }
 
     /** What goes to Gemini: the question and the passages, so it can answer with them in hand. */
-    fun forGemini(question: String, title: String, recent: String, passages: List<AskPassage>): String = buildString {
+    fun forGemini(question: String, title: String, recent: String, passages: List<AskPassage>, line: String? = null): String = buildString {
         append(question.trim()).append("\n\n")
-        append("I'm listening to \"").append(title).append("\" in my notes app. Here's what I just heard")
-        val more = passages.filter { it.where != JUST_HEARD }
+        if (line != null) append("It's about this line:\n").append(line.trim()).append("\n\n")
+        if (line != null) append("I'm reading \"").append(title).append("\" in my notes app. Here's what's around it")
+        else append("I'm listening to \"").append(title).append("\" in my notes app. Here's what I just heard")
+        val more = passages.filter { it.where != JUST_HEARD && it.where != THE_LINE }
         if (more.isNotEmpty()) append(" and the passages that seem related")
         append(". Please answer using these first, then what you know, and say which is which.\n\n")
-        if (recent.isNotBlank()) append("Just heard:\n").append(recent.trim()).append("\n\n")
+        if (recent.isNotBlank()) append(if (line != null) "Around the line:\n" else "Just heard:\n").append(recent.trim()).append("\n\n")
         more.forEachIndexed { i, p ->
             append("Passage ").append(i + 1).append(" (")
             append(if (p.fromThisPiece) "this piece" else "\"${p.title}\", ${p.where}")

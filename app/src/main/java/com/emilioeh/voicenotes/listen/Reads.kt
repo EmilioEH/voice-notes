@@ -14,24 +14,38 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** A passage marked while listening, maybe with a voice note recorded about it. */
+/** Words highlighted in a piece, maybe with a note: typed, said out loud, or both. */
 data class Moment(
     val id: String,
-    /** Sentence the listener was on. */
+    /** The sentence it starts in. */
     val sentence: Int,
-    /** The paragraph it belongs to, as read. */
+    /** Its words, as written. One marked before [span] was kept holds its whole paragraph. */
     val text: String,
     val at: Long,
-    /** The recording made about this passage, if any. */
+    /** The recording made about it, if any. */
     val noteId: String? = null,
+    /** The words it covers. */
+    val span: Span? = null,
+    /** What the person wrote about it. */
+    val note: String? = null,
+    /** Any more recordings made about it, after [noteId]. */
+    val moreNotes: List<String> = emptyList(),
 ) {
+    val recordings: List<String> get() = listOfNotNull(noteId) + moreNotes
+
+    fun withRecordings(ids: List<String>) = copy(noteId = ids.firstOrNull(), moreNotes = ids.drop(1))
+
     fun toJson(): JSONObject = JSONObject().put("id", id).put("s", sentence).put("t", text).put("at", at)
         .apply { if (noteId != null) put("note", noteId) }
+        .apply { if (moreNotes.isNotEmpty()) put("notes", JSONArray(moreNotes)) }
+        .apply { if (span != null) put("span", span.toJson()) }
+        .apply { if (note != null) put("wrote", note) }
 
     companion object {
         fun fromJson(o: JSONObject) = Moment(
             o.getString("id"), o.optInt("s"), o.optString("t"), o.optLong("at"),
-            o.optString("note").ifBlank { null },
+            o.optString("note").ifBlank { null }, Span.fromJson(o.optJSONArray("span")), o.optString("wrote").ifBlank { null },
+            o.optJSONArray("notes")?.let { n -> (0 until n.length()).map { n.getString(it) } }.orEmpty(),
         )
     }
 }
@@ -239,16 +253,47 @@ class ReadStore(context: Context) {
         save(r.copy(moments = r.moments + m))
     }
 
+    /**
+     * Highlights [span], which starts in [sentence]; highlights it runs into become one with it. With [id], that
+     * highlight is given the new [span] instead. [note] is what the person wrote about it. Returns the highlight.
+     */
+    @Synchronized
+    fun mark(readId: String, span: Span, sentence: Int, id: String? = null, note: String? = null, sentenceOf: (Span) -> Int = { sentence }): Moment? {
+        val r = get(readId) ?: return null
+        val old = r.moments.firstOrNull { it.id == id }
+        val now = System.currentTimeMillis()
+        val m = (old ?: Moment("m" + now.toString(36) + r.moments.size, sentence, "", now))
+            .copy(sentence = sentence, span = span, text = Marks.text(r.blocks, span)).let { if (note != null) it.copy(note = note) else it }
+        val (all, one) = Marks.put(r.moments, m, r.blocks, sentenceOf)
+        setPlace(r.copy(moments = all))
+        return one
+    }
+
+    /** What the person wrote about a highlight; null takes it away. */
+    @Synchronized
+    fun writeNote(readId: String, momentId: String, note: String?) {
+        val r = get(readId) ?: return
+        setPlace(r.copy(moments = r.moments.map { if (it.id == momentId) it.copy(note = note) else it }))
+    }
+
+    /** A recording made about a highlight. */
     @Synchronized
     fun setMomentNote(readId: String, momentId: String, noteId: String) {
         val r = get(readId) ?: return
-        save(r.copy(moments = r.moments.map { if (it.id == momentId) it.copy(noteId = noteId) else it }))
+        setPlace(r.copy(moments = r.moments.map { if (it.id == momentId) it.withRecordings((it.recordings + noteId).distinct()) else it }))
     }
 
     @Synchronized
     fun deleteMoment(readId: String, momentId: String) {
         val r = get(readId) ?: return
-        save(r.copy(moments = r.moments.filter { it.id != momentId }))
+        setPlace(r.copy(moments = r.moments.filter { it.id != momentId }))
+    }
+
+    /** Puts the highlights back as they were, for Undo. */
+    @Synchronized
+    fun setMoments(readId: String, moments: List<Moment>) {
+        val r = get(readId) ?: return
+        setPlace(r.copy(moments = moments))
     }
 
     /** Saves a PDF or EPUB file the user picked or shared. */

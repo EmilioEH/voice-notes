@@ -78,7 +78,7 @@ fun rememberItemMenus(vm: AppViewModel): ItemMenus {
             text = {
                 Text(
                     if (rec) "The audio, transcript and summaries will be removed. This can't be undone."
-                    else "It goes from your list, with its moments. The original page or file isn't touched. Voice notes you recorded stay.",
+                    else "It goes from your list, with its highlights and notes. The original page or file isn't touched. Voice notes you recorded stay.",
                 )
             },
             confirmButton = { TextButton(onClick = { m.deleting = null; if (rec) vm.deleteRecording(id) else vm.deleteRead(id) }) { Text("Delete") } },

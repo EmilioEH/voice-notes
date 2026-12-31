@@ -102,6 +102,8 @@ class Asker(private val app: VoiceNotesApp) {
         val canHear: Boolean = true,
         /** A summary model is on the phone, so questions can be answered here. */
         val canAnswer: Boolean = true,
+        /** The line picked in the text that this is about, when it was asked from there. */
+        val line: String? = null,
     ) {
         val sentences: List<String> get() = lines.map { it.text }
         val answer: String get() = sentences.joinToString(" ")
@@ -129,6 +131,13 @@ class Asker(private val app: VoiceNotesApp) {
     private var found: List<AskPassage> = emptyList()
     /** The passages in the model's prompt, numbered from 1 in this order. */
     private var numbered: List<AskPassage> = emptyList()
+    /** The text a line was picked in, when Ask was opened there, and the sentence the line starts in. */
+    private var text: ListenState? = null
+    private var lineAt = -1
+    /** The piece as it's laid out in sentences: the text being read, or what's being listened to. */
+    private val piece: ListenState get() = text ?: listener.state.value
+    private fun sentenceOfBlock(block: Int): Int? =
+        text?.let { t -> t.paragraphs.indexOfFirst { it >= block }.takeIf { it >= 0 } } ?: if (text == null) listener.sentenceOfBlock(block) else null
     /** A passage's number in the prompt to its number as shown. */
     private val shownAs = HashMap<Int, Int>()
 
@@ -142,6 +151,7 @@ class Asker(private val app: VoiceNotesApp) {
         val ls = listener.state.value
         if (ls.readId != readId) return
         cancelWork()
+        text = null
         val wasPlaying = ls.playing
         askedAt = ls.sentence
         listener.pause()
@@ -161,6 +171,24 @@ class Asker(private val app: VoiceNotesApp) {
         if (speak && canHear) listen()
     }
 
+    /** Opens Ask about [line], picked in the [page]'s text at sentence [at]. The question is typed, or one of [LineAsk]. */
+    fun openAbout(page: ListenState, line: String, at: Int) {
+        cancelWork()
+        // Something else may be playing meanwhile: it waits, and goes on after.
+        val wasPlaying = listener.state.value.playing
+        listener.pause()
+        text = page
+        lineAt = at
+        _state.value = State(open = true, readId = page.readId, title = page.title, wasPlaying = wasPlaying, canHear = false, canAnswer = listener.canAnswer, line = line)
+    }
+
+    /** One of the questions offered for a line. */
+    fun ask(which: LineAsk) {
+        if (!_state.value.open || _state.value.line == null) return
+        cancelWork()
+        job = scope.launch { answer(which.label, which) }
+    }
+
     /** Brings back the question and answer after looking at a source. */
     fun show() {
         if (!_state.value.open) return
@@ -176,6 +204,10 @@ class Asker(private val app: VoiceNotesApp) {
         holdResume()
         val s = _state.value
         val here = p.readId == null && p.fromThisPiece || p.readId == s.readId
+        if (text != null && here && p.sentence >= 0) {
+            _state.update { it.copy(shown = false, peeked = true) }
+            return true
+        }
         if (here && p.sentence >= 0 && listener.state.value.readId == s.readId) {
             listener.pause()
             listener.seek(p.sentence)
@@ -242,7 +274,9 @@ class Asker(private val app: VoiceNotesApp) {
         cancelWork()
         val was = _state.value
         _state.value = State()
-        if (resume && was.readId != null && listener.state.value.readId == was.readId) listener.play()
+        val reading = text != null
+        text = null
+        if (resume && was.readId != null && (reading && was.wasPlaying || !reading && listener.state.value.readId == was.readId)) listener.play()
     }
 
     /**
@@ -254,7 +288,7 @@ class Asker(private val app: VoiceNotesApp) {
         holdResume()
         val s = _state.value
         if (s.question.isBlank()) return "Ask your question first."
-        val text = AskPrompt.forGemini(s.question, s.title, recent.joinToString(" "), found.take(5))
+        val text = AskPrompt.forGemini(s.question, s.title, recent.joinToString(" "), found.take(5), s.line)
         runCatching {
             ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Question for Gemini", text))
         }
@@ -407,12 +441,14 @@ class Asker(private val app: VoiceNotesApp) {
 
     // ---------------------------------------------------------------- answering
 
-    private suspend fun answer(question: String) {
+    private suspend fun answer(question: String, which: LineAsk? = null) {
         val readId = _state.value.readId ?: return
         _state.update { it.copy(phase = Phase.LOOKING, question = question, error = null, note = null, lines = emptyList(), speaking = -1, sources = emptyList(), read = emptyList(), resumeAt = null) }
-        val ls = listener.state.value
+        val ls = piece
+        val line = _state.value.line
         if (ls.sentences.isNotEmpty()) {
-            val end = ls.sentence.coerceIn(0, ls.sentences.size - 1)
+            // Around a line that was picked, a little of what comes after it helps too.
+            val end = (if (line != null) lineAt + AFTER_LINE else ls.sentence).coerceIn(0, ls.sentences.size - 1)
             recentAt = maxOf(0, end - RECENT_SENTENCES + 1)
             recent = ls.sentences.subList(recentAt, end + 1).toList()
         } else {
@@ -423,7 +459,7 @@ class Asker(private val app: VoiceNotesApp) {
         shownAs.clear()
         val tAsked = System.currentTimeMillis()
         val passages = try {
-            findPassages(question, readId)
+            if (line != null) aboutLine(question, line, which, readId) else findPassages(question, readId)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -431,10 +467,24 @@ class Asker(private val app: VoiceNotesApp) {
             emptyList()
         }
         found = passages
+        // Nothing to read for these two means there's nothing to tell.
+        if (which != null && which != LineAsk.EXPLAIN && passages.isEmpty()) {
+            _state.update {
+                it.copy(
+                    phase = Phase.DONE,
+                    note = when {
+                        which == LineAsk.AGAIN -> "I didn’t find this again in the piece."
+                        app.knowledge.modelReady -> "I didn’t find anything like it in your recordings."
+                        else -> "Looking through your recordings needs the search model (Settings, then Models)."
+                    },
+                )
+            }
+            return
+        }
         // What was just heard gets a third of the model's reading when the question is about it, and
         // only its last few sentences otherwise, leaving room for more of the piece.
         val recentShare = when {
-            recent.isEmpty() || AskPrompt.aboutWhatWasHeard(question) -> 3
+            line != null || recent.isEmpty() || AskPrompt.aboutWhatWasHeard(question) -> 3
             (runCatching { app.knowledge.closeness(question, recent.joinToString(" ")) }.getOrNull() ?: 1f) >= VectorSearch.RELEVANT -> 3
             else -> 8
         }
@@ -494,13 +544,13 @@ class Asker(private val app: VoiceNotesApp) {
             val out = try {
                 listener.withAnswerModel { llm ->
                     tModel = System.currentTimeMillis()
-                    val (prompt, kept) = AskPrompt.build(question, title, recent, passages, llm::countTokens, budget = PROMPT_TOKENS, recentAt = recentAt, recentShare = recentShare)
+                    val (prompt, kept) = AskPrompt.build(which?.toModel ?: question, title, recent, passages, llm::countTokens, budget = PROMPT_TOKENS, recentAt = recentAt, recentShare = recentShare, line = line)
                     numbered = kept
-                    val reading = kept.filter { it.where != AskPrompt.JUST_HEARD }.map { locate(it, question) }
+                    val reading = kept.filter { it.where != AskPrompt.JUST_HEARD && it.where != AskPrompt.THE_LINE }.map { locate(it, question) }
                     _state.update { it.copy(read = reading) }
                     promptTokens = llm.countTokens(prompt)
                     llm.generate(
-                        AskPrompt.system(spoken), prompt, MAX_ANSWER_TOKENS, 0.2f,
+                        AskPrompt.system(spoken, reading = line != null), prompt, MAX_ANSWER_TOKENS, 0.2f,
                         { done, total -> if (done >= total && tRead < 0) tRead = System.currentTimeMillis() },
                         { if (tFirst < 0) tFirst = System.currentTimeMillis(); add(stream.feed(it)) },
                     )
@@ -556,7 +606,7 @@ class Asker(private val app: VoiceNotesApp) {
         val p = numbered[n - 1]
         val about = "$sentence $question"
         val src = when {
-            p.where == AskPrompt.JUST_HEARD && p.sentence >= 0 -> {
+            (p.where == AskPrompt.JUST_HEARD || p.where == AskPrompt.THE_LINE) && p.sentence >= 0 -> {
                 val window = recent.drop((p.sentence - recentAt).coerceAtLeast(0))
                 val i = AskPrompt.bestSentence(window, about)
                 p.copy(snippet = window.getOrNull(i), sentence = p.sentence + i)
@@ -571,10 +621,10 @@ class Asker(private val app: VoiceNotesApp) {
 
     /** [p] with the words shown for it (the sentence closest to [about]) and, in this piece, the sentence a tap goes to. */
     private fun locate(p: AskPassage, about: String): AskPassage {
-        val sentences = listener.state.value.sentences
+        val sentences = piece.sentences
         val parts = AskPrompt.sentencesOf(p.text)
         val snippet = parts.getOrNull(AskPrompt.bestSentence(parts, about)) ?: p.text
-        val base = if (p.readId != null && p.readId == _state.value.readId && p.block >= 0) listener.sentenceOfBlock(p.block) else null
+        val base = if (p.readId != null && p.readId == _state.value.readId && p.block >= 0) sentenceOfBlock(p.block) else null
         val at = base?.let { b -> b + AskPrompt.bestSentence(sentences.subList(b, minOf(sentences.size, b + 40)), snippet) } ?: -1
         return p.copy(snippet = short(snippet), sentence = at)
     }
@@ -587,7 +637,7 @@ class Asker(private val app: VoiceNotesApp) {
     }
 
     /** What the answer may use: this piece first, then its folder, then (only if needed) everything else. */
-    private suspend fun findPassages(question: String, readId: String): List<AskPassage> = withContext(Dispatchers.Default) {
+    private suspend fun findPassages(question: String, readId: String, wide: Boolean = true): List<AskPassage> = withContext(Dispatchers.Default) {
         val rd = app.reads.get(readId) ?: return@withContext emptyList()
         val key = "read:$readId"
         val k = app.knowledge
@@ -603,12 +653,12 @@ class Asker(private val app: VoiceNotesApp) {
             }
             val near = k.scopeFor(key, rd.folderId, onlyInScope = true)
             var hits = k.search(question, near, limit = PIECE_PASSAGES, minScore = MIN_SCORE, pieceLimit = PIECE_PASSAGES)
-            if (hits.none { it.hit.score >= VectorSearch.RELEVANT }) {
-                val wide = k.search(question, Scope(key, near.folderIds), limit = 6, minScore = VectorSearch.RELEVANT)
+            if (wide && hits.none { it.hit.score >= VectorSearch.RELEVANT }) {
+                val others = k.search(question, Scope(key, near.folderIds), limit = 6, minScore = VectorSearch.RELEVANT)
                     .filter { it.hit.tier == Tier.ELSEWHERE }
-                if (wide.isNotEmpty()) {
+                if (others.isNotEmpty()) {
                     _state.update { it.copy(note = "This piece and its folder didn't seem to cover it, so I looked in your other folders too.") }
-                    hits = hits + wide
+                    hits = hits + others
                 }
             }
             out += hits.map { toPassage(it) }
@@ -623,6 +673,20 @@ class Asker(private val app: VoiceNotesApp) {
             })
         }
         out.distinctBy { it.text.trim() }
+    }
+
+    /**
+     * What helps with a question about [line]: for [LineAsk.AGAIN] other places in this piece, for [LineAsk.SAID]
+     * the person's own recordings, and otherwise what any question gets, looked for with the line's words too.
+     */
+    private suspend fun aboutLine(question: String, line: String, which: LineAsk?, readId: String): List<AskPassage> = withContext(Dispatchers.Default) {
+        val about = line.take(400)
+        fun itself(t: String) = line.trim().take(60).let { t.replace('\n', ' ').contains(it.replace('\n', ' ')) }
+        when (which) {
+            LineAsk.SAID -> app.knowledge.search(about, Scope(), limit = 400, minScore = VectorSearch.RELEVANT).filter { it.recordingId != null }.take(5).map { toPassage(it) }
+            LineAsk.AGAIN -> findPassages(about, readId, wide = false).filter { it.readId == readId && !itself(it.text) && (it.score == 0f || it.score >= VectorSearch.RELEVANT) }.take(6)
+            else -> findPassages(if (which == LineAsk.EXPLAIN) about else "$question $about", readId, wide = which == null).filter { !itself(it.text) }
+        }
     }
 
     private fun toPassage(f: KnowledgeIndex.Found): AskPassage {
@@ -657,6 +721,8 @@ class Asker(private val app: VoiceNotesApp) {
         const val GEMINI = "com.google.android.apps.bard"
         private const val RATE = 16_000
         private const val RECENT_SENTENCES = 8
+        /** Sentences after a picked line that are read with it. */
+        private const val AFTER_LINE = 3
         private const val SNIPPET_CHARS = 180
         private const val MAX_ANSWER_TOKENS = 220
         private const val MIN_SCORE = 0.15f

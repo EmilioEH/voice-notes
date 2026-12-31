@@ -89,8 +89,10 @@ data class Look(
     val canvas: Color,
     /** One color per speaker, in the order they first talk. */
     val speakers: List<Color>,
-    /** Behind the line or word being played; never a text color. */
+    /** Violet: behind the line being played, picked or found. Never a text color. */
     val highlight: Color,
+    /** Yellow: behind words the person highlighted, and nothing else. */
+    val kept: Color,
     /** The big main action (Record, Play). */
     val action: Color,
     val onAction: Color,
@@ -104,7 +106,8 @@ private val ConfettiLook = Look(
     dark = false,
     canvas = Confetti.Cream,
     speakers = listOf(Confetti.Violet, Confetti.Coral, Confetti.Mint, Confetti.Sky, Confetti.Bubblegum),
-    highlight = Confetti.Sunshine.copy(alpha = 0.45f),
+    highlight = Confetti.Violet.copy(alpha = 0.17f),
+    kept = Confetti.Sunshine.copy(alpha = 0.55f),
     action = Confetti.Violet,
     onAction = Color.White,
     orbs = emptyList(),
@@ -114,7 +117,8 @@ private val NightGlowLook = Look(
     dark = true,
     canvas = NightGlow.Night,
     speakers = listOf(NightGlow.Lavender, NightGlow.Peach, NightGlow.Mint, NightGlow.Sky, NightGlow.Rose),
-    highlight = NightGlow.Lavender.copy(alpha = 0.22f),
+    highlight = NightGlow.Lavender.copy(alpha = 0.27f),
+    kept = Confetti.Sunshine.copy(alpha = 0.34f),
     action = NightGlow.Text,
     onAction = NightGlow.Night,
     orbs = listOf(NightGlow.Lavender, NightGlow.Mint, NightGlow.Peach, NightGlow.Sky, NightGlow.Rose),

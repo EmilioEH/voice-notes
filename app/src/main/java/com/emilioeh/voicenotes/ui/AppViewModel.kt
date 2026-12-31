@@ -14,6 +14,7 @@ import com.emilioeh.voicenotes.listen.Block
 import com.emilioeh.voicenotes.listen.Chapter
 import com.emilioeh.voicenotes.listen.ListenState
 import com.emilioeh.voicenotes.listen.Read
+import com.emilioeh.voicenotes.listen.Span
 import com.emilioeh.voicenotes.listen.Sentences
 import com.emilioeh.voicenotes.models.ModelKind
 import com.emilioeh.voicenotes.usb.NotraImport
@@ -363,26 +364,70 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Plays from a marked passage. */
-    fun listenFrom(readId: String, sentence: Int) = listen(readId, sentence)
+    // ---- highlights and notes in a piece ----
 
-    /** Saves the passage being listened to as a moment. */
-    fun markMoment() {
-        if (core.listener.markMoment() != null) message("Moment saved") else message("Nothing to mark yet")
+    /** Tells what was done to a piece's highlights, with Undo to put them back as they were. */
+    private fun changedMarks(readId: String, before: List<com.emilioeh.voicenotes.listen.Moment>, said: String) {
+        _undoSnack.tryEmit(UndoSnack(said) { core.reads.setMoments(readId, before) })
     }
 
-    /** The moment waiting for the voice note that's starting, and the recording that holds it. */
+    /** Highlights the sentence being read. */
+    fun markLine() {
+        val readId = core.listener.state.value.readId ?: return
+        val before = core.reads.get(readId)?.moments.orEmpty()
+        val (_, new) = core.listener.markLine() ?: run { message("Nothing to highlight yet"); return }
+        if (new) changedMarks(readId, before, "Highlighted the line") else message("This line is highlighted already")
+    }
+
+    /** Keeps the words picked in the text as a highlight. */
+    internal fun highlight(readId: String, pick: Pick, sentenceOf: (Span) -> Int) {
+        val before = core.reads.get(readId)?.moments ?: return
+        core.reads.mark(readId, pick.span, sentenceOf(pick.span), sentenceOf = sentenceOf) ?: return
+        changedMarks(readId, before, "Highlighted")
+    }
+
+    fun removeHighlight(readId: String, momentId: String) {
+        val before = core.reads.get(readId)?.moments ?: return
+        core.reads.deleteMoment(readId, momentId)
+        changedMarks(readId, before, "Highlight removed")
+    }
+
+    /** Keeps what the person wrote about the picked words, which are highlighted with it. Nothing written takes the note away. */
+    internal fun writeNote(readId: String, pick: Pick, note: String, sentenceOf: (Span) -> Int) {
+        val before = core.reads.get(readId)?.moments ?: return
+        val text = note.trim().ifEmpty { null }
+        if (pick.markId != null) core.reads.writeNote(readId, pick.markId, text)
+        else core.reads.mark(readId, pick.span, sentenceOf(pick.span), note = text, sentenceOf = sentenceOf)
+        changedMarks(readId, before, if (text == null) "Note removed" else "Note saved")
+    }
+
+    /** What was said in a recording, as far as a few lines show it; null while it isn't written out yet. */
+    fun saidIn(recordingId: String): String? =
+        core.store.transcript(recordingId)?.joinToString(" ") { it.text.trim() }?.take(300)?.trim()?.ifEmpty { null }
+
+    /** The highlight waiting for the voice note that's starting, and the recording that holds it. */
     private var noteFor: Pair<String, String>? = null
     private var noteRecording: String? = null
 
-    /** Pauses listening, saves the passage as a moment and records a voice note about it. */
+    /** Pauses listening and records a voice note about the sentence being read, which is highlighted with it. */
     fun recordNote() {
         val listener = core.listener
         val readId = listener.state.value.readId ?: return
         if (RecordingService.state.value.active) { message("A recording is already running"); return }
+        val m = listener.markLine()?.first ?: run { message("Nothing to note yet"); return }
         listener.pause()
-        val m = listener.markMoment(reuse = true) ?: run { message("Nothing to note yet"); return }
         noteFor = readId to m.id
+        startRecording()
+    }
+
+    /** Records a voice note about the picked words, which are highlighted with it. [note] is what was written so far. */
+    internal fun sayNote(readId: String, pick: Pick, note: String, sentenceOf: (Span) -> Int) {
+        if (RecordingService.state.value.active) { message("A recording is already running"); return }
+        val text = note.trim().ifEmpty { null }
+        val id = pick.markId?.also { if (text != null) core.reads.writeNote(readId, it, text) }
+            ?: core.reads.mark(readId, pick.span, sentenceOf(pick.span), note = text, sentenceOf = sentenceOf)?.id ?: return
+        core.listener.pause()
+        noteFor = readId to id
         startRecording()
     }
 
@@ -570,7 +615,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val finished = s.lastFinishedId
                 val pending = noteFor
                 if (pending != null && s.recordingId != null) {
-                    // The voice note for a passage has started: link it to the moment.
+                    // The voice note about a line has started: link it to its highlight.
                     core.reads.setMomentNote(pending.first, pending.second, s.recordingId)
                     noteFor = null
                     noteRecording = s.recordingId
@@ -579,10 +624,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     RecordingService.consumeFinished()
                     if (s.error != null) _snack.emit("Recording problem: ${s.error}")
                     if (finished == noteRecording) {
-                        // A note about a passage: go back to listening.
+                        // A note about a line: go back to it.
                         noteRecording = null
                         _stack.value = _stack.value.filterNot { it is Screen.Recorder }.ifEmpty { listOf(Screen.Home) }
-                        _snack.emit("Your note is saved with this passage")
+                        _snack.emit("Your note is saved with the line")
                     } else {
                         // Replace the recorder screen with the new recording.
                         justStopped = finished

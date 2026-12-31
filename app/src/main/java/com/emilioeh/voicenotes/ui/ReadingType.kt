@@ -31,6 +31,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -294,3 +297,26 @@ internal fun wayBackTo(now: Int?, from: Int, to: Int, cum: IntArray): Int? {
     fun at(i: Int) = cum[i.coerceIn(0, cum.size - 1)]
     return start.takeIf { kotlin.math.abs(at(to) - at(it)) >= NEAR_WORDS }
 }
+
+// ------------------------------------------------------------------ the title in the top bar
+
+/** The top bar's height: a little more for large letters. */
+@Composable
+internal fun barHeight(): Dp = 64.dp * LocalDensity.current.fontScale.let { if (it > 1.3f) it / 1.3f else 1f }
+
+/** The piece's title in the bar: at its usual size when it fits there on one line, and otherwise smaller, on two. */
+@Composable
+internal fun BarTitle(title: String, modifier: Modifier = Modifier, usual: TextStyle = MaterialTheme.typography.titleLarge) {
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val fits = remember(title, usual, constraints.maxWidth) {
+            !measurer.measure(title, usual, maxLines = 1, softWrap = false).let { it.size.width > constraints.maxWidth }
+        }
+        Text(
+            title, style = if (fits) usual else usual.copy(fontSize = usual.fontSize * SMALL_TITLE, lineHeight = usual.fontSize * SMALL_TITLE * 1.15f),
+            maxLines = if (fits) 1 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("bar-title"),
+        )
+    }
+}
+
+private const val SMALL_TITLE = 0.76f

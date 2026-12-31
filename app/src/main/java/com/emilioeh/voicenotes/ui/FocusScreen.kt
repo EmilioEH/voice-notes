@@ -132,6 +132,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.emilioeh.voicenotes.R
 import com.emilioeh.voicenotes.listen.ListenState
 import com.emilioeh.voicenotes.listen.Listener
+import com.emilioeh.voicenotes.listen.Marks
+import com.emilioeh.voicenotes.listen.Span
 import com.emilioeh.voicenotes.listen.Voices
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -219,8 +221,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             title = { Text(if (url.startsWith("http")) "Delete this page?" else "Delete this from your list?") },
             text = {
                 Text(
-                    if (url.startsWith("http")) "It goes from your list, with its moments. The original page on the web isn't touched."
-                    else "It goes from your list, with its moments. The original file isn't touched. Voice notes you recorded stay in your recordings.",
+                    if (url.startsWith("http")) "It goes from your list, with its highlights and notes. The original page on the web isn't touched."
+                    else "It goes from your list, with its highlights and notes. The original file isn't touched. Voice notes you recorded stay in your recordings.",
                 )
             },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmDelete = false; vm.deleteRead(id) }) { Text("Delete") } },
@@ -230,6 +232,25 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
 
     val f by animateFloatAsState(if (focus) 1f else 0f, tween(650, easing = FastOutSlowInEasing), label = "focus")
     var outlineOpen by remember { mutableStateOf(false) }
+    val piece = reads.firstOrNull { it.id == id }
+    // What's highlighted, in the words the voice says.
+    val kept = remember(piece?.moments, piece?.blocks, s.sentences) {
+        if (piece == null || s.readId != id) emptyMap() else Marks.said(Marks.of(piece.moments, piece.blocks), piece.blocks, s.sentences, s.paragraphs)
+    }
+    var noting by remember(id) { mutableStateOf<Pick?>(null) }
+    val sentenceOf: (Span) -> Int = { span -> piece?.let { Marks.sentenceOf(it.blocks, s.sentences, s.paragraphs, span) } ?: 0 }
+    // In focus mode, which is for not looking, Note records at once. Here it can be typed too.
+    val onNote: () -> Unit = {
+        val line = listener.reactedTo()?.let { i -> piece?.let { Marks.sentence(it.blocks, s.sentences, s.paragraphs, i) } }
+        when {
+            focus -> vm.recordNote()
+            piece == null || line == null -> vm.message("Nothing to note yet")
+            else -> {
+                listener.pause()
+                noting = Marks.of(piece.moments, piece.blocks).firstOrNull { it.span.touches(line) }?.let { Pick(it.span, it.id) } ?: Pick(line)
+            }
+        }
+    }
     val cum = remember(s.sentences) {
         val n = s.sentences.size
         IntArray(n + 1).also { c -> for (i in 0 until n) c[i + 1] = c[i] + ListenState.splitWords(s.sentences[i]).size }
@@ -272,7 +293,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
             topBar = {
                 TopAppBar(
                     colors = barColors(),
-                    title = { Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    expandedHeight = barHeight(),
+                    title = { BarTitle(s.title) },
                     navigationIcon = { BackButton { if (focus) setFocus(false) else vm.back() } },
                     actions = {
                         AnimatedVisibility(!focus && s.sentences.isNotEmpty(), enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) { TypePill { typing = true } }
@@ -317,7 +339,6 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 val half = maxWidth / 2
                 // Whether to look for links in a long piece. It has its own place above the word being said, and
                 // the text underneath makes room until it's answered.
-                val piece = reads.firstOrNull { it.id == id }
                 val asking = !focus && !s.needsVoice && asksForLinks(vm, piece)
                 val question: @Composable () -> Unit = {
                     AnimatedVisibility(asking, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -326,7 +347,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                 }
                 val pane: @Composable () -> Unit = {
                     ReadingPane(
-                        s, type, onWord, onRead = { vm.readText(id) },
+                        s, type, kept, onWord, onRead = { vm.readText(id) },
                         // A tap on what's in view is no jump.
                         onTap = { i, inView -> if (inView && way == null) listener.seek(i) else goTo(i) },
                         way = way != null, onBack = goBack, onStay = { vm.wayBack = null },
@@ -348,7 +369,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                             Header(s, f, if (focus) null else onWord, compact = false, modifier = Modifier.weight(1f).widthIn(max = 640.dp))
                             if (s.needsVoice) GetVoice(listener, s, Modifier.widthIn(max = 560.dp).padding(horizontal = 20.dp))
                             wayInFocus()
-                            Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, Modifier.widthIn(max = 560.dp))
+                            Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, onNote, Modifier.widthIn(max = 560.dp))
                         }
                         AnimatedVisibility(
                             visible = !focus,
@@ -367,8 +388,9 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                         when {
                             // With big text the question is tall: the word stays, the text waits for the answer.
                             asking -> if (LocalDensity.current.fontScale > 1.2f) 0.dp else maxHeight * 0.17f
-                            pausedNav -> maxHeight * 0.50f
-                            else -> maxHeight * 0.34f
+                            // The Read button has its own row above the text.
+                            pausedNav -> maxHeight * 0.50f + READ_ROW / 2
+                            else -> maxHeight * 0.34f + READ_ROW * 0.75f
                         },
                         spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "textHeight",
                     )
@@ -395,7 +417,7 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                                     Box(Modifier.fillMaxWidth().then(if (get) Modifier.fillMaxHeight() else Modifier.height(textHeight.coerceAtLeast(0.dp))).readableWidth()) { pane() }
                                 }
                                 wayInFocus()
-                                Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, Modifier.readableWidth())
+                                Controls(vm, s, f, focus, { setFocus(!focus) }, { waveFrom = it }, goTo, onNote, Modifier.readableWidth())
                             }
                         }
                     }
@@ -411,7 +433,8 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
         }
         FocusWave(wave.value, waveFrom, waveIn, accent)
     }
-    if (outlineOpen) OutlineSheet(vm, s, cum, onGo = goTo, onDismiss = { outlineOpen = false })
+    if (outlineOpen) OutlineSheet(vm, s, cum, onGo = goTo, onNote = { outlineOpen = false; noting = it }, onDismiss = { outlineOpen = false })
+    noting?.let { n -> if (piece != null) NoteSheet(vm, piece, n, sentenceOf) { noting = null } }
     fixing?.let { WordSheet(vm, it) { fixing = null; if (goOn) listener.play(); goOn = false } }
     AskSheet(vm)
 }
@@ -647,7 +670,10 @@ internal fun paragraphsOf(s: ListenState): List<Para> {
  */
 @Composable
 private fun ReadingPane(
-    s: ListenState, type: ReadingType, onWord: (WordAt) -> Unit, onRead: () -> Unit,
+    s: ListenState, type: ReadingType,
+    /** For each sentence, the letters of it that are highlighted. */
+    kept: Map<Int, List<IntRange>>,
+    onWord: (WordAt) -> Unit, onRead: () -> Unit,
     /** A sentence was tapped; whether the one being read was in view then. */
     onTap: (Int, Boolean) -> Unit,
     /** The way back after a jump, when there's one. */
@@ -717,8 +743,26 @@ private fun ReadingPane(
         derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == current } }
     }
 
+    Column(Modifier.fillMaxSize()) {
+    // In a row of its own above the text, so it never covers a word.
+    Box(Modifier.fillMaxWidth().height(READ_ROW).padding(top = 8.dp, end = 12.dp), contentAlignment = Alignment.TopEnd) {
+            if (paras.isNotEmpty()) Surface(
+                onClick = onRead,
+                shape = CircleShape,
+                // A shade off the pane.
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("read-text").semantics { contentDescription = "Read it yourself" },
+            ) {
+                Row(Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconRes(R.drawable.ic_read, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Read", style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+                }
+            }
+    }
     Box(
-        Modifier.fillMaxSize().pointerInput(Unit) {
+        Modifier.fillMaxWidth().weight(1f).pointerInput(Unit) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 touchedAt = System.currentTimeMillis()
@@ -748,23 +792,8 @@ private fun ReadingPane(
                 verticalArrangement = Arrangement.spacedBy(type.gap),
             ) {
                 itemsIndexed(paras, key = { _, p -> p.first }) { _, p ->
-                    ParaText(p, s, type, onTap = { i -> onTap(i, currentVisible) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
+                    ParaText(p, s, type, kept, onTap = { i -> onTap(i, currentVisible) }, onWord = onWord, onCenter = { i, line, y -> center = Triple(i, line, y) })
                 }
-            }
-        }
-
-        if (paras.isNotEmpty()) Surface(
-            onClick = onRead,
-            shape = CircleShape,
-            // Solid, so the text scrolling under it never shows through, and a shade off the pane.
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f).compositeOver(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp).testTag("read-text").semantics { contentDescription = "Read it yourself" },
-        ) {
-            Row(Modifier.heightIn(min = 44.dp).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconRes(R.drawable.ic_read, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Read", style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
             }
         }
 
@@ -795,10 +824,14 @@ private fun ReadingPane(
             }
         }
     }
+    }
 }
 
+/** The row above the player's text that holds the Read button. */
+private val READ_ROW = 52.dp
+
 @Composable
-private fun ParaText(p: Para, s: ListenState, type: ReadingType, onTap: (Int) -> Unit, onWord: (WordAt) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
+private fun ParaText(p: Para, s: ListenState, type: ReadingType, kept: Map<Int, List<IntRange>>, onTap: (Int) -> Unit, onWord: (WordAt) -> Unit, onCenter: (Int, Int, Float) -> Unit) {
     val look = LocalLook.current
     val inHere = s.sentence in p.first..p.last
     val ink = MaterialTheme.colorScheme.onSurface
@@ -831,11 +864,23 @@ private fun ParaText(p: Para, s: ListenState, type: ReadingType, onTap: (Int) ->
     val w = if (inHere) words.getOrNull(s.word) else null
     val wStart = if (w != null) sStart + w.first else -1
     val wEnd = if (w != null) sStart + w.last + 1 else -1
-    val annotated = remember(text, readUpTo, wStart, wEnd) {
+    // Highlights here, joined where one runs on into the next sentence.
+    val yellow = remember(kept, starts) {
+        val out = mutableListOf<IntRange>()
+        for (i in p.first..p.last) kept[i]?.sortedBy { it.first }?.forEach { r ->
+            val a = starts[i - p.first] + r.first
+            val z = starts[i - p.first] + r.last
+            if (out.isNotEmpty() && a <= out.last().last + 2) out[out.size - 1] = out.last().first..maxOf(z, out.last().last) else out += a..z
+        }
+        out.toList()
+    }
+    val annotated = remember(text, readUpTo, wStart, wEnd, yellow) {
         buildAnnotatedString {
             append(text)
             // What's been read already is a little quieter.
             if (readUpTo > 0) addStyle(SpanStyle(color = past), 0, readUpTo)
+            // What's highlighted never is.
+            yellow.forEach { addStyle(SpanStyle(color = ink), it.first, (it.last + 1).coerceAtMost(text.length)) }
             // The word being said gets its own color (not bold: a wider word could push the line).
             if (wStart in 0 until wEnd && wEnd <= text.length) addStyle(SpanStyle(color = look.onAction), wStart, wEnd)
         }
@@ -861,24 +906,28 @@ private fun ParaText(p: Para, s: ListenState, type: ReadingType, onTap: (Int) ->
             .testTag(if (inHere) "para-current" else "para")
             .drawWithContent {
                 val l = layout
-                if (l == null || line < 0) { drawContent(); return@drawWithContent }
                 val pad = with(density) { 6.dp.toPx() }
+                fun behind(r: Rect, color: Color) = drawRoundRect(color, Offset(r.left - pad, r.top), Size(r.width + pad * 2, r.height), CornerRadius(pad * 2, pad * 2))
+                val keptLines = if (l == null) emptyList() else yellow.flatMap { lineRects(l, it.first, it.last + 1) }
+                if (l == null || line < 0) { keptLines.forEach { behind(it, look.kept) }; drawContent(); return@drawWithContent }
                 val edge = with(density) { 20.dp.toPx() }
                 val top = l.getLineTop(line)
                 val bottom = l.getLineBottom(line)
                 // A band right across the line being read.
                 drawRect(band, Offset(-edge, top), Size(size.width + edge * 2, bottom - top))
                 // The rest of the sentence keeps its soft highlight.
+                // Highlighted words stay yellow, also while they're read.
                 if (sStart >= 0 && sEnd > sStart) {
-                    lineRects(l, sStart, sEnd).filter { it.top != top }.forEach { r ->
-                        drawRoundRect(sentenceBg, Offset(r.left - pad, r.top), Size(r.width + pad * 2, r.height), CornerRadius(pad * 2, pad * 2))
-                    }
+                    val inYellow = yellow.any { it.first <= sStart && it.last >= sEnd - 2 }
+                    if (!inYellow) lineRects(l, sStart, sEnd).filter { it.top != top }.forEach { behind(it, sentenceBg) }
                 }
+                keptLines.filter { it.top != top }.forEach { behind(it, look.kept) }
                 // Everything but the line being read, as it is (above it, then below it).
                 if (top > 0f) clipRect(-edge, -edge, size.width + edge, top) { this@drawWithContent.drawContent() }
                 if (bottom < size.height) clipRect(-edge, bottom, size.width + edge, size.height + edge) { this@drawWithContent.drawContent() }
                 // The line being read, a little larger, with the word being said on its own color.
                 withTransform({ scale(READ_LINE_SCALE, READ_LINE_SCALE, Offset(size.width / 2f, (top + bottom) / 2f)) }) {
+                    keptLines.filter { it.top == top }.forEach { behind(it, look.kept) }
                     if (wStart >= 0) {
                         lineRects(l, wStart, wEnd).forEach { r ->
                             drawRoundRect(wordBg, Offset(r.left - pad / 2, r.top + pad / 3), Size(r.width + pad, r.height - pad * 2 / 3), CornerRadius(pad, pad))
@@ -932,7 +981,7 @@ internal fun lineRects(l: TextLayoutResult, start: Int, end: Int): List<Rect> {
 
 // ------------------------------------------------------------------ the controls
 
-/** Chapter, progress, the main buttons, and record note, voice and mark moment. */
+/** Chapter, progress, the main buttons, and note, voice, sleep and highlight. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Controls(
@@ -943,6 +992,7 @@ private fun Controls(
     onFocus: () -> Unit,
     onFocusCenter: (Offset) -> Unit,
     onGo: (Int) -> Unit,
+    onNote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listener = vm.core.listener
@@ -1010,18 +1060,18 @@ private fun Controls(
             }
         }
 
-        // Record a note, the voice, the sleep timer, mark this moment. Focus mode hides the voice.
+        // A note, the voice, the sleep timer, highlight this line. Focus mode hides the voice.
         Row(
             Modifier.fillMaxWidth().padding(top = lerpDp(10.dp, 20.dp, f), bottom = lerpDp(12.dp, 28.dp, f)),
             verticalAlignment = if (focus) Alignment.Top else Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            Labeled("Note", !focus) { SmallRound(R.drawable.ic_mic, "Record note", lerpDp(52.dp, 80.dp, f), ready, "record-note") { vm.recordNote() } }
+            Labeled("Note", !focus) { SmallRound(R.drawable.ic_mic, if (focus) "Record note" else "Note about this line", lerpDp(52.dp, 80.dp, f), ready, "record-note", onNote) }
             AnimatedVisibility(!focus, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                 VoiceChip(listener, s)
             }
             SleepButton(listener, chapters.isNotEmpty(), ready, focus, lerpDp(52.dp, 80.dp, f))
-            Labeled("Mark", !focus) { SmallRound(R.drawable.ic_bookmark, "Mark moment", lerpDp(52.dp, 80.dp, f), ready, "mark") { vm.markMoment() } }
+            Labeled("Highlight", !focus) { SmallRound(R.drawable.ic_highlight, "Highlight this line", lerpDp(52.dp, 80.dp, f), ready, "mark") { vm.markLine() } }
         }
     }
 
@@ -1226,7 +1276,7 @@ private fun VoiceChip(listener: Listener, s: ListenState) {
  * and brings the question and answer back.
  */
 @Composable
-private fun AskPill(big: Float, words: Boolean, back: Boolean, onClick: () -> Unit) {
+internal fun AskPill(big: Float, words: Boolean, back: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val look = LocalLook.current
     Surface(
@@ -1251,7 +1301,7 @@ private fun AskPill(big: Float, words: Boolean, back: Boolean, onClick: () -> Un
     }
 }
 
-/** Outline at top right: tap for contents, search and your marks. */
+/** Outline at top right: tap for contents, search and your highlights. */
 @Composable
 internal fun OutlinePill(s: ListenState, big: Float, words: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }

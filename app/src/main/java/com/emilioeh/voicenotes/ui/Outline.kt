@@ -52,17 +52,16 @@ import kotlin.math.roundToInt
 /** One place you can jump to from the outline: a chapter, a page or a paragraph. */
 private data class Spot(val sentence: Int, val title: String, val minutes: Float, val level: Int = 0, val extra: Boolean = false)
 
-private enum class OutlineTab(val label: String) { CONTENTS("Contents"), SEARCH("Search"), MARKS("Marks") }
+private enum class OutlineTab(val label: String) { CONTENTS("Contents"), SEARCH("Search"), MARKS("Highlights") }
 
 /**
  * The outline of the piece, from the Outline button in the text and in the player: Contents (chapters,
- * pages or paragraphs, opened at the one you're in), Search (find words in the piece) and Marks (moments
- * you marked and notes you recorded). Tapping any of them goes there ([onGo]); "Listen from here" on a
- * mark plays from it.
+ * pages or paragraphs, opened at the one you're in), Search (find words in the piece) and
+ * Highlights (with their notes). Tapping any of them goes there ([onGo]).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun OutlineSheet(vm: AppViewModel, s: ListenState, cum: IntArray, onGo: (Int) -> Unit, onListen: (Int) -> Unit = onGo, onDismiss: () -> Unit) {
+internal fun OutlineSheet(vm: AppViewModel, s: ListenState, cum: IntArray, onGo: (Int) -> Unit, onNote: (Pick) -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tab by rememberSaveable { mutableStateOf(OutlineTab.CONTENTS) }
     fun go(sentence: Int) { onGo(sentence); onDismiss() }
@@ -81,7 +80,16 @@ internal fun OutlineSheet(vm: AppViewModel, s: ListenState, cum: IntArray, onGo:
             when (tab) {
                 OutlineTab.CONTENTS -> Contents(vm, s, cum, ::go)
                 OutlineTab.SEARCH -> Search(s, ::go)
-                OutlineTab.MARKS -> Marks(vm, s) { onListen(it); onDismiss() }
+                OutlineTab.MARKS -> {
+                    val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
+                    reads.firstOrNull { it.id == s.readId }?.let { read ->
+                        HighlightList(
+                            vm, read,
+                            onGo = { k -> go(if (k.span.end > 0) com.emilioeh.voicenotes.listen.Marks.sentenceOf(read.blocks, s.sentences, s.paragraphs, k.span) else k.moment.sentence) },
+                            onNote = { k -> onNote(Pick(k.span, k.id)) },
+                        )
+                    }
+                }
             }
         }
     }
@@ -280,35 +288,6 @@ private fun Search(s: ListenState, go: (Int) -> Unit) {
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun Marks(vm: AppViewModel, s: ListenState, go: (Int) -> Unit) {
-    val reads by vm.core.reads.reads.collectAsStateWithLifecycle()
-    val read = reads.firstOrNull { it.id == s.readId }
-    val moments = read?.moments.orEmpty().sortedBy { it.sentence }
-    if (read == null || moments.isEmpty()) {
-        Text(
-            "Nothing marked yet. Tap Mark moment or Record note while you listen, and they'll show up here.",
-            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp).testTag("marks-empty"),
-        )
-        return
-    }
-    LazyColumn(
-        Modifier.fillMaxWidth().testTag("marks-list"),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        items(moments, key = { it.id }) { m ->
-            MomentCard(
-                m,
-                onListen = { go(m.sentence) },
-                onNote = m.noteId?.let { id -> { vm.navigate(Screen.Detail(id)) } },
-                onRemove = { vm.core.reads.deleteMoment(read.id, m.id) },
-            )
         }
     }
 }

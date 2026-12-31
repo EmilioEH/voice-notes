@@ -77,6 +77,7 @@ import com.emilioeh.voicenotes.listen.AskPassage
 import com.emilioeh.voicenotes.listen.AskPrompt
 import com.emilioeh.voicenotes.listen.Asker
 import com.emilioeh.voicenotes.listen.Asker.Phase
+import com.emilioeh.voicenotes.listen.LineAsk
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -92,16 +93,18 @@ internal class AskActions(
     val close: () -> Unit = {},
     val gemini: () -> Unit = {},
     val openSource: (AskPassage) -> Unit = {},
+    val askLine: (LineAsk) -> Unit = {},
 )
 
 /**
  * The Ask panel over the player. Typed questions get written answers; spoken ones are answered out
  * loud. Each sentence of the answer is marked with where it came from; tapping a mark or a source
- * goes there, and the Ask pill (now "Answer") brings the panel back.
+ * goes there, and the Ask pill (now "Answer") brings the panel back. [onHere] goes to a sentence of the text
+ * it was asked from; the player moves by itself.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AskSheet(vm: AppViewModel) {
+internal fun AskSheet(vm: AppViewModel, onHere: (Int) -> Unit = {}) {
     val asker = vm.core.asker
     val s by asker.state.collectAsStateWithLifecycle()
     if (!s.open || !s.shown) return
@@ -118,8 +121,11 @@ internal fun AskSheet(vm: AppViewModel) {
             keepListening = asker::keepListening,
             close = { asker.close(resume = asker.state.value.wasPlaying) },
             gemini = { asker.askGemini(ctx)?.let(vm::message) },
+            askLine = asker::ask,
             openSource = { p ->
-                if (!asker.peek(p)) {
+                val reading = asker.state.value.line != null
+                if (asker.peek(p)) { if (reading) onHere(p.sentence) }
+                else {
                     val jump = Jump(atMs = p.startMs, section = p.section, block = p.block, text = p.snippet ?: p.text)
                     when {
                         p.recordingId != null -> vm.navigate(Screen.Detail(p.recordingId, jump))
@@ -164,7 +170,7 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (s.title.isNotBlank()) "Ask about “${s.title}”" else "Ask about what you're hearing",
+                if (s.line != null) "Ask about this line" else if (s.title.isNotBlank()) "Ask about “${s.title}”" else "Ask about what you're hearing",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -175,6 +181,11 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             else Spacer(Modifier.height(48.dp))
         }
         Spacer(Modifier.height(8.dp))
+
+        s.line?.let {
+            QuoteBox(it, LocalLook.current.highlight, Modifier.testTag("ask-line"))
+            Spacer(Modifier.height(12.dp))
+        }
 
         if (s.question.isNotBlank() && s.phase != Phase.LISTENING && s.phase != Phase.HEARING && s.phase != Phase.IDLE) {
             QuestionBubble(s.question)
@@ -204,7 +215,16 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
                     )
                     Phase.HEARING, Phase.LOOKING -> Unit
                     Phase.ANSWERING, Phase.DONE -> Answer(s) { n -> s.sources.getOrNull(n - 1)?.let(a.openSource) }
-                    Phase.IDLE -> Typing(typed, { typed = it }, a)
+                    Phase.IDLE -> {
+                        if (s.line != null) Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LineAsk.entries.forEach { q ->
+                                Surface(onClick = { a.askLine(q) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().testTag("ask-" + q.name.lowercase())) {
+                                    Text(q.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
+                                }
+                            }
+                        }
+                        Typing(typed, { typed = it }, a, line = s.line != null)
+                    }
                 }
             }
         }
@@ -263,7 +283,10 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
                         if (s.spoken && s.canHear) ActionPill("Ask another", { a.holdResume(); a.listen() }, it.testTag("ask-again"), icon = R.drawable.ic_mic, main = false, side = 12.dp)
                         else ActionPill("Ask another", { a.holdResume(); a.typeInstead() }, it.testTag("ask-again"), main = false, side = 12.dp)
                     },
-                    main = { ActionPill("Keep listening", a.keepListening, it.testTag("ask-keep-listening"), icon = R.drawable.ic_play, side = 12.dp) },
+                    main = {
+                        if (s.line != null) ActionPill("Back to reading", a.close, it.testTag("ask-back-to-reading"), side = 12.dp)
+                        else ActionPill("Keep listening", a.keepListening, it.testTag("ask-keep-listening"), icon = R.drawable.ic_play, side = 12.dp)
+                    },
                 )
             }
         }
@@ -458,19 +481,33 @@ private fun ResumeCountdown(at: Long, a: AskActions) {
     }
 }
 
+/**
+ * Ask over the text to read: leaving the page ends a question in progress, unless it was left to look at a
+ * source of the answer. Coming back brings the answer back.
+ */
+@Composable
+internal fun AskHere(vm: AppViewModel, id: String) {
+    val asker = vm.core.asker
+    androidx.compose.runtime.DisposableEffect(id) {
+        onDispose { asker.state.value.let { if (it.open && it.readId == id && it.line != null && !it.away) asker.close(resume = it.wasPlaying) } }
+    }
+    LaunchedEffect(id) { asker.state.value.let { if (it.open && it.readId == id && it.line != null && it.away) asker.show() } }
+}
+
 /** Typing a question. The keyboard comes up by itself. */
 @Composable
-private fun Typing(typed: String, onTyped: (String) -> Unit, a: AskActions) {
+private fun Typing(typed: String, onTyped: (String) -> Unit, a: AskActions, line: Boolean = false) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    // With questions to tap, the keyboard waits to be asked for.
+    LaunchedEffect(Unit) { if (!line) runCatching { focus.requestFocus() } }
     OutlinedTextField(
         value = typed,
         onValueChange = onTyped,
-        placeholder = { Text("Type your question") },
+        placeholder = { Text(if (line) "Or ask your own" else "Type your question") },
         modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("ask-input"),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { a.ask(typed) }),
         shape = RoundedCornerShape(20.dp),
-        minLines = 2,
+        minLines = if (line) 1 else 2,
     )
 }

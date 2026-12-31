@@ -279,7 +279,11 @@ fun RecapScreen(vm: AppViewModel, startDay: Long?) {
                 day.heard.forEach { h ->
                     item(key = "heard-" + h.read.id) {
                         val spots = LocalSpots.current
-                        HeardRow(h, onOpen = { spots.tap("read:" + h.read.id); vm.openRead(h.read.id) }) { m -> vm.listenFrom(h.read.id, m.sentence) }
+                        HeardRow(h, heard = date.toEpochDay() in h.read.heardDays, onOpen = { spots.tap("read:" + h.read.id); vm.openRead(h.read.id) }) { m ->
+                            // A look at the line in the text, which leaves the place in the piece alone.
+                            val at = com.emilioeh.voicenotes.listen.Marks.spanOf(m, h.read.blocks)
+                            if (at != null) vm.navigate(Screen.Reading(h.read.id, Jump(block = at.from, text = m.text))) else vm.openRead(h.read.id)
+                        }
                     }
                 }
 
@@ -459,16 +463,16 @@ private fun PointRow(text: String, from: String?, onClick: () -> Unit) {
     }
 }
 
-/** A piece listened to that day, how far along it is, and the passages marked that day. */
+/** A piece listened to that day, how far along it is, and what was highlighted that day. */
 @Composable
-private fun HeardRow(h: DayRecap.Heard, onOpen: () -> Unit, onMoment: (com.emilioeh.voicenotes.listen.Moment) -> Unit) {
+private fun HeardRow(h: DayRecap.Heard, heard: Boolean, onOpen: () -> Unit, onMoment: (com.emilioeh.voicenotes.listen.Moment) -> Unit) {
     val r = h.read
     val pct = if (r.sentences > 0) ((r.position + 1) * 100 / r.sentences).coerceIn(0, 100) else 0
     Panel(Modifier.fillMaxWidth().spot("read:" + r.id).testTag("recap-heard")) {
         Column(Modifier.padding(vertical = 8.dp)) {
             Column(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(
-                    "Listened to" + (if (r.site.isNotBlank()) " · " + r.site else "") + if (pct > 0) " · $pct% through" else "",
+                    (if (heard) "Listened to" else "Read") + (if (r.site.isNotBlank()) " · " + r.site else "") + if (pct > 0) " · $pct% through" else "",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -478,7 +482,7 @@ private fun HeardRow(h: DayRecap.Heard, onOpen: () -> Unit, onMoment: (com.emili
             }
             if (h.moments.isNotEmpty()) {
                 Text(
-                    if (h.moments.size == 1) "1 passage you marked" else "${h.moments.size} passages you marked",
+                    if (h.moments.size == 1) "1 highlight" else "${h.moments.size} highlights",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 16.dp, top = 4.dp),
