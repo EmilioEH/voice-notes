@@ -1055,6 +1055,9 @@ class ListenTest {
         app.reads.save(read)
         fun has(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
         fun place() = app.reads.get(read.id)!!.position
+        // Under a test the screen only moves on while something waits for it.
+        fun live(ms: Long) { val until = System.currentTimeMillis() + ms; compose.waitUntil(ms + 5_000) { System.currentTimeMillis() >= until } }
+        fun until(what: String, ok: () -> Boolean) = try { compose.waitUntil(15_000) { ok() } } catch (e: Throwable) { throw AssertionError("Never: $what, at ${place()}", e) }
         try {
             shell("wm size 2176x1812"); Thread.sleep(1_500)
             scenario = ActivityScenario.launch(E2e.openIntent(null))
@@ -1063,22 +1066,22 @@ class ListenTest {
             scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
             waitTag("page-left")
             log("two pages: open after ${System.currentTimeMillis() - t} ms, in a book of ${read.blocks.sumOf { b -> b.text.split(' ').size }} words")
-            Thread.sleep(3_500)
+            live(3_500)
             snap("37-a-open")
             val from = place()
             compose.onNodeWithTag("page-next").performClick()
-            waitFor(5_000, "the next page") { place() > from }
+            until("the next page") { place() > from }
             // A real finger, slowly: the picture is taken while the page is in the air.
             val w = E2e.device.displayWidth
             val h = E2e.device.displayHeight
             shell("dumpsys gfxinfo ${app.packageName} reset")
             val here = place()
             val drag = Thread { shell("input swipe ${w * 8 / 10} ${h / 2} ${w / 4} ${h / 2} 2500") }.also { it.start() }
-            Thread.sleep(1_900)
+            live(1_700)
             shot("37-b-turning")
             drag.join()
-            waitFor(5_000, "the page after") { place() > here }
-            repeat(6) { shell("input swipe ${w * 7 / 10} ${h / 2} ${w * 4 / 10} ${h / 2} 120"); Thread.sleep(900) }
+            until("the page after") { place() > here }
+            repeat(6) { shell("input swipe ${w * 7 / 10} ${h / 2} ${w * 4 / 10} ${h / 2} 120"); live(900) }
             val moved = place()
             assertTrue("six swipes turned it: $here to $moved", moved > here)
             shell("dumpsys gfxinfo ${app.packageName}").lines().filter { "Janky" in it || "percentile" in it || "Total frames" in it }.take(8).forEach { log("turning: ${it.trim()}") }
@@ -1089,17 +1092,17 @@ class ListenTest {
             waitTag("pick-highlight")
             snap("37-c-picked")
             compose.onNodeWithTag("pick-highlight").performClick()
-            waitFor(5_000, "the highlight") { app.reads.get(read.id)!!.moments.size == 1 }
-            Thread.sleep(500)
+            until("the highlight") { app.reads.get(read.id)!!.moments.size == 1 }
+            live(500)
             val at = place()
             shell("wm size reset")
-            waitFor(20_000, "one page when it's folded") { has("reading") && !has("page-left") }
-            Thread.sleep(1_500)
+            until("one page when it's folded") { has("reading") && !has("page-left") }
+            live(1_500)
             snap("37-d-folded")
             assertEquals("the place, folded", at, place())
             shell("wm size 2176x1812")
             waitTag("page-left")
-            Thread.sleep(1_500)
+            live(1_500)
             assertEquals("the place, open again", at, place())
             snap("37-e-open-again")
             t = System.currentTimeMillis()
