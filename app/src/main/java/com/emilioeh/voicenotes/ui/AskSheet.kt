@@ -218,7 +218,7 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
                     Phase.IDLE -> {
                         if (s.line != null) Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             LineAsk.entries.forEach { q ->
-                                Surface(onClick = { a.askLine(q) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().testTag("ask-" + q.name.lowercase())) {
+                                Surface(onClick = { a.askLine(q) }, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, modifier = Modifier.fillMaxWidth().testTag("ask-line-" + q.name.lowercase())) {
                                     Text(q.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp))
                                 }
                             }
@@ -243,7 +243,7 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             Text("Sources", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.sources.forEachIndexed { i, p -> SourceRow(i + 1, p) { a.holdResume(); a.openSource(p) } }
+                s.sources.forEachIndexed { i, p -> SourceRow(i + 1, p, s.line != null) { a.holdResume(); a.openSource(p) } }
             }
         } else if (s.phase == Phase.DONE && s.read.isNotEmpty()) {
             // The answer named no passage (often "this doesn't seem to cover it"): show what was read,
@@ -252,7 +252,7 @@ internal fun AskContent(s: Asker.State, a: AskActions, modifier: Modifier = Modi
             Text("Passages I read", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth().testTag("ask-read-title"))
             Spacer(Modifier.height(8.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.read.take(READ_SHOWN).forEachIndexed { i, p -> SourceRow(i + 1, p) { a.holdResume(); a.openSource(p) } }
+                s.read.take(READ_SHOWN).forEachIndexed { i, p -> SourceRow(i + 1, p, s.line != null) { a.holdResume(); a.openSource(p) } }
             }
         }
 
@@ -427,7 +427,7 @@ internal fun readingLine(read: List<AskPassage>): String? {
 
 /** One place the answer came from: its number, where it is, and the words the answer leaned on. */
 @Composable
-private fun SourceRow(n: Int, p: AskPassage, onClick: () -> Unit) {
+private fun SourceRow(n: Int, p: AskPassage, reading: Boolean, onClick: () -> Unit) {
     val look = LocalLook.current
     Surface(
         onClick = onClick,
@@ -455,7 +455,7 @@ private fun SourceRow(n: Int, p: AskPassage, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(8.dp))
             androidx.compose.material3.Icon(
-                androidx.compose.ui.res.painterResource(if (p.fromThisPiece) R.drawable.ic_play else R.drawable.ic_link), null,
+                androidx.compose.ui.res.painterResource(if (p.fromThisPiece && reading) R.drawable.ic_read else if (p.fromThisPiece) R.drawable.ic_play else R.drawable.ic_link), null,
                 Modifier.padding(top = 2.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

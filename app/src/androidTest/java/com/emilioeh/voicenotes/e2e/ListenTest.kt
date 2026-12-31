@@ -951,14 +951,14 @@ class ListenTest {
         snap("28-f-back")
     }
 
-    /** Mark moment saves the passage; Record note records a thought and links it to the passage. */
-    @Test fun t24_momentAndNote() {
+    /** On a real screen: a line is highlighted and noted in the text, and the player keeps one and records a note about it. */
+    @Test fun t24_highlightAndNote() {
         clearReads()
         E2e.installModel(phonon())
         app.models.rescan()
         val read = Read(
             id = "rmoment", url = "https://example.com/naps", title = "A short nap helps more than coffee",
-            site = "example.com", createdAt = System.currentTimeMillis(),
+            site = "example.com", createdAt = System.currentTimeMillis(), view = Read.TEXT,
             blocks = listOf(
                 Block("A short nap of about 20 minutes lifts alertness for hours. Longer naps leave people groggy."),
                 Block("How to nap", heading = true),
@@ -967,59 +967,75 @@ class ListenTest {
         )
         app.reads.save(read)
         scenario = ActivityScenario.launch(E2e.openIntent(null))
-        openFromLibrary(read.title)
-        compose.waitForIdle()
+        waitTag("tab-library")
+        scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+        waitTag("reading-left")
+        fun moments() = app.reads.get(read.id)!!.moments
+
+        // In the text: tap a line, highlight it, then write a note about it.
+        compose.onNodeWithText(read.blocks[2].text).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
+        waitTag("pick-bar")
+        Thread.sleep(500)
+        snap("24-a-picked")
+        compose.onNodeWithTag("pick-highlight").performClick()
+        waitFor(5_000, "the highlight") { moments().size == 1 }
+        assertEquals("Lie down after lunch, set a timer, and keep the room dark.", moments().single().text)
+        compose.onNodeWithText(read.blocks[2].text).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
+        waitTag("pick-remove")
+        compose.onNodeWithTag("pick-note").performClick()
+        waitTag("note-text")
+        compose.onNodeWithTag("note-text").performTextInput("Try this on Sunday.")
+        Thread.sleep(700)
+        snap("24-b-note-typed")
+        compose.onNodeWithTag("note-save").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        waitFor(5_000, "the note") { moments().single().note == "Try this on Sunday." }
+        Thread.sleep(1_200)
+        snap("24-c-highlighted")
+
+        // In the player: keep the line being read.
+        compose.onNodeWithTag("listen").performClick()
         waitTag("mark")
-        E2e.waitFor(240_000, "the first words") {
-            val s = app.listener.state.value
-            s.error?.let { throw AssertionError("Listener error: $it") }
-            s.sentences.isNotEmpty() && (s.word > 1 || s.sentence > 0)
-        }
-        compose.waitForIdle()
-
-        // Mark moment.
+        waitHeardPast(0 to 1, 240_000, "the first words")
         compose.onNodeWithTag("mark").performClick()
-        compose.waitForIdle()
-        E2e.waitFor(10_000, "the moment to be saved") { (app.reads.get(read.id)?.moments?.size ?: 0) == 1 }
-        val m = app.reads.get(read.id)!!.moments.first()
-        log("moment: sentence ${m.sentence}, '${m.text}'")
-        assertTrue("Moment isn't a paragraph of the page: ${m.text}", read.blocks.any { it.text == m.text })
-        snap("24-a-moment-saved")
+        waitFor(10_000, "the line to be highlighted") { moments().size == 2 }
+        val m = moments().last()
+        log("highlight: sentence ${m.sentence}, '${m.text}'")
+        assertTrue("Not a line of the page: ${m.text}", read.blocks.any { it.text.contains(m.text) } && m.text.length < 80)
+        Thread.sleep(700)
+        snap("24-d-player")
 
-        // Record note. The "Moment saved" note can sit over the button, so press it by its click action.
+        // A note said out loud, about the line it's on.
         compose.onNodeWithTag("record-note").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        compose.waitForIdle()
+        waitTag("note-say")
+        assertTrue("Still playing while noting", !app.listener.state.value.playing)
+        compose.onNodeWithTag("note-say").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         E2e.waitFor(20_000, "the note recording to start") { com.emilioeh.voicenotes.work.RecordingService.state.value.active }
-        assertTrue("Still playing while recording a note", !app.listener.state.value.playing)
         Thread.sleep(4_000)
         compose.waitForIdle()
-        snap("24-b-recording-note")
-        // The "Moment saved" note can sit over the button, so press it by its click action.
+        assertTrue("Playing while recording", !app.listener.state.value.playing)
+        snap("24-e-recording-note")
         compose.onNodeWithTag("record-stop").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.waitForIdle()
         E2e.waitFor(30_000, "the note to be linked") {
-            app.reads.get(read.id)?.moments?.any { it.noteId != null } == true &&
-                !com.emilioeh.voicenotes.work.RecordingService.state.value.active
+            moments().any { it.noteId != null } && !com.emilioeh.voicenotes.work.RecordingService.state.value.active
         }
-        val moments = app.reads.get(read.id)!!.moments
-        log("moments after the note: ${moments.size}")
-        val noted = moments.first { it.noteId != null }
+        val noted = moments().first { it.noteId != null }
         log("note: ${noted.noteId} on '${noted.text.take(60)}'; recording: ${app.store.get(noted.noteId!!)?.title}")
         assertTrue("The note's recording wasn't saved", app.store.get(noted.noteId!!) != null)
-        waitTag("mark", 20_000) // back in focus mode
-        snap("24-c-back-to-listening")
+        waitTag("mark", 20_000) // back in the player
 
-        // The outline's Marks tab lists both moments, the second with its note.
+        // The outline lists them, with their notes. The recording opens from there.
         app.listener.pause()
         compose.waitForIdle()
         compose.onNodeWithTag("outline").performClick()
         waitTag("outline-marks")
         compose.onNodeWithTag("outline-marks").performClick()
-        waitTag("moment-note")
-        snap("24-d-outline-marks")
-        compose.onNodeWithTag("moment-note").performClick()
+        waitTag("marks-list")
+        Thread.sleep(700)
+        snap("24-f-highlights")
+        compose.onNodeWithTag("moment-note", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         Thread.sleep(1_500)
-        snap("24-e-note-opened")
+        snap("24-g-note-opened")
     }
 }

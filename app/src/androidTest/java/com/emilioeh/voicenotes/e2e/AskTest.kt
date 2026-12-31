@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.emilioeh.voicenotes.MainActivity
@@ -240,5 +241,74 @@ class AskTest {
         click("ask-keep-listening")
         E2e.waitFor(20_000, "Keep listening to play") { app.listener.state.value.playing }
         snap("ask-07-kept-listening")
+    }
+
+    /** From the text: a picked line explained, looked for again in the piece, and held against the person's own recordings. */
+    @Test fun t03_askAboutALineInTheText() {
+        val llm = ModelCatalog.builtIn.first { it.id == "qwen35-2b" }
+        E2e.installModel(llm)
+        E2e.installModel(app.models.byId(ModelCatalog.SEARCH_ID)!!)
+        app.models.rescan()
+        app.settings.update { copy(llmModelId = llm.id, threads = 2, contextSize = 4096) }
+        val rec = app.store.create("Walk by the river", "recorded", "wav", createdAt = System.currentTimeMillis())
+        app.store.saveTranscript(
+            rec.id,
+            listOf(com.emilioeh.voicenotes.data.Segment(0, 9_000, "Waiting for the bus felt shorter today, because I stopped looking at the clock on my phone.", 0)),
+            model = "seeded", language = "en",
+        )
+        val read = Read(
+            id = "raskline", url = "", title = "The Two Clocks", site = "", createdAt = System.currentTimeMillis(), view = Read.TEXT,
+            blocks = listOf(
+                Block("The harbor", heading = true),
+                Block("Waiting feels shorter when the clock is kind. Every harbor keeps two clocks, and Miss Plum wound the second one each morning."),
+                Block("The boats were late in the winter. Ice held the mouth of the river until March."),
+                Block("Slow time", heading = true),
+                Block("The second clock ran slow on purpose. Miss Plum had noticed that people wait better when the clock seems to wait with them."),
+            ),
+        )
+        app.reads.save(read)
+        runBlocking { app.knowledge.indexPending() }
+        scenario = ActivityScenario.launch(E2e.openIntent(null))
+        waitTag("tab-library")
+        scenario!!.onActivity { androidx.lifecycle.ViewModelProvider(it)[com.emilioeh.voicenotes.ui.AppViewModel::class.java].openRead(read.id) }
+        waitTag("reading-left")
+        compose.waitForIdle()
+        compose.onNodeWithText(read.blocks[1].text).performTouchInput { down(androidx.compose.ui.geometry.Offset(width * 0.3f, 20f)); up() }
+        waitTag("pick-ask")
+        Thread.sleep(500)
+        click("pick-ask")
+        fun askLine(q: String): Asker.State {
+            waitTag("ask-line-$q")
+            compose.waitForIdle(); Thread.sleep(600)
+            if (q == "explain") snap("ask-line-0-open")
+            click("ask-line-$q")
+            E2e.waitFor(600_000, "the answer to $q") { app.asker.state.value.phase == Asker.Phase.DONE }
+            val s = app.asker.state.value
+            log("$q: ${s.answer} | error ${s.error} | note ${s.note}")
+            s.sources.forEach { log("  source: ${it.label} (sentence ${it.sentence}, recording ${it.recordingId}): ${it.snippet}") }
+            compose.waitForIdle(); Thread.sleep(600)
+            snap("ask-line-$q")
+            assertTrue("$q failed: ${s.error}", s.error == null && s.lines.isNotEmpty())
+            return s
+        }
+        assertEquals("Waiting feels shorter when the clock is kind.", app.asker.state.value.line)
+        askLine("explain")
+        click("ask-again")
+        val again = askLine("again")
+        assertTrue("It names no other place in the piece", (again.sources + again.read).any { it.fromThisPiece && it.sentence > 1 })
+        // Going to a source moves the text there, and the answer waits at the top.
+        openSource(0)
+        E2e.waitFor(10_000, "the panel to step aside") { !app.asker.state.value.shown }
+        waitTag("ask")
+        Thread.sleep(700)
+        snap("ask-line-source")
+        click("ask")
+        waitTag("ask-sheet")
+        click("ask-again")
+        val said = askLine("said")
+        assertTrue("It didn't find the recording", (said.sources + said.read).any { it.recordingId == rec.id })
+        click("ask-back-to-reading")
+        E2e.waitFor(10_000, "the text again") { !app.asker.state.value.open }
+        assertTrue(tagged("reading"))
     }
 }

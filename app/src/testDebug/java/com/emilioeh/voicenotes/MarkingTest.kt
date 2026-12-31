@@ -151,10 +151,10 @@ class MarkingTest : HomeStage() {
 
             // Asking about a line.
             tapWord(4, "You can hear")
-            tag("pick-ask").performClick(); until("ask") { has("ask-explain") }
+            tag("pick-ask").performClick(); until("ask") { has("ask-line-explain") }
             settle()
             whole("$name-ask")
-            tag("ask-said").performClick(); until("an answer") { has("ask-note") }
+            tag("ask-line-said").performClick(); until("an answer") { has("ask-note") }
             whole("$name-ask-none")
             tag("ask-back-to-reading").performClick(); settle()
             assertFalse(has("ask-line"))
