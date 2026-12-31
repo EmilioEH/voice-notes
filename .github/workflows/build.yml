@@ -100,8 +100,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$BRANCH" = main ] || { echo "::error::A regular release comes from main"; exit 1; }
-          gh release create "v$VERSION" "$NAME" --target "$COMMIT" --title "Vox Motif $VERSION" \
-            --notes "Install the APK on your phone. Built from ${COMMIT::7}." --latest
+          { cat .github/release-notes.md; printf '\nBuilt from %s.\n' "${COMMIT::7}"; } > notes.md
+          gh release create "v$VERSION" "$NAME" --target "$COMMIT" --title "Vox Motif $VERSION" --notes-file notes.md --latest
       # A test build can be installed for testing, but it never becomes the latest release.
       - name: Publish the test build
         if: ${{ !inputs.latest }}
