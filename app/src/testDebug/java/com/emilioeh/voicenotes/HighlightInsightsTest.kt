@@ -140,7 +140,7 @@ class HighlightInsightsTest : HomeStage() {
             shot("$name-today")
             vm.showTab(com.emilioeh.voicenotes.ui.Tab.LINKS)
             until("the insight") { has("links-list") && c.connections.shown().isNotEmpty() }
-            compose.onNodeWithTag("links-list").performScrollToNode(hasTestTag("link-card"))
+            tag("links-list").performScrollToNode(hasTestTag("link-card"))
             until("the line") { has("link-marked") }
             assertEquals("only the side that's theirs", 1, compose.onAllNodesWithTag("link-marked", useUnmergedTree = true).fetchSemanticsNodes().size)
             shot("$name-insight")
