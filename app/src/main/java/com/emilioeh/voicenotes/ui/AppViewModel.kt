@@ -317,9 +317,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun textOf(r: Read): ListenState {
         text?.let { (b, c, t) -> if (b === r.blocks && c === r.contents && t.readId == r.id) return t }
         return withContext(Dispatchers.Default) {
-            val t0 = System.currentTimeMillis()
             val (sentences, from) = Sentences.of(r.blocks)
-            ListenState.of(r, sentences.map { it.first }, from).also { android.util.Log.i("VoiceNotesE2E", "pages: sentences in ${System.currentTimeMillis() - t0} ms") }
+            ListenState.of(r, sentences.map { it.first }, from)
         }.also { text = Triple(r.blocks, r.contents, it) }
     }
 

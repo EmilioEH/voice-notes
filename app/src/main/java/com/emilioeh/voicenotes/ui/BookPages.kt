@@ -176,7 +176,6 @@ private class Book(
         laid[i]?.let { return it }
         return one.withLock {
             laid[i] ?: withContext(Dispatchers.Default) {
-                val t0 = System.currentTimeMillis()
                 val all = parts[i].filter { read.blocks[it].text.isNotBlank() }
                 // A few at once: a chapter of a hundred paragraphs is laid out before its first page can be shown.
                 val paras = all.chunked(maxOf(8, (all.size + 3) / 4)).map { some ->
@@ -188,7 +187,6 @@ private class Book(
                         }
                     }
                 }.awaitAll().flatten()
-                android.util.Log.i("VoiceNotesE2E", "pages: part $i, ${all.size} paragraphs in ${System.currentTimeMillis() - t0} ms")
                 Part(Paging.cut(paras, high, if (i == 0) above.coerceAtMost(high) else 0f))
             }.also { laid[i] = it }
         }
