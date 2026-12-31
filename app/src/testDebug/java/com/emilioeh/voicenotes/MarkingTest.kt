@@ -75,6 +75,14 @@ class MarkingTest : HomeStage() {
         return node.positionInRoot to out[0]
     }
 
+    /** The top of the paragraph being read in the player, and how far down its first line ends. */
+    private fun layoutOfPlayer(): Pair<Float, Float> {
+        val node = compose.onNode(hasTestTag("para-current"), useUnmergedTree = true).fetchSemanticsNode()
+        val out = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(out)
+        return node.positionInRoot.y to out[0].getLineBottom(0)
+    }
+
     /** The middle of the first letter of [word] in paragraph [b], on the screen. */
     private fun spot(b: Int, word: String): Offset {
         val (at, l) = layoutOf(blocks[b].text)
@@ -267,9 +275,14 @@ class MarkingTest : HomeStage() {
         assertEquals("Nobody on the pier spoke until the last rope was tied.", m.text)
         assertEquals(m.text, lit)
         shot("$name-highlighted")
+        // The message about it covers no button, nor the line.
         val said = compose.onNodeWithText("Undo", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val buttons = compose.onNode(hasTestTag("progress"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("the message is at $said, the buttons start at $buttons", said.bottom <= buttons.top)
+        for (x in listOf("progress", "mark", "play")) {
+            val b = compose.onNode(hasTestTag(x), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("the message is at $said, $x at $b", said.bottom <= b.top || said.left >= b.right)
+        }
+        val (at, line) = layoutOfPlayer()
+        assertTrue("the message is at $said, the line ends at ${at + line}", said.top >= at + line)
         settle(8_000)
         tag("mark").performClick(); settle(8_000)
         assertEquals(3, moments().size)

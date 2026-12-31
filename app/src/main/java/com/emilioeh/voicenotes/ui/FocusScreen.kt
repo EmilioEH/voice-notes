@@ -333,8 +333,15 @@ fun FocusScreen(vm: AppViewModel, id: String, host: @Composable () -> Unit) {
                     },
                 )
             },
-            // Messages sit above the buttons, never on them.
-            snackbarHost = { Box(Modifier.padding(bottom = with(LocalDensity.current) { controlsHigh.toDp() })) { host() } },
+            // Messages never sit on the buttons, or on the line being read: above the one folded, beside them open.
+            snackbarHost = {
+                val beside = !focus && LocalConfiguration.current.let { it.screenWidthDp >= 600 && it.screenWidthDp > it.screenHeightDp }
+                Box(
+                    if (beside) Modifier.fillMaxWidth().padding(start = (LocalConfiguration.current.screenWidthDp / 2).dp)
+                    else Modifier.padding(bottom = with(LocalDensity.current) { controlsHigh.toDp() }),
+                    contentAlignment = Alignment.Center,
+                ) { host() }
+            },
         ) { pad ->
             BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
                 if (typing && !focus) TypeChoices(vm.core.settings, type) { typing = false }
