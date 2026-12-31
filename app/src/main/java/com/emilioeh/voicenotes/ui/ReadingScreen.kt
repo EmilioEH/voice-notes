@@ -563,7 +563,8 @@ private fun BookText(
     }
     val haptic = LocalHapticFeedback.current
     // The newest one: a tap is judged by what's highlighted and picked now.
-    val tap by rememberUpdatedState<(Int, Int) -> Unit>(::tapAt)
+    // (Not ::tapAt: two references to one function count as equal, and the first would stay.)
+    val tap by rememberUpdatedState { b: Int, letter: Int -> tapAt(b, letter) }
     val pencil = painterResource(R.drawable.ic_note)
 
     Box(Modifier.fillMaxSize()) {

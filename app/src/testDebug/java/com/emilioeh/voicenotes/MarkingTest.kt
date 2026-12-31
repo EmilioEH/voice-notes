@@ -201,15 +201,16 @@ class MarkingTest : HomeStage() {
         val n = compose.onNode(hasTestTag("pick-end"), useUnmergedTree = true).fetchSemanticsNode()
         val from = n.positionInRoot + Offset(n.size.width / 2f, n.size.height / 2f)
         compose.onRoot().performTouchInput { down(from); for (k in 1..10) moveTo(Offset(width / 2f, from.y + (height * 0.97f - from.y) * k / 10f)) }
-        settle(4_000)
+        settle(1_000); shot("mark-long-1")
+        settle(3_000); shot("mark-long-2")
         compose.onRoot().performTouchInput { up() }
         settle()
         assertTrue("still picked", has("pick-bar"))
         tag("pick-highlight").performClick(); settle()
+        shot("mark-long")
         val s = moments().single().span!!
         assertEquals(2 to 0, s.from to s.start)
         assertTrue("reached only paragraph ${s.to}", s.to > 10)
-        shot("mark-long")
     }
 
     /** Marks from before this build are read as they were kept, and new ones come back the same. */
@@ -232,6 +233,7 @@ class MarkingTest : HomeStage() {
         until("the player") { has("para-current") && l.state.value.sentences.isNotEmpty() }
         settle(4_000); l.clearError()
 
+        shot("$name-first")
         // The Read button is above the text and covers none of it.
         val read = compose.onNode(hasTestTag("read-text"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val text = compose.onNode(hasTestTag("reading-text"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -239,7 +241,7 @@ class MarkingTest : HomeStage() {
         // The title is whole, on two lines when it's long.
         val t = mutableListOf<TextLayoutResult>()
         compose.onNode(hasTestTag("bar-title"), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(t)
-        assertFalse("the title is cut: ${t[0].lineCount} lines", t[0].hasVisualOverflow)
+        assertFalse("the title is cut: ${t[0].lineCount} lines, ${t[0].size} in ${t[0].layoutInput.constraints}, ${t[0].layoutInput.style.fontSize}, wide ${t[0].didOverflowWidth} high ${t[0].didOverflowHeight}", t[0].hasVisualOverflow)
         assertEquals(if (title.length > 20) 2 else t[0].lineCount, t[0].lineCount)
 
         // Highlight keeps the line that's lit, once.
